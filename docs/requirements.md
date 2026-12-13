@@ -60,6 +60,12 @@ Two extra permissions, granted to named people only:
   worker sees the inquiries that led to their cases.
 - **People** are visible to anyone who can see a record they're linked to; the intake team can
   search all people to recognize repeat callers.
+- **MCM's own people are protected** (TEAM-8 to TEAM-12). For anyone who has ever had a
+  volunteer, staff or board affiliation, their history as a client is visible only to Directors
+  and to people assigned to that specific case. This overrides every rule above, including the
+  intake team's access to all inquiries. Co-workers see only their directory details.
+- **Nobody sees their own file**: a user can't open inquiries or cases they take part in unless
+  a Director explicitly assigns them (TEAM-11).
 - **Case lookup for the intake team**: to attach a tip to a case they can't see, the intake
   team can look up any case by number or subject name and see only its number, subject
   name(s), whether it's open or closed, and its assigned case worker(s) (CASE-11).
@@ -126,13 +132,22 @@ volunteer is one person.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| TEAM-1 | A directory of team members (people with a current volunteer, staff or board affiliation) showing their affiliations, languages (and whether they can interpret), skills and how to reach them. A team member need not be a system user. | M |
+| TEAM-1 | A directory of team members (people with a current volunteer, staff or board affiliation) showing their affiliations, languages (and whether they can interpret), skills, current trainings and certifications (names only), and how to reach them. A team member need not be a system user. | M |
 | TEAM-2 | Find team members who speak a given language, for example when a client needs an interpreter. | M |
 | TEAM-3 | Directors maintain affiliations, skills and directory details; all users can search the directory. **The directory shows only directory details**: a team member's past or present inquiries and cases as a client are never shown or hinted at there, and stay visible only under the normal inquiry and case rules (section 2). | M |
 | TEAM-4 | **Skills**: a person can have any number of special skills (for example research, social work background), each with an optional note ("LCSW, 10 years in child protection"). Skills come from a list the Administrator maintains, with a definition for each; the redundancy warnings of ADM-4 apply to it. | M |
 | TEAM-5 | Find team members by skill (for example "who has a social work background?"), alone or combined with language. | M |
 | TEAM-6 | When a Director assigns case workers to a case, the list of people shows each one's skills and languages. | M |
 | TEAM-7 | **Conflict-of-interest warning**: when a Director assigns someone to a case, the system warns if that person is a participant in the case, or has a recorded relationship (PER-7) with one of its participants. The Director can still assign them. | M |
+| TEAM-8 | **Protected client history**: for any person who has ever had a team affiliation (volunteer, staff, board, current or former), everything about them as a client (inquiries where they were the caller or subject, case participation, tips they were the source of, background findings about them) is visible only to Directors and to users assigned to that specific case. This overrides the intake team's access to all inquiries (INQ-7). | M |
+| TEAM-9 | For a protected person, search results and the caller-history screen show other users only directory details (name, contact methods, affiliations, languages, skills, affiliation types, trainings and certifications): no inquiries, cases, tasks or "linked to another case" notice (HOME-3). A co-worker looking up a phone number sees just that. | M |
+| TEAM-10 | A new inquiry involving a protected person (as caller or subject) is protected as soon as it is saved. The intake team member who recorded it keeps access to that inquiry to finish handling it, and Directors get an alert (HOME-4) so they can decide who handles it from there. | M |
+| TEAM-11 | **Nobody sees their own file**: a user can't open, search for or edit inquiries, cases, tips or findings in which they themselves are a participant, unless a Director explicitly assigns them to that case. | M |
+| TEAM-12 | Protection is automatic, based on affiliations; it doesn't depend on anyone remembering to set a flag. Adding a team affiliation to someone with existing client history protects that history from then on. | M |
+| TEAM-13 | **Trainings and certifications**: for each team member, the trainings and certifications they hold (from a list the Administrator maintains, each with a definition and an optional standard validity period): date completed, issuer, certificate number, expiry date, notes, and a copy of the certificate attached. The redundancy warnings of ADM-4 apply to the list. | M |
+| TEAM-14 | Directors maintain training records. A team member can see their own; other users see only the names of someone's current trainings and certifications in the directory. Certificate copies and details are visible only to Directors and the person. | M |
+| TEAM-15 | **Expiry reminders**: before a certification expires (30 days by default, set by the Administrator), the person and the Directors get an alert and a content-free email (as TASK-3). | M |
+| TEAM-16 | **Required trainings** *(suggestion; MCM to confirm)*: the Administrator can mark which trainings each affiliation type should hold (for example mandated reporter training for case workers). A Director report lists team members with a required training missing or expired. Search by training and the case-worker picker (TEAM-6) show current trainings too. | M |
 
 ### 4.3 Inquiries
 
@@ -144,7 +159,7 @@ volunteer is one person.
 | INQ-4 | An inquiry closed for insufficient information can be reopened when new information arrives; reopening is recorded. | P |
 | INQ-5 | Mark where each key fact came from: caller-reported, documented, confirmed by law enforcement, verified by MCM. | P |
 | INQ-6 | Start an intake from an inquiry. | M |
-| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases (section 2). | P |
+| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases (section 2). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
 
 ### 4.4 Caller history (the "front door")
 
@@ -153,7 +168,7 @@ volunteer is one person.
 | HOME-1 | From a search result, one screen shows the person's safe-contact instructions, languages, flags, prior inquiries and the cases the user may see (with status), recent activities, and open tasks. MCM's goal: an FSP on a call sees this within a minute or two. | P |
 | HOME-2 | A "my work" screen: my unread alerts, my open tasks (overdue first), my open inquiries and cases, recently viewed records. | P |
 | HOME-4 | Alerts: the system can alert specific users about events (first use: new tips, TIP-6). An alert shows on "my work" until it is read, links to the record (only if the user may see it), and can also send a content-free email. | M |
-| HOME-3 | When a person is linked to a case the user may not see, the screen says so ("linked to 1 other case; ask a Director") without showing anything about that case, so repeat callers are recognized without breaking case confidentiality. | M |
+| HOME-3 | When a person is linked to a case the user may not see, the screen says so ("linked to 1 other case; ask a Director") without showing anything about that case, so repeat callers are recognized without breaking case confidentiality. Never shown for MCM's own people (TEAM-9). | M |
 
 ### 4.5 Intakes and cases
 
@@ -301,10 +316,10 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
-| ADM-4 | **Redundancy warnings when editing tags, categories and skills.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories and skills. | M |
+| ADM-4 | **Redundancy warnings when editing tags, categories, skills and trainings.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories, skills and trainings. | M |
 
 ### 4.13 Historical records
 

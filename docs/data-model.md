@@ -113,6 +113,32 @@ never joins to inquiries, cases or anything else about the person as a client (T
 conflict-of-interest check (TEAM-7) runs when a case assignment is saved: it looks for the
 assignee's person among the case's participants and their `person_relationship` rows.
 
+**training_type**: admin-maintained lookup list of trainings and certifications: name,
+definition, kind (training or certification), default validity in months (optional), retired
+(TEAM-13).
+
+**person_training**: person, training type, completed at, expires at (from the default
+validity unless entered), issuer, certificate number, notes; certificate copies are documents
+linked to it (TEAM-13, TEAM-14).
+
+**affiliation_required_training**: affiliation type, training type. Which trainings each kind
+of team member is expected to hold, for the gaps report (TEAM-16).
+
+**Protected people** (TEAM-8 to TEAM-12): a person is protected if they have any
+`person_affiliation` of a "team" type, current or past. This is computed from affiliations, not
+stored as a flag, so it can't be forgotten. The access filter used by every query that returns
+inquiries, case participation, tips or background findings adds two conditions for users who
+aren't Directors:
+
+- a record involving a protected person (as inquiry caller or subject, case participant, tip
+  source or finding subject) is returned only if the user is assigned to that case, or, for an
+  inquiry, recorded it (TEAM-10);
+- a record in which the user's own person takes part is returned only if a Director has
+  assigned the user to that case (TEAM-11).
+
+Person search and the caller-history screen return directory fields only for protected people
+(TEAM-9). Tests cover each of these paths, as for case-level access (SEC-2).
+
 ### Inquiries and intakes
 
 **inquiry**: id, number, received at, channel, inquiry type, reporting person, subject person
@@ -238,7 +264,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, tip, background finding,
-publicity or publicity authorization). A document is
+publicity, publicity authorization or training record). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
