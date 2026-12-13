@@ -283,6 +283,25 @@ from, to (PRO-1). The professional contact report (PRO-3) counts, per person and
 organization, distinct cases from `case_participant`, contacts from `activity` participants,
 `referral` and forwarded `tip` rows, with first and last dates.
 
+### Connections between cases
+
+**person_vehicle**: person, make, model, color, plate, plate state, notes (LINK-1).
+
+**match_candidate**: person A, person B, score, matched on (list of identifiers that matched),
+first found at, last checked at, status (open, same person, related cases, not the same
+person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is raised
+again only if a new identifier matches.
+
+**related_case**: case A, case B, reason, linked by, linked at, unlinked by, unlinked at
+(LINK-4).
+
+Matching (LINK-2) is deterministic SQL: normalized exact matches on phone, email, plate and
+date of birth; `pg_trgm` similarity on names and aliases; address comparison after
+normalization. It runs inside the save of a person, participant, inquiry or tip (so the
+Directors' alert is immediate) and as a nightly job over all people. The job runs with
+Director-level read access inside the database, and its only output is `match_candidate` rows
+and alerts to Directors.
+
 ### Persons of interest
 
 **person_of_interest**: person, designated by, designated at, reason, closed by, closed at,

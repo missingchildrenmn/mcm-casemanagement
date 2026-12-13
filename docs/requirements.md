@@ -119,7 +119,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-2 | Record contact methods (phone, email, address, other), each with a **safe-to-use** flag and instructions ("texts only", "no voicemail", "after 6 pm"). | P |
 | PER-3 | Show safe-contact instructions prominently wherever someone is about to contact the person. | P |
 | PER-4 | Search people by any name or alias, phone, email or ID number, tolerant of misspellings and partial input. | P |
-| PER-5 | Warn about likely duplicates when creating a person (similar name plus matching phone, email or date of birth). | P |
+| PER-5 | Warn about likely duplicates when creating a person (similar name plus matching phone, email or date of birth), among the records the user can see. Matches with records in cases the user can't see go to the Directors instead (LINK-2). | P |
 | PER-6 | Merge two person records that turn out to be the same person, keeping all links and history. | M |
 | PER-7 | Record relationships between people (parent of, sibling of, guardian of, ...). | M |
 | PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
@@ -299,6 +299,25 @@ case workers alerted, with case numbers, wherever the person comes up.
 | POI-8 | **Reports**: the person-of-interest file as a report (linked cases with role, category, status and dates; outside records; a combined timeline), and a list of all persons of interest with counts of linked cases and outside records. Directors, and case workers for the files they can see. | M |
 | POI-9 | Every view of a file is recorded in the access log and appears in the access report for the person (AUD-9). | M |
 | POI-10 | Persons of interest are never shown as such in de-identified reports, and the designation is never visible to the person through any channel MCM controls. | M |
+
+#### Finding connections between cases
+
+Cases that look unrelated can share a person. For example, a man with a history of domestic
+violence fathers children with several women and disappears with the children; each mother
+contacts MCM separately, the mothers may not know each other, and each case worker enters the
+father separately, perhaps spelled differently and with a different address. Case
+confidentiality means no case worker can see the other cases. The system has to surface the
+possible connection to the Directors, who can see everything. All matching is deterministic
+(comparisons of names and identifiers); no AI is involved (AI-1).
+
+| ID | Requirement | Pri |
+|---|---|---|
+| LINK-1 | **Identifiers used for matching**: names and aliases, date of birth or approximate age, phone numbers, email addresses, street addresses, social media accounts, and **vehicles** (make, model, color, plate and state, recorded on a person). | M |
+| LINK-2 | **Cross-case match check**: whenever a person is added to a case, inquiry or tip, or their identifiers change, the system compares them with every person record in the system, whatever case they're in. A likely match (similar name or alias plus at least one matching identifier, or an exact match on a strong identifier such as phone, email, plate or date of birth with a similar name) involving a case the user can't see raises an alert to the **Directors only**; the user isn't told about cases they can't see. A nightly run repeats the check, so matches that build up over time (for example a phone number added later) are found too. | M |
+| LINK-3 | **Possible connections review** for Directors: each candidate pair shows the two people, their cases (numbers, categories, status, leads) and what matched ("same phone; name similar; both non-custodial family member abduction"). The Director decides: **same person** (merge the records, PER-6, and optionally designate a person of interest, POI-1), **related cases** (LINK-4), or **not the same person** (the pair isn't raised again unless a new identifier matches). Each decision is recorded. | M |
+| LINK-4 | **Related cases**: a Director can link cases as related, with a reason. The lead and assigned case workers of each linked case see the related cases' numbers and leads (not their contents), like persons of interest (POI-6), and get an alert when the link is made. | M |
+| LINK-5 | **Families stay separate**: linking cases or merging a shared person never shares one family's information with another. Each family's details stay in their own case; Directors decide what coordination happens and record it as activities. | M |
+| LINK-6 | Matches between a client record and a protected MCM team member (TEAM-8) go to Directors like any other, and are never shown to anyone else. | M |
 
 ### 4.6 Activities
 
