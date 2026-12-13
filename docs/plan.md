@@ -138,7 +138,7 @@ Phase 3 and 4.
 | **POC demo** | Walk MCM through the system with synthetic data on phones and computers; collect feedback | | 5 (in part) |
 | 7 | Microsoft Entra sign-in with MCM's tenant and app roles (Rocky or Teresa creates the app registration) | ADM-2, SEC-1 | 3 |
 | 8 | Intakes (from MCM's paper forms) and cases: assignments and case-level access, participants, profiles, external references, status history, closure approval, timeline, "linked to another case" notice, case access report | INQ-6, CASE-1–9, HOME-3, AUD-9 | 3 |
-| 9 | Referrals, organizations, tips (source-protected; intake team attaches tips to any case through a limited case lookup; new tips alert the assigned case workers and Directors), alerts, interpreter use on activities | REF-1–3, TIP-1–8, CASE-11, HOME-4, ACT-4 | 3 |
+| 9 | Referrals, organizations, tips (source-protected; intake team attaches tips to any case through a limited case lookup; new tips alert the assigned case workers and Directors), alerts, background findings on case participants, interpreter use on activities | REF-1–3, TIP-1–8, CASE-11, HOME-4, BGC-1–6, ACT-4 | 3 |
 | 10 | Reports with small-count suppression, de-identified exports, full data export, content-free reminders, Director task view | RPT-1–5, ADM-3, TASK-3–4 | 4 |
 | 11 | Person merge, relationships, consent, do-not-disclose; malware scanning; access review report | PER-6–9, DOC-5, AUD-5 | 4 |
 | 12 | Azure deployment tested; handover documentation; device policy; pilot with real users on synthetic data; usability fixes; go-live checklist; repo moved to MCM's GitHub organization | MNT-4–6, SEC-10 | 5–6 |

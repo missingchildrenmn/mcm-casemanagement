@@ -67,6 +67,9 @@ Two extra permissions, granted to named people only:
   Directors. The person who recorded a tip can still see and correct that tip, and nothing else
   in the case.
 - **Source-protected tips**: the source's identity is visible only to Directors.
+- **Background records** (criminal records and similar, BGC-1 to BGC-6) belong to a person's
+  participation in one case. They are visible only to people who can see that case, and never
+  appear on the person's general record, the caller-history screen or the case lookup.
 - **Board members** see aggregate, de-identified reports only, never records.
 
 ## 3. Definitions
@@ -155,6 +158,20 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
 | CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
 
+#### Background records on case participants
+
+Case workers sometimes look up criminal and other public records about people related to a
+case, and record what they found as it relates to that case.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| BGC-1 | Record a background finding on a person's participation in a case: source (for example state court records, a sex offender registry, a protection-order record, another state's records), record type (criminal case, arrest, warrant, protection order, registry entry, other), jurisdiction, record or case number, date of the record, offense or description, disposition or status, who checked and when, notes. | M |
+| BGC-2 | Each finding records **what it was matched on** (name, date of birth, address, photo, other) and the **match confidence** (confirmed, likely, possible), so a same-name record isn't mistaken for a fact about this person. Possible matches are shown as such wherever the finding appears. | M |
+| BGC-3 | Findings belong to the person's participation in that one case. They are visible only to people who can see the case, and never shown on the person's general record, the caller-history screen, the case lookup (CASE-11) or in another case the person is part of. | M |
+| BGC-4 | Copies of the records found (screenshots, PDFs) can be attached to a finding as documents. | M |
+| BGC-5 | Findings are factual: what the record says, not a judgment about the person (as PER-10). There are no free-text "risk" labels on the person. | M |
+| BGC-6 | Viewing a finding is recorded in the access log and appears in the case access report (AUD-9). Findings are destroyed with their case under a retention policy. | M |
+
 ### 4.6 Activities
 
 | ID | Requirement | Pri |
@@ -189,7 +206,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 
 | ID | Requirement | Pri |
 |---|---|---|
-| DOC-1 | Upload a file and link it to a person, inquiry, case or tip (one file can link to several). Record source, date of the document, description and access classification. | P |
+| DOC-1 | Upload a file and link it to a person, inquiry, case, tip or background finding (one file can link to several). Record source, date of the document, description and access classification. | P |
 | DOC-2 | View images and PDFs in the browser. Show the headers and body of `.eml` and `.msg` email files and list their attachments. | P |
 | DOC-3 | Saving a file to a device needs the Download permission; downloads are audited. | P |
 | DOC-4 | Files keep their original bytes; a SHA-256 hash is stored so the file can be shown to be unchanged. | P |

@@ -21,6 +21,7 @@ erDiagram
     INTAKE ||--o| CASE : "may open"
     CASE ||--o{ CASE_PARTICIPANT : has
     PERSON ||--o{ CASE_PARTICIPANT : "takes part as"
+    CASE_PARTICIPANT ||--o{ BACKGROUND_FINDING : has
     CASE ||--o{ CASE_ASSIGNMENT : "visible to"
     APP_USER ||--o{ CASE_ASSIGNMENT : "assigned"
     CASE ||--o{ EXTERNAL_REFERENCE : has
@@ -126,6 +127,13 @@ parent/guardian, relative, friend, law-enforcement contact, other), from/to date
 This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
 here, while a standing relationship between people lives in `person_relationship`.
 
+**background_finding**: case participant (so it belongs to one person in one case), source,
+record type (criminal case, arrest, warrant, protection order, registry entry, other),
+jurisdiction, record number, record date, offense or description, disposition or status,
+matched on (name, date of birth, address, photo, other), match confidence (confirmed, likely,
+possible), checked by, checked at, notes. Access follows the case; no query outside the case
+reads this table (BGC-1 to BGC-6).
+
 **external_reference**: case, kind (law-enforcement report, NCMEC, NamUs, other), agency,
 reference number, notes.
 
@@ -183,7 +191,7 @@ links, access rules, audit) stays in the database whatever the store is.
   Revisit the store when total file size passes about 50 GB, or if video uploads become
   common.
 
-**document_link**: document, linked record (person, inquiry, case or tip). A document is
+**document_link**: document, linked record (person, inquiry, case, tip or background finding). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
@@ -246,7 +254,7 @@ Reports built on the two logs:
 
 - **Case access report** (AUD-9): access-log entries with the case's id, plus change-log
   entries for the case's rows and rows that belong to it (activities, tips, documents, tasks,
-  participants, assignments), merged by time. The change log finds a row's case from the row's
+  participants, background findings, assignments), merged by time. The change log finds a row's case from the row's
   own case column, so moved tips show under both cases.
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
