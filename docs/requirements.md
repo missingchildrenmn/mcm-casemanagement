@@ -76,6 +76,10 @@ Two extra permissions, granted to named people only:
 - **Background records** (criminal records and similar, BGC-1 to BGC-6) belong to a person's
   participation in one case. They are visible only to people who can see that case, and never
   appear on the person's general record, the caller-history screen or the case lookup.
+- **Persons of interest** (POI-1 to POI-10) are a deliberate, narrow exception, at MCM's
+  request: case workers on any case linked to a person of interest see that person's file,
+  including the numbers of the other cases they're linked to and who leads each, but not those
+  cases' contents. Directors see everything.
 - **Board members** see aggregate, de-identified reports only, never records.
 
 ## 3. Definitions
@@ -140,7 +144,7 @@ volunteer is one person.
 | TEAM-6 | When a Director assigns case workers to a case, the list of people shows each one's skills and languages. | M |
 | TEAM-7 | **Conflict-of-interest warning**: when a Director assigns someone to a case, the system warns if that person is a participant in the case, or has a recorded relationship (PER-7) with one of its participants. The Director can still assign them. | M |
 | TEAM-8 | **Protected client history**: for any person who has ever had a team affiliation (volunteer, staff, board, current or former), everything about them as a client (inquiries where they were the caller or subject, case participation, tips they were the source of, background findings about them) is visible only to Directors and to users assigned to that specific case. This overrides the intake team's access to all inquiries (INQ-7). | M |
-| TEAM-9 | For a protected person, search results and the caller-history screen show other users only directory details (name, contact methods, affiliations, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types): no inquiries, cases, tasks or "linked to another case" notice (HOME-3). A co-worker looking up a phone number sees just that. | M |
+| TEAM-9 | For a protected person, search results and the caller-history screen show other users only directory details (name, contact methods, affiliations, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types, professional types): no inquiries, cases, tasks or "linked to another case" notice (HOME-3). A co-worker looking up a phone number sees just that. | M |
 | TEAM-10 | A new inquiry involving a protected person (as caller or subject) is protected as soon as it is saved. The intake team member who recorded it keeps access to that inquiry to finish handling it, and Directors get an alert (HOME-4) so they can decide who handles it from there. | M |
 | TEAM-11 | **Nobody sees their own file**: a user can't open, search for or edit inquiries, cases, tips or findings in which they themselves are a participant, unless a Director explicitly assigns them to that case. | M |
 | TEAM-12 | Protection is automatic, based on affiliations; it doesn't depend on anyone remembering to set a flag. Adding a team affiliation to someone with existing client history protects that history from then on. | M |
@@ -276,6 +280,26 @@ case, and record what they found as it relates to that case.
 | BGC-5 | Findings are factual: what the record says, not a judgment about the person (as PER-10). There are no free-text "risk" labels on the person. | M |
 | BGC-6 | Viewing a finding is recorded in the access log and appears in the case access report (AUD-9). Findings are destroyed with their case under a retention policy. | M |
 
+#### Persons of interest
+
+Some people turn up in several missing-person cases, sometimes with a history MCM learns about
+from outside its own caseload: missing-person incidents MCM didn't handle, and allegations or
+charges in other matters. MCM wants to keep a file on such a person, report on it, and have
+case workers alerted, with case numbers, wherever the person comes up.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| POI-1 | A Director can designate a person as a **person of interest**, with a reason, and can close the designation later (also with a reason). Anyone who can see a case can ask a Director to designate someone linked to it; the request is an alert to Directors. | M |
+| POI-2 | The **person-of-interest file** gathers everything the person is linked to in MCM's records: cases (with their role in each), inquiries and tips (as caller, subject or source). It updates itself as links are added. | M |
+| POI-3 | **Outside records** on the file, for things outside MCM's caseload: kind (missing-person incident not in MCM's caseload, allegation, charge, conviction, protection order, other), date, jurisdiction, record or case number, description, people involved (linked person records or names), source (public record, law enforcement, news report, family report, other), and documents attached. | M |
+| POI-4 | **Accused is not convicted**: every allegation or charge records its status (alleged, charged, convicted, dismissed, unknown), and the file shows that status wherever the record appears. Every outside record also records what it was matched on and the match confidence (confirmed, likely, possible), as BGC-2. Descriptions are factual (PER-10). | M |
+| POI-5 | **Alerts with case numbers**: when a person of interest is linked to a case, inquiry or tip (as a participant, caller, subject or tip source), the lead and assigned case workers of that case and the Directors get an alert naming the case numbers of the person's other cases; the leads of the person's other open cases get an alert naming the new case number. Alert emails stay content-free (TASK-3); the case numbers are shown in the app. | M |
+| POI-6 | **Who sees the file**: Directors see all of it. Case workers assigned to any case linked to the person see the file: the outside records, and the numbers, categories, status and lead of the linked cases, but nothing inside cases they aren't assigned to (to learn more, they contact that case's lead). The intake team sees that a person is a person of interest when the person comes up in search or an inquiry, but not the file. *(Exception to case confidentiality requested by MCM.)* | M |
+| POI-7 | **Catching re-entry**: creating or searching for a person who looks like a person of interest (PER-5 matching on names, aliases, date of birth, contact details) warns "possible match with a person of interest", so a duplicate record doesn't hide the link. | M |
+| POI-8 | **Reports**: the person-of-interest file as a report (linked cases with role, category, status and dates; outside records; a combined timeline), and a list of all persons of interest with counts of linked cases and outside records. Directors, and case workers for the files they can see. | M |
+| POI-9 | Every view of a file is recorded in the access log and appears in the access report for the person (AUD-9). | M |
+| POI-10 | Persons of interest are never shown as such in de-identified reports, and the designation is never visible to the person through any channel MCM controls. | M |
+
 ### 4.6 Activities
 
 | ID | Requirement | Pri |
@@ -292,6 +316,19 @@ case, and record what they found as it relates to that case.
 | REF-1 | Record a referral: agency (from a maintained list), date, reason, status (sent, accepted, declined, completed), outcome. | M |
 | REF-2 | A follow-up task can be attached to a referral. | M |
 | REF-3 | Agencies list with contact details, maintained by the Administrator. | M |
+
+#### Professional contacts
+
+MCM works with reporters, attorneys, legal aid organizations, police officers, social workers,
+CPS workers and others, and wants to know how often it has dealt with each person and
+organization, and on which cases.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| PRO-1 | A professional is an ordinary person record with one or more **organization connections**: organization (law enforcement agency, county CPS, law firm, legal aid organization, news outlet, social services, advocacy organization, other), title, professional type (officer, detective, CPS worker, social worker, attorney, journalist, advocate, other, from a list the Administrator maintains), and from/to dates. | M |
+| PRO-2 | Contacts are counted from what is already recorded, with nothing extra to enter: case participation (for example "law-enforcement contact" or "attorney" on a case), activities they took part in, referrals to their organization, and tips forwarded to their agency. | M |
+| PRO-3 | **Professional contact report** for Directors: for each professional and each organization, the number of cases and contacts, first and last contact, and the case numbers; totals by professional type and organization type; filter by period, type and organization. Because it names people and lists case numbers, it is a Director report, not a de-identified one. | M |
+| PRO-4 | A professional's own record shows their organizations and a count of contacts; the list of cases follows normal case access (a case worker sees only their own cases there). | M |
 
 ### 4.8 Tips and leads
 
@@ -344,7 +381,7 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types, professional types). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
 | ADM-4 | **Redundancy warnings when editing tags, categories, skills and trainings.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories, skills and trainings. | M |
