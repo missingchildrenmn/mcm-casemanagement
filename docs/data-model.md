@@ -131,9 +131,7 @@ or approving a `publicity` row checks for a current authorization in the busines
 (CASE-21).
 
 **case_category** and **tag**: admin-maintained lookup lists with a name, a definition shown
-to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-26).
-**tag_change_reason** is a short admin-maintained list of common reasons (CASE-25); each
-`case_tag` row stores the reason text and the editing session it came from. `tag` has an optional parent tag, forming a
+to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-25). `tag` has an optional parent tag, forming a
 hierarchy at most three levels deep (enforced when tags are created or moved), for example
 "Vulnerable" → "Medical" → "ADHD". Reports roll every tag up into its ancestors, counting each
 case once per tag (RPT-6).
@@ -141,8 +139,7 @@ case once per tag (RPT-6).
 **case_category_change**: case, from category, to category, reason, changed by, changed at
 (CASE-14). The opening category is never updated after the case is created.
 
-**case_tag**: case, tag, added at, added by, reason added, removed at, removed by, reason
-removed (CASE-15, CASE-16). Removing a tag fills in the removal columns instead of deleting the
+**case_tag**: case, tag, added at, added by, removed at, removed by (CASE-15, CASE-16). Removing a tag fills in the removal columns instead of deleting the
 row, so the row is the tag's history; adding it again later creates a new row.
 
 **case_assignment**: case, user, access (edit or read-only), assigned by, assigned at, ended

@@ -179,13 +179,12 @@ exploitation; vulnerable (with more specific tags under it, for example ADHD).
 | CASE-13 | Every case gets a category when it is closed (required, part of the closure request a Director approves, CASE-7). This **closing category** may differ from the opening category. Both are on the record and in reports. | M |
 | CASE-14 | While a case is open, its current category can be changed with a reason; each change (from, to, reason, who, when) is kept in the case's history. The closing category defaults to the current category. *(Recommendation; MCM to confirm.)* | M |
 | CASE-15 | A case can have any number of tags. Tags form a hierarchy up to **three levels** deep (a tag, its sub-tags, and their sub-tags, for example "Vulnerable: Medical: ADHD"). A case can carry a tag at any level, and more than one tag from the same branch. | M |
-| CASE-16 | Adding or removing a tag requires a reason. The case shows its tag history: each tag added or removed, with who, when and why. Removed tags stay in the history. | M |
+| CASE-16 | The case shows its tag history: each tag added or removed, with who and when. Removed tags stay in the history. No reason is asked for. | M |
 | CASE-17 | Categories and tags are lists the Administrator maintains (ADM-1), seeded with MCM's values. Users pick from the lists; they can't create tags while working a case. Values in use are retired, never deleted, so old cases keep their meaning. | M |
 | CASE-22 | Every category and tag has a short definition, shown when a user picks it, so different case workers apply it the same way. | M |
 | CASE-24 | **Tag entry stays simple, especially on a phone.** Search first: typing part of a tag (or one of its keywords) lists matching tags with their path and definition, and one tap adds a tag. Browsing is the fallback, one level at a time (one level per screen on a phone), never the whole tree at once. The case's tags show as chips with their short path; tapping one removes it. The most-used tags are listed first when browsing (by simple counts). The picker hints, without blocking, when a parent tag is added while one of its sub-tags is already on the case. | M |
-| CASE-25 | **One reason per editing session**: a case worker can make several tag changes and give one reason, recorded on each change (meets CASE-16). The reason can be picked from a short list of common reasons the Administrator maintains, with an optional note. | M |
-| CASE-26 | Each tag can have search keywords (for example "ADD", "attention" for ADHD), maintained by the Administrator. | M |
-| CASE-23 | When a case worker requests closure, the request shows the case's current tags and asks them to confirm or adjust them (with reasons), so the tags at closure are reviewed. It is a checklist: each current tag with keep or remove. | M |
+| CASE-25 | Each tag can have search keywords (for example "ADD", "attention" for ADHD), maintained by the Administrator. | M |
+| CASE-23 | When a case worker requests closure, the request shows the case's current tags and asks them to confirm or adjust them, so the tags at closure are reviewed. It is a checklist: each current tag with keep or remove. | M |
 #### Adult cases and publicity
 
 Most cases involve minors, but some involve adults, and MCM's rules differ. For example, MCM
