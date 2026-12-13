@@ -76,8 +76,8 @@ Two extra permissions, granted to named people only:
 - **Background records** (criminal records and similar, BGC-1 to BGC-6) belong to a person's
   participation in one case. They are visible only to people who can see that case, and never
   appear on the person's general record, the caller-history screen or the case lookup.
-- **Persons of interest** (POI-1 to POI-10) are a deliberate, narrow exception, requested and
-  confirmed by MCM: case workers on any case linked to a person of interest see that person's file,
+- **PEPs** (previously encountered persons, PEP-1 to PEP-10) are a deliberate, narrow exception, requested and
+  confirmed by MCM: case workers on any case linked to a PEP see that person's file,
   including the numbers of the other cases they're linked to and who leads each, but not those
   cases' contents. Directors see everything.
 - **Board members** see aggregate, de-identified reports only, never records.
@@ -94,6 +94,9 @@ These follow MCM's planning document. They matter because the system must not me
   volunteer. "Client" is not entered; it follows from a person's inquiries and cases.
 - **Team member**: a person with a current volunteer, staff or board affiliation, whether or
   not they use the system (TEAM-1).
+- **PEP (previously encountered person)**: a person MCM has met in more than one matter, or
+  knows from outside records, and keeps a file on so connections between cases aren't missed
+  (PEP-1 to PEP-10). The term is deliberately neutral: being a PEP says nothing about guilt.
 - **Inquiry**: one reason someone contacted MCM. A person can have many inquiries. An
   inquiry may never become a case.
 - **Intake**: the assessment of an inquiry that may lead to a case.
@@ -280,7 +283,7 @@ case, and record what they found as it relates to that case.
 | BGC-5 | Findings are factual: what the record says, not a judgment about the person (as PER-10). There are no free-text "risk" labels on the person. | M |
 | BGC-6 | Viewing a finding is recorded in the access log and appears in the case access report (AUD-9). Findings are destroyed with their case under a retention policy. | M |
 
-#### Persons of interest
+#### Previously encountered persons (PEPs)
 
 Some people turn up in several missing-person cases, sometimes with a history MCM learns about
 from outside its own caseload: missing-person incidents MCM didn't handle, and allegations or
@@ -289,16 +292,16 @@ case workers alerted, with case numbers, wherever the person comes up.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| POI-1 | A Director can designate a person as a **person of interest**, with a reason, and can close the designation later (also with a reason). Anyone who can see a case can ask a Director to designate someone linked to it; the request is an alert to Directors. | M |
-| POI-2 | The **person-of-interest file** gathers everything the person is linked to in MCM's records: cases (with their role in each), inquiries and tips (as caller, subject or source). It updates itself as links are added. | M |
-| POI-3 | **Outside records** on the file, for things outside MCM's caseload: kind (missing-person incident not in MCM's caseload, allegation, charge, conviction, protection order, other), date, jurisdiction, record or case number, description, people involved (linked person records or names), source (public record, law enforcement, news report, family report, other), and documents attached. | M |
-| POI-4 | **Accused is not convicted**: every allegation or charge records its status (alleged, charged, convicted, dismissed, unknown), and the file shows that status wherever the record appears. Every outside record also records what it was matched on and the match confidence (confirmed, likely, possible), as BGC-2. Descriptions are factual (PER-10). | M |
-| POI-5 | **Alerts with case numbers**: when a person of interest is linked to a case, inquiry or tip (as a participant, caller, subject or tip source), the lead and assigned case workers of that case and the Directors get an alert naming the case numbers of the person's other cases; the leads of the person's other open cases get an alert naming the new case number. Alert emails stay content-free (TASK-3); the case numbers are shown in the app. | M |
-| POI-6 | **Who sees the file**: Directors see all of it. Case workers assigned to any case linked to the person see the file: the outside records, and the numbers, categories, status and lead of the linked cases, but nothing inside cases they aren't assigned to (to learn more, they contact that case's lead). The intake team sees that a person is a person of interest when the person comes up in search or an inquiry, but not the file. *(Exception to case confidentiality requested and confirmed by MCM's Executive Director, December 2026.)* | M |
-| POI-7 | **Catching re-entry**: creating or searching for a person who looks like a person of interest (PER-5 matching on names, aliases, date of birth, contact details) warns "possible match with a person of interest", so a duplicate record doesn't hide the link. | M |
-| POI-8 | **Reports**: the person-of-interest file as a report (linked cases with role, category, status and dates; outside records; a combined timeline), and a list of all persons of interest with counts of linked cases and outside records. Directors, and case workers for the files they can see. | M |
-| POI-9 | Every view of a file is recorded in the access log and appears in the access report for the person (AUD-9). | M |
-| POI-10 | Persons of interest are never shown as such in de-identified reports, and the designation is never visible to the person through any channel MCM controls. | M |
+| PEP-1 | A Director can designate a person as a **PEP**, with a reason, and can close the designation later (also with a reason). Anyone who can see a case can ask a Director to designate someone linked to it; the request is an alert to Directors. | M |
+| PEP-2 | The **PEP file** gathers everything the person is linked to in MCM's records: cases (with their role in each), inquiries and tips (as caller, subject or source). It updates itself as links are added. | M |
+| PEP-3 | **Outside records** on the file, for things outside MCM's caseload: kind (missing-person incident not in MCM's caseload, allegation, charge, conviction, protection order, other), date, jurisdiction, record or case number, description, people involved (linked person records or names), source (public record, law enforcement, news report, family report, other), and documents attached. | M |
+| PEP-4 | **Accused is not convicted**: every allegation or charge records its status (alleged, charged, convicted, dismissed, unknown), and the file shows that status wherever the record appears. Every outside record also records what it was matched on and the match confidence (confirmed, likely, possible), as BGC-2. Descriptions are factual (PER-10). | M |
+| PEP-5 | **Alerts with case numbers**: when a PEP is linked to a case, inquiry or tip (as a participant, caller, subject or tip source), the lead and assigned case workers of that case and the Directors get an alert naming the case numbers of the person's other cases; the leads of the person's other open cases get an alert naming the new case number. Alert emails stay content-free (TASK-3); the case numbers are shown in the app. | M |
+| PEP-6 | **Who sees the file**: Directors see all of it. Case workers assigned to any case linked to the person see the file: the outside records, and the numbers, categories, status and lead of the linked cases, but nothing inside cases they aren't assigned to (to learn more, they contact that case's lead). The intake team sees that a person is a PEP when the person comes up in search or an inquiry, but not the file. *(Exception to case confidentiality requested and confirmed by MCM's Executive Director, December 2026.)* | M |
+| PEP-7 | **Catching re-entry**: creating or searching for a person who looks like a PEP (PER-5 matching on names, aliases, date of birth, contact details) warns "possible match with a PEP", so a duplicate record doesn't hide the link. | M |
+| PEP-8 | **Reports**: the PEP file as a report (linked cases with role, category, status and dates; outside records; a combined timeline), and a list of all PEPs with counts of linked cases and outside records. Directors, and case workers for the files they can see. | M |
+| PEP-9 | Every view of a file is recorded in the access log and appears in the access report for the person (AUD-9). | M |
+| PEP-10 | PEPs are never shown as such in de-identified reports, and the designation is never visible to the person through any channel MCM controls. | M |
 
 #### Finding connections between cases
 
@@ -314,8 +317,8 @@ possible connection to the Directors, who can see everything. All matching is de
 |---|---|---|
 | LINK-1 | **Identifiers used for matching**: names and aliases, date of birth or approximate age, phone numbers, email addresses, street addresses, social media accounts, and **vehicles** (make, model, color, plate and state, recorded on a person). | M |
 | LINK-2 | **Cross-case match check**: whenever a person is added to a case, inquiry or tip, or their identifiers change, the system compares them with every person record in the system, whatever case they're in. A likely match (similar name or alias plus at least one matching identifier, or an exact match on a strong identifier such as phone, email, plate or date of birth with a similar name) involving a case the user can't see raises an alert to the **Directors only**; the user isn't told about cases they can't see. A nightly run repeats the check, so matches that build up over time (for example a phone number added later) are found too. | M |
-| LINK-3 | **Possible connections review** for Directors: each candidate pair shows the two people, their cases (numbers, categories, status, leads) and what matched ("same phone; name similar; both non-custodial family member abduction"). The Director decides: **same person** (merge the records, PER-6, and optionally designate a person of interest, POI-1), **related cases** (LINK-4), or **not the same person** (the pair isn't raised again unless a new identifier matches). Each decision is recorded. | M |
-| LINK-4 | **Related cases**: a Director can link cases as related, with a reason. The lead and assigned case workers of each linked case see the related cases' numbers and leads (not their contents), like persons of interest (POI-6), and get an alert when the link is made. | M |
+| LINK-3 | **Possible connections review** for Directors: each candidate pair shows the two people, their cases (numbers, categories, status, leads) and what matched ("same phone; name similar; both non-custodial family member abduction"). The Director decides: **same person** (merge the records, PER-6, and optionally designate a PEP, PEP-1), **related cases** (LINK-4), or **not the same person** (the pair isn't raised again unless a new identifier matches). Each decision is recorded. | M |
+| LINK-4 | **Related cases**: a Director can link cases as related, with a reason. The lead and assigned case workers of each linked case see the related cases' numbers and leads (not their contents), like PEPs (PEP-6), and get an alert when the link is made. | M |
 | LINK-5 | **Families stay separate**: linking cases or merging a shared person never shares one family's information with another. Each family's details stay in their own case; Directors decide what coordination happens and record it as activities. | M |
 | LINK-6 | Matches between a client record and a protected MCM team member (TEAM-8) go to Directors like any other, and are never shown to anyone else. | M |
 

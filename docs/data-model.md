@@ -302,28 +302,28 @@ Directors' alert is immediate) and as a nightly job over all people. The job run
 Director-level read access inside the database, and its only output is `match_candidate` rows
 and alerts to Directors.
 
-### Persons of interest
+### Previously encountered persons (PEPs)
 
-**person_of_interest**: person, designated by, designated at, reason, closed by, closed at,
-close reason (POI-1). At most one open designation per person.
+**pep**: person, designated by, designated at, reason, closed by, closed at,
+close reason (PEP-1). At most one open designation per person.
 
-**poi_record**: person of interest, kind (missing-person incident outside MCM's caseload,
+**pep_record**: PEP, kind (missing-person incident outside MCM's caseload,
 allegation, charge, conviction, protection order, other), date, jurisdiction, record number,
 description, legal status for allegations and charges (alleged, charged, convicted, dismissed,
 unknown), matched on, match confidence (confirmed, likely, possible), source, recorded by,
-recorded at; documents linked to it (POI-3, POI-4).
+recorded at; documents linked to it (PEP-3, PEP-4).
 
-**poi_record_person**: poi record, person (optional), name as text (for people not in MCM's
-records), role in that record (for example sibling, alleged victim). (POI-3)
+**pep_record_person**: PEP record, person (optional), name as text (for people not in MCM's
+records), role in that record (for example sibling, alleged victim). (PEP-3)
 
-The **file** (POI-2) is a query: the person's `case_participant`, `inquiry` and `tip` links plus
-`poi_record` rows. Access (POI-6): Directors see all; a user assigned to any case linked to the
-person sees the `poi_record` rows and, for every linked case, only its number, category, status
+The **file** (PEP-2) is a query: the person's `case_participant`, `inquiry` and `tip` links plus
+`pep_record` rows. Access (PEP-6): Directors see all; a user assigned to any case linked to the
+person sees the `pep_record` rows and, for every linked case, only its number, category, status
 and lead (from the same narrow read as the case lookup, CASE-11), never other case content.
 
-Alerts (POI-5) are raised by the business layer whenever a `case_participant`, `inquiry` or
-`tip` row is saved that links a person with an open `person_of_interest` designation; the alert
-row points at the person-of-interest file, and the app shows the case numbers to recipients
+Alerts (PEP-5) are raised by the business layer whenever a `case_participant`, `inquiry` or
+`tip` row is saved that links a person with an open `pep` designation; the alert
+row points at the PEP file, and the app shows the case numbers to recipients
 entitled to see them.
 
 ### Documents
@@ -348,7 +348,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, tip, background finding,
-publicity, publicity authorization, training record, screening, reference, incident or person-of-interest record). A document is
+publicity, publicity authorization, training record, screening, reference, incident or PEP record). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
