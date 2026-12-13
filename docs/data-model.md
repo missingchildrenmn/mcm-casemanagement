@@ -272,7 +272,8 @@ updates to these rows, so the change log keeps their history.
 declined), decided by, decided at. Used while the closure-approval setting is on (CASE-7).
 
 **case_participant**: case, person, role on the case (subject, reporting party,
-parent/guardian, relative, friend, law-enforcement contact, other), from/to dates, notes.
+parent/guardian, relative, friend, law-enforcement contact, other), from/to dates, notes, tip
+contact (yes/no; defaults to yes for the law-enforcement contact role, CASE-31).
 This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
 here, while a standing relationship between people lives in `person_relationship`.
 
@@ -301,7 +302,9 @@ intake team and Directors, like any inquiry. Once attached to a case (`inquiry_t
 case content (assigned people and Directors), plus its recorder (`inquiry.recorded_by`), who can
 still read and correct that one tip. The intake team attaches
 tips to any case through the limited case lookup (CASE-11), which reads only case number,
-subject names, open/closed and assigned case workers; that query is the only one that returns
+subject names, open/closed, assigned case workers and tip contacts (for `case_participant` rows
+with `tip_contact` set: the person's name, `person_organization` and work contact methods only,
+never the role, dates or notes of the participation); that query is the only one that returns
 cases a user isn't assigned to. Moving or detaching a tip is an update to `inquiry_tip.case`, so the
 change log records it.
 

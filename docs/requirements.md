@@ -72,7 +72,9 @@ Two extra permissions, granted to named people only:
   a Director explicitly assigns them (TEAM-11).
 - **Case lookup for the intake team**: to attach a tip to a case they can't see, the intake
   team can look up any case by number or subject name and see only its number, subject
-  name(s), whether it's open or closed, and its assigned case worker(s) (CASE-11).
+  name(s), whether it's open or closed, its assigned case worker(s), and the case's tip contacts
+  (the detective or other professional tips go to: name, agency and work contact details only)
+  (CASE-11, CASE-31).
 - **Tips**: a tip attached to a case is case content, visible to the case's assigned people and
   Directors. The person who recorded a tip can still see and correct that tip, and nothing else
   in the case.
@@ -235,7 +237,8 @@ for the details of each type.
 | CASE-26 | **Lead contact**: one assigned case worker, with edit access, is the case's lead contact. An open case always has a lead: the first case worker assigned becomes the lead, and removing the lead requires a Director to choose a new one in the same step. Directors can change the lead at any time; each change is kept in the case's history. The lead is shown first on the case, in the case lookup (CASE-11), and on their "my work" screen. Being lead doesn't change access or alerts: all assigned case workers and Directors still see the case and get alerts. | M |
 | CASE-9 | A case timeline: activities, tips, referrals, documents, tasks and status changes in date order. | M |
 | CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
-| CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and the lead contact and other assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
+| CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, the lead contact and other assigned case worker(s), and the case's tip contacts (CASE-31), and nothing else from the case. Each lookup is recorded in the access log. | M |
+| CASE-31 | **Tip contacts**: each case can name the professionals that tips about it should go to, usually the detective or officer handling it. A case participant with the law-enforcement contact role is a tip contact by default; the lead contact or a Director can add others (another professional on the case) or turn one off, for example when the agency wants tips to come only through MCM's case worker. The limited case lookup (CASE-11) shows each tip contact's name, agency, title and work contact details (PRO-5), and nothing about their role in the case or anything else from it. A case with no tip contact shows "Pass tips to the lead contact" instead. | M |
 
 #### Categories and tags
 
@@ -410,6 +413,7 @@ tip afterwards.
 | TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. Every move is recorded in the change log. | M |
 | TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". They appear in the intake team's review lists (INQ-10). | M |
 | TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the caller, passing to agencies), type, status and verification changes, attachment to cases and documents added. | M |
+| TIP-11 | **A tip about an existing case** goes to the case's tip contact without the intake member seeing the case: they find the case through the limited case lookup (CASE-11), attach the tip (TIP-5), pass it to the tip contact shown there, and record that as a "passed to agency" activity on the tip (TIP-3), which they can still open (TIP-7). The case's assigned case workers and Directors get the usual new-tip alert (TIP-6) and see that the tip has already been passed on. | M |
 
 ### 4.9 Documents
 
