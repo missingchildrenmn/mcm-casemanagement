@@ -235,11 +235,21 @@ How it's written:
 - File bytes (`document_content`) are not copied into the change log; the entry records the
   document id, size and SHA-256 instead.
 
-**audit.access_log** (AUD-2): id, at, user, request id, action (view, view-file, download,
-search, report, export, sign-in, sign-out, access-denied), record type, record id (or the ids
-of the records shown, for a search), detail (for example search criteria or report name).
-Written by the application through an insert-only function; one entry per meaningful action,
-not per SQL statement.
+**audit.access_log** (AUD-2): id, at, user, request id, session id, action (view, view-file,
+download, search, case-lookup, report, export, sign-in, sign-out, session-timeout,
+access-denied), record type, record id (or the ids of the records shown, for a search), case id
+(the case the record belongs to, if any), detail (for example search criteria, report name, or
+browser/device type at sign-in). Written by the application through an insert-only function;
+one entry per meaningful action, not per SQL statement.
+
+Reports built on the two logs:
+
+- **Case access report** (AUD-9): access-log entries with the case's id, plus change-log
+  entries for the case's rows and rows that belong to it (activities, tips, documents, tasks,
+  participants, assignments), merged by time. The change log finds a row's case from the row's
+  own case column, so moved tips show under both cases.
+- **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
+  session id to show session length. `app_user.last_sign_in` is kept for quick display.
 
 Why not log reads in the database (for example with pgAudit): the database sees SQL
 statements, not "Sam opened case 2027-0042", and doesn't know which application user is
