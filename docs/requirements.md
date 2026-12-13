@@ -221,7 +221,7 @@ for the details of each type.
 | ID | Requirement | Pri |
 |---|---|---|
 | CASE-1 | Intake assessment form with a decision (accept, decline, refer) and the reason. Fields follow MCM's paper intake forms (scans to be provided). | M |
-| CASE-2 | The intake team decides together; the system records the decision, who recorded it and when. Acceptance creates a case with a unique, human-readable number (for example `2027-0042`). | M |
+| CASE-2 | The intake team decides together; the system records the decision, who recorded it and when. Acceptance creates a case with a unique **case number** in MCM's format, YY-MMDD-NN: the two-digit year, month and day the case was opened, then the order it was opened that day, each padded with a leading zero (the second case opened on December 12, 2026 is `26-1212-02`). The app assigns the number; two people opening cases at once can't get the same one, and the number never changes afterwards. Should a day ever have more than 99 cases, the last part grows to three digits. | M |
 | CASE-3 | Case fields: category at opening and at closing (CASE-12 to CASE-14), tags (CASE-15, CASE-16), subject(s), status, assigned case workers, key dates (missing since, reported, opened, located, closed), closure reason. | M |
 | CASE-4 | Case participants: any number of people, each with a role on the case (subject, reporting party, parent/guardian, relative, law-enforcement contact, ...). | M |
 | CASE-5 | Missing-person profile for a subject: physical description, distinguishing features, photos, last seen (when, where, circumstances), risk factors. | M |
@@ -451,7 +451,7 @@ tip afterwards.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| HIST-1 | Enter a past inquiry or case from paper with its original dates and outcome (including already closed), marked as back-entered, with who entered it and when. | L |
+| HIST-1 | Enter a past inquiry or case from paper with its original dates and outcome (including already closed), marked as back-entered, with who entered it and when. A back-entered case keeps the case number it already has on paper (checked for the YY-MMDD-NN format and for duplicates); the app numbers it only if it never had one. | L |
 | HIST-2 | Attach scans of the original paper file to a back-entered record. | L |
 | HIST-3 | Back-entered records can be included in or left out of reports. | L |
 

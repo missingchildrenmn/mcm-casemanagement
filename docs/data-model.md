@@ -210,6 +210,15 @@ than one intake per inquiry; policy can limit it to one.
 **case**: id, number, intake, opening category, current category, closing category, status,
 missing since, reported at, opened at, located at, closed at, closure reason, back-entered.
 
+Case number (CASE-2): `YY-MMDD-NN`, unique, never updated. The date part is `opened_at` in
+MCM's time zone (America/Chicago); `NN` is the next sequence for that date, at least two
+digits. A `case_number_day` table (date, last sequence) is locked and incremented in the same
+transaction that inserts the case, so concurrent saves can't collide; a unique index on
+`case.number` backs it up. A back-entered case (HIST-1) stores its paper number as given,
+checked against the format and the unique index, and bumps that day's sequence if needed so
+later numbers don't reuse it. Sorting by number sorts by opening date only within a century,
+so lists sort by `opened_at`.
+
 Adult or minor (CASE-18) is not stored on the case: it is worked out for each subject from
 `person.date_of_birth` (or approximate birth year) and `case.missing_since`. A subject's
 `case_participant` row has an optional manual override (adult/minor, reason, set by, set at)
