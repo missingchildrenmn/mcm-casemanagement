@@ -128,7 +128,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-6 | Merge two person records that turn out to be the same person, keeping all links and history. | M |
 | PER-7 | Record relationships between people (parent of, sibling of, guardian of, ...). | M |
 | PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
-| PER-9 | Record consents and preferences (what they agreed to, when, scope, withdrawn). Consent is never required before services are given. | M |
+| PER-9 | **Consent forms**: record each signed consent form: the case and subject it is for, who signed it and their relationship or authority (parent, guardian, the adult themselves, ...), the date signed, which services it covers (CASE-27), a copy of the signed form, who checked it and when, and whether and when it was withdrawn. Most services need no consent; only the services in CASE-27 do. | M |
 | PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
 | PER-11 | **Languages**: a person's primary language and other languages, whether they need an interpreter, and whether they can interpret in each (used for team members, TEAM-2). Shown next to safe-contact instructions (PER-3). | P |
 | PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, or a more specific position such as Family Support Person, from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
@@ -260,6 +260,27 @@ exploitation; vulnerable (with more specific tags under it, for example ADHD).
 | CASE-24 | **Tag entry stays simple, especially on a phone.** Search first: typing part of a tag (or one of its keywords) lists matching tags with their path and definition, and one tap adds a tag. Browsing is the fallback, one level at a time (one level per screen on a phone), never the whole tree at once. The case's tags show as chips with their short path; tapping one removes it. The most-used tags are listed first when browsing (by simple counts). The picker hints, without blocking, when a parent tag is added while one of its sub-tags is already on the case. | M |
 | CASE-25 | Each tag can have search keywords (for example "ADD", "attention" for ADHD), maintained by the Administrator. | M |
 | CASE-23 | When a case worker requests closure, the request shows the case's current tags and asks them to confirm or adjust them, so the tags at closure are reviewed. It is a checklist: each current tag with keep or remove. | M |
+#### Signed consent for public-facing services
+
+Most of MCM's services need no consent form. The services that make a case public need a
+properly signed one.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| CASE-27 | **Services that need signed consent**: search assistance, creating flyers or posters, putting out alerts, and posting MCM content on social media. The list is maintained by the Administrator (ADM-1), and each activity type and publicity type can name the service it belongs to. | M |
+| CASE-28 | Search assistance (activities of that type) and flyers, alerts and social media posts (publicity records, CASE-19) can't be approved or recorded as done unless a current, signed consent form covering that service is on file for the case (PER-9). The server enforces this. Until one is, the case shows a clear notice ("No signed consent: no search assistance, flyers, alerts or social media"). | M |
+| CASE-29 | **Sharing public information needs no consent**: a case worker can share reliable public information, such as a news story or a law-enforcement press release, without a signed form. It is recorded as publicity of type "shared public information", with the source (link or copy). | M |
+
+Open questions:
+
+1. For an adult subject, is the signed consent form the same thing as the publicity
+   authorization (CASE-20), or are both needed? *Recommendation: one record: for an adult, the
+   consent form must be signed by someone with legal authority, and the authority is recorded
+   on it.*
+2. When a consent form is withdrawn, should the app create tasks to take down active flyers,
+   alerts and posts and to stop search assistance? *Recommendation: yes.*
+3. Does a consent form expire, or stay valid until withdrawn or the case closes?
+
 #### Adult cases and publicity
 
 Most cases involve minors, but some involve adults, and MCM's rules differ. For example, MCM
@@ -425,7 +446,7 @@ tip afterwards.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types, professional types). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, publicity types, services that need consent, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types, professional types). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
 | ADM-4 | **Redundancy warnings when editing tags, categories, skills and trainings.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories, skills and trainings. | M |

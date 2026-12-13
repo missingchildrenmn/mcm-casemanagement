@@ -100,7 +100,9 @@ MCM receives no VOCA funding, so this doesn't apply legally. MCM is nevertheless
 about confidentiality, and these rules are a good standard for an organization like it, so we
 design to them anyway:
 
-- Consent is recorded but never required for service (PER-9).
+- Consent is not a condition of service in general. MCM requires a signed consent form only
+  for the services that make a case public (search assistance, flyers, alerts, social media),
+  where sharing the person's information is the service itself (PER-9, CASE-27 to CASE-29).
 - Funder and board reports are aggregate and de-identified (RPT-3, RPT-5).
 - Identifiable exports are a separate, audited permission (ADM-3).
 

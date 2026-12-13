@@ -85,8 +85,10 @@ instructions ("texts only", "no voicemail"), preferred, valid from/to.
 sibling of, partner of, ...), notes. Standing relationships between people, independent of
 any case.
 
-**consent**: person, kind, scope, given at, recorded by, withdrawn at. Never a precondition
-for services.
+**consent**: a signed consent form (PER-9): case, subject (person), signed by (person),
+relationship or authority, signed on, recorded by, verified by, verified at, withdrawn at,
+withdrawal notes; a copy of the signed form is a document. **consent_service** lists the
+services it covers (one row per service). Most services need no consent; see publicity.
 
 **missing_person_profile**: person (one per subject), height, weight, build, hair, eyes,
 distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
@@ -210,8 +212,17 @@ Adult or minor (CASE-18) is not stored on the case: it is worked out for each su
 `case_participant` row has an optional manual override (adult/minor, reason, set by, set at)
 for when neither is known.
 
-**publicity**: case, type (poster, flyer, social media post, press release, other), where it
-ran, started at, ended at, approved by, approved at, notes; copies are documents (CASE-19).
+**publicity**: case, type (admin list: poster or flyer, alert, social media post, press
+release, shared public information, other), where it ran, started at, ended at, approved by,
+approved at, source (for shared public information: link or copy), notes; copies are documents
+(CASE-19, CASE-29).
+
+**service_needing_consent** (CASE-27): admin-maintained list, seeded with search assistance,
+flyers and posters, alerts, and social media. Activity types and publicity types each have an
+optional link to one of these services. Approving or completing a `publicity` row, or saving
+an `activity`, whose type names a service checks in the business layer for a current
+(`withdrawn_at` empty) `consent` on the case whose `consent_service` rows include that service
+(CASE-28). "Shared public information" names no service, so it needs no consent.
 
 **publicity_authorization**: case, subject (person), granted by (person), authority
 (conservatorship, guardianship, power of attorney, court order, other), valid from, valid to,
@@ -381,7 +392,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, background finding,
-publicity, publicity authorization, training record, screening, reference, incident or PEP record). A document is
+publicity, publicity authorization, consent form, training record, screening, reference, incident or PEP record). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
