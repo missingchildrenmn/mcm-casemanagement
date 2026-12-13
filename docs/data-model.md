@@ -121,6 +121,20 @@ definition, kind (training or certification), default validity in months (option
 validity unless entered), issuer, certificate number, notes; certificate copies are documents
 linked to it (TEAM-13, TEAM-14).
 
+**screening_type**: admin-maintained lookup list of background checks run on team members:
+name, definition, validity in months (blank until MCM's policy sets it), retired (TEAM-17,
+TEAM-19).
+
+**person_screening**: person, screening type, provider, requested at, completed at, status
+(pending, cleared, needs review, expired), expires at (calculated from the validity period, or
+overridden by a Director with a reason), notes; the result is a document linked to it. Readable
+only by Directors; a person's own status (current or due, no details) is the only other view
+(TEAM-17, TEAM-18). Separate from `background_finding`, which is about case participants.
+
+**person_reference**: person, referee name, relationship to the person, referee contact details,
+received at, checked by, checked at, notes; the letter is a document linked to it. Readable only
+by Directors (TEAM-22, TEAM-23).
+
 **affiliation_required_training**: affiliation type, training type. Which trainings each kind
 of team member is expected to hold, for the gaps report (TEAM-16).
 
@@ -264,7 +278,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, tip, background finding,
-publicity, publicity authorization or training record). A document is
+publicity, publicity authorization, training record, screening or reference). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
