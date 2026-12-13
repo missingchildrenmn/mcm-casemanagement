@@ -113,8 +113,18 @@ than one intake per inquiry; policy can limit it to one.
 
 ### Cases
 
-**case**: id, number, intake, classification, status, missing since, reported at, opened at,
-located at, closed at, closure reason, back-entered.
+**case**: id, number, intake, opening category, current category, closing category, status,
+missing since, reported at, opened at, located at, closed at, closure reason, back-entered.
+
+**case_category** and **tag**: admin-maintained lookup lists (CASE-17). `tag` has an optional
+parent tag, for groups such as "Vulnerable" with "ADHD" under it.
+
+**case_category_change**: case, from category, to category, reason, changed by, changed at
+(CASE-14). The opening category is never updated after the case is created.
+
+**case_tag**: case, tag, added at, added by, reason added, removed at, removed by, reason
+removed (CASE-15, CASE-16). Removing a tag fills in the removal columns instead of deleting the
+row, so the row is the tag's history; adding it again later creates a new row.
 
 **case_assignment**: case, user, access (edit or read-only), assigned by, assigned at, ended
 at. Decides who can see the case (CASE-8).

@@ -148,7 +148,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 |---|---|---|
 | CASE-1 | Intake assessment form with a decision (accept, decline, refer) and the reason. Fields follow MCM's paper intake forms (scans to be provided). | M |
 | CASE-2 | The intake team decides together; the system records the decision, who recorded it and when. Acceptance creates a case with a unique, human-readable number (for example `2027-0042`). | M |
-| CASE-3 | Case fields: classification, subject(s), status, assigned case workers, key dates (missing since, reported, opened, located, closed), closure reason. | M |
+| CASE-3 | Case fields: category at opening and at closing (CASE-12 to CASE-14), tags (CASE-15, CASE-16), subject(s), status, assigned case workers, key dates (missing since, reported, opened, located, closed), closure reason. | M |
 | CASE-4 | Case participants: any number of people, each with a role on the case (subject, reporting party, parent/guardian, relative, law-enforcement contact, ...). | M |
 | CASE-5 | Missing-person profile for a subject: physical description, distinguishing features, photos, last seen (when, where, circumstances), risk factors. | M |
 | CASE-6 | External references: law-enforcement agency and report number, NCMEC case number, NamUs case number, other. | M |
@@ -157,6 +157,32 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | CASE-9 | A case timeline: activities, tips, referrals, documents, tasks and status changes in date order. | M |
 | CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
 | CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
+
+#### Categories and tags
+
+A case has one **category**, the kind of case, and any number of **tags** that add context.
+The category when the case opened and the category when it closed are both kept, because what
+MCM learns during a case can change what kind of case it was.
+
+Starting categories: stranger abduction; acquaintance abduction; non-custodial family member
+abduction; runaway; lost, injured or otherwise missing; adult; benign missing.
+
+Starting tags: sex trafficking; labor trafficking; criminal labor trafficking; luring; sexual
+exploitation; vulnerable (with more specific tags under it, for example ADHD).
+
+| ID | Requirement | Pri |
+|---|---|---|
+| CASE-12 | Every case gets a category when it is opened (required). This **opening category** is kept as it was and never changes. | M |
+| CASE-13 | Every case gets a category when it is closed (required, part of the closure request a Director approves, CASE-7). This **closing category** may differ from the opening category. Both are on the record and in reports. | M |
+| CASE-14 | While a case is open, its current category can be changed with a reason; each change (from, to, reason, who, when) is kept in the case's history. The closing category defaults to the current category. *(Recommendation; MCM to confirm.)* | M |
+| CASE-15 | A case can have any number of tags. Tags can be grouped under a parent tag (for example "Vulnerable: ADHD"); a case can carry a parent tag alone or a more specific tag under it. | M |
+| CASE-16 | Adding or removing a tag requires a reason. The case shows its tag history: each tag added or removed, with who, when and why. Removed tags stay in the history. | M |
+| CASE-17 | Categories and tags are lists the Administrator maintains (ADM-1), seeded with the values above. Values in use are retired, never deleted, so old cases keep their meaning. | M |
+
+Open question for MCM: "adult" describes the missing person rather than how they went missing,
+and an adult can also be, for example, a runaway or a stranger abduction. Should adult/child be
+a separate field (from the subject's age when they went missing), so a case can be "adult +
+runaway"? Until decided, "adult" stays a category as listed.
 
 #### Background records on case participants
 
@@ -229,7 +255,7 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| RPT-1 | Counts by period: inquiries by type and channel, intakes and decisions, cases opened and closed (by classification and closure reason), activities by type, referrals by agency and outcome, tips received and forwarded, interpreter use by language. | M |
+| RPT-1 | Counts by period: inquiries by type and channel, intakes and decisions, cases opened and closed (by opening category, closing category, tag and closure reason), how opening categories compare with closing categories, activities by type, referrals by agency and outcome, tips received and forwarded, interpreter use by language. | M |
 | RPT-2 | Follow-up timeliness: tasks completed on time versus late. | M |
 | RPT-3 | All reports and statistics, including those for the board, are aggregate and de-identified. The Reporter role can see nothing else. | M |
 | RPT-4 | Export report tables to CSV or Excel. | M |
@@ -239,7 +265,7 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case classifications, closure reasons, activity types, agencies, roles on a case, languages). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
 
