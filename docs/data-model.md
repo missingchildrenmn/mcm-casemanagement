@@ -138,13 +138,26 @@ team member or outside interpreter).
 **referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
 task.
 
-**tip**: case (or inquiry), received at, channel, source person (or anonymous), source
-protected (yes/no), narrative, verification status (unverified, corroborated, verified,
-discounted), follow-up owner, forwarded to law enforcement (agency, when, by, how).
+**tip**: case (optional), inquiry (optional), received at, channel, source person (or
+anonymous), source protected (yes/no), narrative, verification status (unverified,
+corroborated, verified, discounted), follow-up owner, forwarded to law enforcement (agency,
+when, by, how), recorded by, attached to the case by and when.
+
+Access to tips (TIP-5 to TIP-8): a tip with no case is visible to the intake team and
+Directors. Once attached to a case it is case content (assigned people and Directors), plus its
+recorder (`recorded_by`), who can still read and correct that one tip. The intake team attaches
+tips to any case through the limited case lookup (CASE-11), which reads only case number,
+subject names, open/closed and assigned case workers; that query is the only one that returns
+cases a user isn't assigned to. Moving or detaching a tip is an update to `tip.case`, so the
+change log records it.
 
 **task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
 referral or tip), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
+
+**alert**: user, kind (for example new tip), linked record, created at, read at, emailed at.
+Carries no text of its own; the screen builds the message from the linked record, checking
+that the user may still see it (HOME-4, TIP-6).
 
 **organization**: name, kind (law enforcement, social services, partner nonprofit, school,
 other), contact details, notes, retired.

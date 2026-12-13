@@ -41,7 +41,7 @@ Roles are assigned per person in Microsoft 365. One person can hold several.
 | Role | Can do |
 |---|---|
 | **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains the team directory. (MCM's Executive Director and anyone she designates.) |
-| **Intake team** | All inquiries; intake assessments and the decision to open a case; review of new tips; repeat callers. Sees cases only when assigned to them. |
+| **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, and attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers. Otherwise sees cases only when assigned to them. |
 | **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. |
 | **Administrator** | Technical administration: lookup lists, settings, the audit log, who has which role. Does not by itself grant access to any inquiry or case. |
 | **Reporter** | De-identified, aggregate reports only (board and grant reporting). No access to records. |
@@ -60,6 +60,12 @@ Two extra permissions, granted to named people only:
   worker sees the inquiries that led to their cases.
 - **People** are visible to anyone who can see a record they're linked to; the intake team can
   search all people to recognize repeat callers.
+- **Case lookup for the intake team**: to attach a tip to a case they can't see, the intake
+  team can look up any case by number or subject name and see only its number, subject
+  name(s), whether it's open or closed, and its assigned case worker(s) (CASE-11).
+- **Tips**: a tip attached to a case is case content, visible to the case's assigned people and
+  Directors. The person who recorded a tip can still see and correct that tip, and nothing else
+  in the case.
 - **Source-protected tips**: the source's identity is visible only to Directors.
 - **Board members** see aggregate, de-identified reports only, never records.
 
@@ -129,7 +135,8 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | ID | Requirement | Pri |
 |---|---|---|
 | HOME-1 | From a search result, one screen shows the person's safe-contact instructions, languages, flags, prior inquiries and the cases the user may see (with status), recent activities, and open tasks. MCM's goal: an FSP on a call sees this within a minute or two. | P |
-| HOME-2 | A "my work" screen: my open tasks (overdue first), my open inquiries and cases, recently viewed records. | P |
+| HOME-2 | A "my work" screen: my unread alerts, my open tasks (overdue first), my open inquiries and cases, recently viewed records. | P |
+| HOME-4 | Alerts: the system can alert specific users about events (first use: new tips, TIP-6). An alert shows on "my work" until it is read, links to the record (only if the user may see it), and can also send a content-free email. | M |
 | HOME-3 | When a person is linked to a case the user may not see, the screen says so ("linked to 1 other case; ask a Director") without showing anything about that case, so repeat callers are recognized without breaking case confidentiality. | M |
 
 ### 4.5 Intakes and cases
@@ -146,6 +153,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | CASE-8 | **Case-level access**: Directors assign people to a case with edit or read-only access. Only they and Directors can see the case and what belongs to it (section 2). | M |
 | CASE-9 | A case timeline: activities, tips, referrals, documents, tasks and status changes in date order. | M |
 | CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
+| CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
 
 ### 4.6 Activities
 
@@ -172,6 +180,10 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the source's identity is visible only to Directors). | M |
 | TIP-3 | Record that a tip was passed to law enforcement: agency, when, by whom, how. | M |
 | TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
+| TIP-5 | The intake team (and Directors) can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). | M |
+| TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A new tip recorded directly on a case alerts them the same way. | M |
+| TIP-7 | The person who recorded a tip keeps access to that tip, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
+| TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. A tip with no case stays on its inquiry, or unattached, until someone attaches it. Every move is recorded in the change log. | M |
 
 ### 4.9 Documents
 
