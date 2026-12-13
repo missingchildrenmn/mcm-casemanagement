@@ -1,0 +1,328 @@
+# Requirements
+
+Working name: **MCM Case Manager**. Status: draft for review, December 2026. Updated with MCM's
+answers to the open questions (see [plan.md](plan.md) section 9).
+
+Sources: MCM's planning document *Case Management Database: Options and Implementation Plan*
+(December 2026; not stored in this repository), MCM's answers to our questions, and the research
+in [research.md](research.md). The data model is in [data-model.md](data-model.md); how we build
+it is in [plan.md](plan.md).
+
+## 1. Context
+
+Missing Children Minnesota (MCM) is a small, all-volunteer nonprofit, about 30 years old. Its
+mission is to help locate missing children, give advocacy and support to their families, and
+educate the public. Family Support Persons (FSPs) take calls from families and others, support
+families during a search, work with law enforcement and partner agencies, and follow up.
+
+Today records are almost entirely on paper. There is no shared system that keeps a caller's
+history together with their inquiries, cases, referrals, tips, documents and follow-ups. This
+system fills that gap.
+
+Scale and shape:
+
+- **5 named users now, possibly 10 later.** Most are case workers or read-only. A 2–3 person
+  intake team handles incoming inquiries and new cases together.
+- **Personal devices only**: volunteers use their own phones, tablets and computers. MCM does
+  not manage these devices.
+- **About 100 inquiries and 40 cases a year, with about 5 people per case.** Even 30 years of
+  history would be a small database. Files are mostly scans, screenshots, email files, PDFs and
+  photos.
+- Nobody is paid to run IT. MCM owns the system; volunteers (initially Rockford Lhotka, possibly
+  others, as with KidsIdKit) build and run it. It has to be easy to use with little training,
+  and documented well enough that another volunteer can take it over.
+
+## 2. Users, roles and access
+
+### Roles
+
+Roles are assigned per person in Microsoft 365. One person can hold several.
+
+| Role | Can do |
+|---|---|
+| **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains the team directory. (MCM's Executive Director and anyone she designates.) |
+| **Intake team** | All inquiries; intake assessments and the decision to open a case; review of new tips; repeat callers. Sees cases only when assigned to them. |
+| **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. |
+| **Administrator** | Technical administration: lookup lists, settings, the audit log, who has which role. Does not by itself grant access to any inquiry or case. |
+| **Reporter** | De-identified, aggregate reports only (board and grant reporting). No access to records. |
+
+Two extra permissions, granted to named people only:
+
+- **Download**: save files to a device. Everyone else views files in the browser (SEC-10).
+- **Export**: export identifiable data (ADM-3).
+
+### Access to records
+
+- **Every case is confidential.** A case, and everything that belongs only to it, is visible to
+  the people assigned to it and to Directors, and to nobody else. There is no "visible to all"
+  case.
+- **Inquiries are less sensitive.** The intake team and Directors see all inquiries; a case
+  worker sees the inquiries that led to their cases.
+- **People** are visible to anyone who can see a record they're linked to; the intake team can
+  search all people to recognize repeat callers.
+- **Source-protected tips**: the source's identity is visible only to Directors.
+- **Board members** see aggregate, de-identified reports only, never records.
+
+## 3. Definitions
+
+These follow MCM's planning document. They matter because the system must not merge them.
+
+- **Person**: anyone MCM records: a caller, a parent, a missing child or adult, a relative, a
+  witness, a professional. "Contact" in MCM's document means a person who contacts MCM.
+- **Team member**: someone in MCM itself (staff, volunteer or board member), whether or not
+  they use the system. Recorded for their languages (TEAM-1).
+- **Inquiry**: one reason someone contacted MCM. A person can have many inquiries. An
+  inquiry may never become a case.
+- **Intake**: the assessment of an inquiry that may lead to a case.
+- **Case**: accepted, ongoing work for a missing person and their family.
+- **Activity**: something that happened: a call, meeting, research, email, law-enforcement
+  contact or service provided.
+- **Referral**: MCM sending a person or matter to another agency.
+- **Tip / lead**: information received about a missing person's whereabouts or circumstances.
+- **Document**: a file (scan, screenshot, email file, public record, image, form, letter)
+  linked to a person, inquiry, case or tip.
+- **Task**: a follow-up with an owner and a due date.
+
+## 4. Functional requirements
+
+Priority: **P** = in the proof of concept (POC); **M** = needed before real data goes in
+(production v1); **L** = later.
+
+### 4.1 People, languages and contact safety
+
+| ID | Requirement | Pri |
+|---|---|---|
+| PER-1 | Create and edit a person: name, other names/aliases, date of birth or approximate age, gender, notes. | P |
+| PER-2 | Record contact methods (phone, email, address, other), each with a **safe-to-use** flag and instructions ("texts only", "no voicemail", "after 6 pm"). | P |
+| PER-3 | Show safe-contact instructions prominently wherever someone is about to contact the person. | P |
+| PER-4 | Search people by any name or alias, phone, email or ID number, tolerant of misspellings and partial input. | P |
+| PER-5 | Warn about likely duplicates when creating a person (similar name plus matching phone, email or date of birth). | P |
+| PER-6 | Merge two person records that turn out to be the same person, keeping all links and history. | M |
+| PER-7 | Record relationships between people (parent of, sibling of, guardian of, ...). | M |
+| PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
+| PER-9 | Record consents and preferences (what they agreed to, when, scope, withdrawn). Consent is never required before services are given. | M |
+| PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
+| PER-11 | **Languages**: a person's primary language and other languages, and whether they need an interpreter. Shown next to safe-contact instructions (PER-3). | P |
+
+### 4.2 MCM team directory
+
+| ID | Requirement | Pri |
+|---|---|---|
+| TEAM-1 | A directory of MCM team members (staff, volunteers, board members) with their primary and other languages, whether they can interpret in each, and how to reach them. A team member need not be a system user. | M |
+| TEAM-2 | Find team members who speak a given language, for example when a client needs an interpreter. | M |
+| TEAM-3 | Directors maintain the directory; all users can search it. Team members are never mixed with client records in searches or reports. | M |
+
+### 4.3 Inquiries
+
+| ID | Requirement | Pri |
+|---|---|---|
+| INQ-1 | Log an inquiry: received when, channel (phone, email, web form, in person, other), who contacted MCM, inquiry type, summary. | P |
+| INQ-2 | Optionally record the missing person (subject), last confirmed contact, police agency and report number, evidence status. | P |
+| INQ-3 | Triage priority and disposition (information given, referred, intake started, insufficient actionable information, duplicate, out of scope, other). | P |
+| INQ-4 | An inquiry closed for insufficient information can be reopened when new information arrives; reopening is recorded. | P |
+| INQ-5 | Mark where each key fact came from: caller-reported, documented, confirmed by law enforcement, verified by MCM. | P |
+| INQ-6 | Start an intake from an inquiry. | M |
+| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases (section 2). | P |
+
+### 4.4 Caller history (the "front door")
+
+| ID | Requirement | Pri |
+|---|---|---|
+| HOME-1 | From a search result, one screen shows the person's safe-contact instructions, languages, flags, prior inquiries and the cases the user may see (with status), recent activities, and open tasks. MCM's goal: an FSP on a call sees this within a minute or two. | P |
+| HOME-2 | A "my work" screen: my open tasks (overdue first), my open inquiries and cases, recently viewed records. | P |
+| HOME-3 | When a person is linked to a case the user may not see, the screen says so ("linked to 1 other case; ask a Director") without showing anything about that case, so repeat callers are recognized without breaking case confidentiality. | M |
+
+### 4.5 Intakes and cases
+
+| ID | Requirement | Pri |
+|---|---|---|
+| CASE-1 | Intake assessment form with a decision (accept, decline, refer) and the reason. Fields follow MCM's paper intake forms (scans to be provided). | M |
+| CASE-2 | The intake team decides together; the system records the decision, who recorded it and when. Acceptance creates a case with a unique, human-readable number (for example `2027-0042`). | M |
+| CASE-3 | Case fields: classification, subject(s), status, assigned case workers, key dates (missing since, reported, opened, located, closed), closure reason. | M |
+| CASE-4 | Case participants: any number of people, each with a role on the case (subject, reporting party, parent/guardian, relative, law-enforcement contact, ...). | M |
+| CASE-5 | Missing-person profile for a subject: physical description, distinguishing features, photos, last seen (when, where, circumstances), risk factors. | M |
+| CASE-6 | External references: law-enforcement agency and report number, NCMEC case number, NamUs case number, other. | M |
+| CASE-7 | Status history: every status change with who, when and why. A case worker **requests** closure with a reason; a Director approves it (a setting, on by default, so MCM can turn it off). Reopening needs a reason and is done by a Director or the intake team. | M |
+| CASE-8 | **Case-level access**: Directors assign people to a case with edit or read-only access. Only they and Directors can see the case and what belongs to it (section 2). | M |
+| CASE-9 | A case timeline: activities, tips, referrals, documents, tasks and status changes in date order. | M |
+| CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
+
+### 4.6 Activities
+
+| ID | Requirement | Pri |
+|---|---|---|
+| ACT-1 | Record an activity on an inquiry or case: type, when, duration, who took part, narrative, next steps, information source (see INQ-5). | P |
+| ACT-2 | Optionally create a follow-up task from the activity's next steps. | P |
+| ACT-3 | Activities are not deleted; corrections are edits, and the audit log keeps the previous text. | P |
+| ACT-4 | Record when an interpreter was used, and who interpreted. | M |
+
+### 4.7 Referrals
+
+| ID | Requirement | Pri |
+|---|---|---|
+| REF-1 | Record a referral: agency (from a maintained list), date, reason, status (sent, accepted, declined, completed), outcome. | M |
+| REF-2 | A follow-up task can be attached to a referral. | M |
+| REF-3 | Agencies list with contact details, maintained by the Administrator. | M |
+
+### 4.8 Tips and leads
+
+| ID | Requirement | Pri |
+|---|---|---|
+| TIP-1 | Record a tip: received when and how, source (a person, or anonymous), narrative, confidentiality level, verification status. | M |
+| TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the source's identity is visible only to Directors). | M |
+| TIP-3 | Record that a tip was passed to law enforcement: agency, when, by whom, how. | M |
+| TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
+
+### 4.9 Documents
+
+| ID | Requirement | Pri |
+|---|---|---|
+| DOC-1 | Upload a file and link it to a person, inquiry, case or tip (one file can link to several). Record source, date of the document, description and access classification. | P |
+| DOC-2 | View images and PDFs in the browser. Show the headers and body of `.eml` and `.msg` email files and list their attachments. | P |
+| DOC-3 | Saving a file to a device needs the Download permission; downloads are audited. | P |
+| DOC-4 | Files keep their original bytes; a SHA-256 hash is stored so the file can be shown to be unchanged. | P |
+| DOC-5 | Reject executable files; scan uploads for malware. | M |
+| DOC-6 | Accept a KidsIdKit PDF or export file from a family as a document. (Structured import of KidsIdKit data into a missing-person profile is a possible later feature.) | L |
+| DOC-7 | Emails and other material are captured by uploading files by hand. There is no automatic mailbox reading, extraction or summary. | P |
+| DOC-8 | Upload from a phone or tablet, including taking a photo of a paper document. | P |
+| DOC-9 | Each file is limited in size (default 100 MB, set by the Administrator), so a long video can't swell storage by accident. | P |
+
+### 4.10 Tasks and reminders
+
+| ID | Requirement | Pri |
+|---|---|---|
+| TASK-1 | Task: title, owner, due date, priority, status, linked record, completion (who, when, note). | P |
+| TASK-2 | Overdue and due-soon tasks on the "my work" screen. | P |
+| TASK-3 | Reminder emails say only that tasks are due and link to the system. They contain no names, case details or task titles. | M |
+| TASK-4 | Directors can see and reassign anyone's tasks. | M |
+
+### 4.11 Reporting
+
+| ID | Requirement | Pri |
+|---|---|---|
+| RPT-1 | Counts by period: inquiries by type and channel, intakes and decisions, cases opened and closed (by classification and closure reason), activities by type, referrals by agency and outcome, tips received and forwarded, interpreter use by language. | M |
+| RPT-2 | Follow-up timeliness: tasks completed on time versus late. | M |
+| RPT-3 | All reports and statistics, including those for the board, are aggregate and de-identified. The Reporter role can see nothing else. | M |
+| RPT-4 | Export report tables to CSV or Excel. | M |
+| RPT-5 | Small counts are suppressed or banded so individuals can't be picked out. With about 40 cases a year this matters: a count of 1 or 2 can identify a family. | M |
+
+### 4.12 Administration
+
+| ID | Requirement | Pri |
+|---|---|---|
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case classifications, closure reasons, activity types, agencies, roles on a case, languages). Values in use are retired, not deleted. | P |
+| ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
+| ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
+
+### 4.13 Historical records
+
+| ID | Requirement | Pri |
+|---|---|---|
+| HIST-1 | Enter a past inquiry or case from paper with its original dates and outcome (including already closed), marked as back-entered, with who entered it and when. | L |
+| HIST-2 | Attach scans of the original paper file to a back-entered record. | L |
+| HIST-3 | Back-entered records can be included in or left out of reports. | L |
+
+Whether historical records will be entered is undecided; if so, probably only the last couple
+of years. The model supports it from the start (original dates are separate from entry dates).
+
+### 4.14 Retention and deletion
+
+MCM's retention policy is under review; today records are kept indefinitely. Until a policy is
+adopted, nothing is deleted. The design keeps permanent deletion possible so a policy can be
+applied later.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| RET-1 | Retention periods per record type (inquiry-only, closed case, evidence, ...), set by the Administrator once the policy is adopted. Default: keep indefinitely. | L |
+| RET-2 | A retention review lists records past their period for a Director to approve destruction. Nothing is destroyed automatically. | L |
+| RET-3 | Destruction removes the record and its files permanently, purges copies of its content from the change log (AUD-7), and leaves an audit entry saying what kind of record was destroyed, when and by whom, without its content. | L |
+| RET-4 | Legal hold on a record stops destruction, including of its documents. | L |
+| RET-5 | Destroying a record destroys the documents linked only to records being destroyed. A document still linked to a record that is kept stays, and the retention review shows which documents stay and why. | L |
+| RET-6 | Destroyed data remains in backups until they age out. The backup retention period (REL-4) is stated in the retention policy, so "destroyed" has a known end date. Copies already downloaded to devices can't be recalled, which is why Download is a separate permission (DOC-3). | L |
+
+## 5. Non-functional requirements
+
+### 5.1 No AI (non-negotiable)
+
+| ID | Requirement |
+|---|---|
+| AI-1 | The application contains no AI features: no summarizing, transcription, classification, extraction, suggestions or generated text, and no calls to any AI service. |
+| AI-2 | Client data is never sent to an AI service by the application, its hosting, its logs, its backups or its maintainers' tools. |
+| AI-3 | The system is hosted outside Microsoft 365's data stores, so Copilot, Microsoft Search and agent features cannot index or read it. Sign-in uses Microsoft 365 accounts, but no case data goes to Microsoft 365. |
+| AI-4 | Development and testing use synthetic data only. Real data never goes into the code repository, issues, test fixtures, screenshots, or AI-assisted development sessions. |
+| AI-5 | Production support (bug fixing) is done without exposing real data to AI tools: logs contain no client data, and problems are reproduced with synthetic data. |
+
+### 5.2 Security
+
+| ID | Requirement |
+|---|---|
+| SEC-1 | Named individual accounts only; multi-factor authentication required (enforced by MCM's Microsoft 365 sign-in). |
+| SEC-2 | Least privilege by role, case-level access (CASE-8) and source-protected tips (TIP-2), enforced on the server for every read, search, report and export, and covered by automated tests. |
+| SEC-3 | Production is reachable over HTTPS from personal devices; every page and file requires Microsoft 365 sign-in. The POC is reachable only on a private network. |
+| SEC-4 | TLS everywhere. Data encrypted at rest (database storage and backups). |
+| SEC-5 | Sessions end after inactivity (default 30 minutes) and on sign-out. |
+| SEC-6 | No third-party scripts, fonts, CDNs, analytics or telemetry; everything the browser loads is served by the application. |
+| SEC-7 | No client data stored on devices by the application: no offline mode, no local storage, and pages and files sent with no-store caching headers. |
+| SEC-8 | Logs contain record IDs, never names, narratives or file contents. |
+| SEC-9 | Dependencies kept up to date; security updates applied within 30 days. |
+| SEC-10 | **Personal devices.** Because MCM cannot manage volunteers' devices, files are viewed in the browser by default and saved to a device only with the Download permission (DOC-3); a short written device policy (screen lock, up-to-date OS, no shared accounts) is part of onboarding. |
+
+### 5.3 Audit
+
+| ID | Requirement |
+|---|---|
+There are two audit logs: a **change log** of every write, kept by the database itself, and an
+**access log** of what people looked at, kept by the application.
+
+| ID | Requirement |
+|---|---|
+| AUD-1 | **Change log**: every insert, update and delete on every table is recorded by the database itself, whatever made the change (the application, a migration, or a manual fix): when, which user (or which database login, for changes made outside the application), which table and record, the operation, and the values before and after. |
+| AUD-2 | **Access log**: the application records each time a user opens a person, inquiry, case, tip or task; views or downloads a file; searches (the criteria and the records shown); runs a report or export; signs in or out; or is denied access to something. |
+| AUD-3 | Both logs are append-only. The application's database login cannot change or delete audit entries; only the database's own audit functions can write the change log. Each entry carries a hash of the one before it, so a removed or altered entry can be detected. |
+| AUD-4 | Directors and Administrators can search both logs by user, record, action and date. |
+| AUD-5 | Quarterly access review: a report of who has which role and case assignments, and when they last signed in. |
+| AUD-6 | **Record history**: every record has a History view showing each change in plain language (field, old value, new value, who, when). Directors can also see who has viewed a case or person, and when. |
+| AUD-7 | Audit entries are kept at least as long as the records they describe. When a record is destroyed under a retention policy (RET-3), the copies of its content in the change log are purged too, leaving only an entry saying what kind of record was destroyed, when and by whom. |
+| AUD-8 | Audit data stays in the database: it never goes to application logs, and leaves the system only through an audited export by a Director. |
+
+### 5.4 Reliability and recovery
+
+| ID | Requirement |
+|---|---|
+| REL-1 | Continuous database backups to encrypted storage at a different location; at most 15 minutes of data loss (RPO). |
+| REL-2 | Restore within one business day (RTO). A restore is tested at least every quarter, and before go-live. |
+| REL-3 | Planned maintenance outside the hours volunteers usually work; no uptime guarantee beyond that. |
+| REL-4 | Backups are kept for a set period (proposed: 90 days) and then deleted, so data destroyed under a retention policy is gone from backups after that period (RET-6). |
+
+### 5.5 Usability
+
+| ID | Requirement |
+|---|---|
+| USE-1 | Works in current browsers on phones, tablets and computers (responsive layout); phones are a first-class target, not an afterthought. |
+| USE-2 | A volunteer can log an inquiry with no training beyond a short walk-through. |
+| USE-3 | Plain language throughout; no jargon codes on screen. English-only interface. |
+| USE-4 | Accessible: keyboard use, screen-reader labels, sufficient contrast (WCAG 2.1 AA as the target). |
+| USE-5 | MCM's colors (the KidsIdKit palette) so it is recognizably MCM's. |
+
+### 5.6 Maintainability, portability and handover
+
+| ID | Requirement |
+|---|---|
+| MNT-1 | A mainstream, well-documented technology stack that another .NET developer could take over (see plan.md). |
+| MNT-2 | Automated tests for business rules and permissions; tests run on every change. |
+| MNT-3 | Runbooks for: deploy and upgrade, back up, restore, add or remove a user, assign roles, rotate secrets, renew certificates, respond to a suspected breach, move to another host. Written for a volunteer who has never seen the system. |
+| MNT-4 | **Runs anywhere**: one stateless container plus PostgreSQL, deployable on Kubernetes, Docker Compose, Azure, or another cloud, with documented and tested instructions for at least Kubernetes, Docker Compose and Azure. |
+| MNT-5 | Handover documentation: architecture overview, developer setup, how to add a field end to end, and where every secret lives. |
+| MNT-6 | MCM owns the code, the hosting accounts and the data. The repository moves to MCM's GitHub organization before go-live. |
+
+## 6. Out of scope
+
+- AI features of any kind (section 5.1).
+- A public portal for families or the public, and integration with KidsIdKit's app.
+- Integration with law-enforcement, NCMEC or NamUs systems (we record their reference numbers only).
+- Automatic email or phone integration (capture is manual, DOC-7).
+- Donor, volunteer scheduling and fundraising management (the team directory, TEAM-1, is only
+  for finding people and languages).
+- Offline or native mobile apps.
+- A translated (non-English) interface.
+- Large-scale use: designed and tested for about 10 users.

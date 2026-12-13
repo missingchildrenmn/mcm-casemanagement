@@ -1,0 +1,256 @@
+# Data model (logical)
+
+Draft, December 2026. This is the logical model the requirements ([requirements.md](requirements.md))
+call for. Table and column names will be settled when each area is built; this document is
+updated as they are.
+
+Expected size: about 100 inquiries, 40 cases and 200 people a year. Even with years of
+back-entered history the database stays small, so the model favors clarity over performance
+tricks.
+
+## Overview
+
+```mermaid
+erDiagram
+    PERSON ||--o{ CONTACT_METHOD : has
+    PERSON ||--o{ PERSON_LANGUAGE : speaks
+    PERSON ||--o{ PERSON_RELATIONSHIP : "related to"
+    PERSON ||--o| MISSING_PERSON_PROFILE : "if a subject"
+    PERSON ||--o{ INQUIRY : "contacted MCM"
+    INQUIRY ||--o{ INTAKE : "assessed by"
+    INTAKE ||--o| CASE : "may open"
+    CASE ||--o{ CASE_PARTICIPANT : has
+    PERSON ||--o{ CASE_PARTICIPANT : "takes part as"
+    CASE ||--o{ CASE_ASSIGNMENT : "visible to"
+    APP_USER ||--o{ CASE_ASSIGNMENT : "assigned"
+    CASE ||--o{ EXTERNAL_REFERENCE : has
+    CASE ||--o{ TIP : receives
+    CASE ||--o{ REFERRAL : makes
+    INQUIRY ||--o{ ACTIVITY : has
+    CASE ||--o{ ACTIVITY : has
+    ORGANIZATION ||--o{ REFERRAL : receives
+    DOCUMENT ||--o{ DOCUMENT_LINK : "linked by"
+    TASK }o--|| APP_USER : "owned by"
+    TEAM_MEMBER ||--o{ TEAM_MEMBER_LANGUAGE : speaks
+    TEAM_MEMBER |o--o| APP_USER : "may be"
+```
+
+## Conventions
+
+- **Keys**: every row has a UUID key (version 7, so keys sort by creation time). Names are never
+  keys.
+- **Human-readable numbers**: inquiries and cases also get a number people can say on the phone
+  (`I-2027-0153`, `2027-0042`), assigned from a per-year sequence. Back-entered records are
+  numbered by their original year.
+- **Who and when**: every table has `created_at`, `created_by`, `updated_at`, `updated_by`.
+  Users are referenced by their `app_user` row, not by name.
+- **Event dates are separate from entry dates**: when something happened (received at,
+  occurred at, opened at) is its own column, never the row's `created_at`, so paper records
+  can be back-entered with their real dates (HIST-1).
+- **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3).
+- **Optimistic concurrency**: every editable row carries a version (PostgreSQL `xmin`); saving
+  a stale copy is refused, not silently overwritten.
+- **Status history**: inquiries, intakes, cases, referrals and tips keep a `status_history`
+  row for every status change (from, to, reason, who, when).
+- **Audit**: every write is recorded by database triggers in `audit.change_log`, and the
+  application records what users look at in `audit.access_log` (section "Audit"). The
+  `created_*`/`updated_*` columns are a convenience for display; the change log is the record.
+- **Lookup lists**: types, channels, dispositions, classifications, languages and so on are rows
+  in admin-maintained lookup tables. Values in use are retired, never deleted.
+- **Information source**: narrative facts (inquiry details, activities, tips) carry a source:
+  caller-reported, documented, law-enforcement confirmed, MCM verified.
+- **Access** (requirements section 2): a case and everything that belongs only to it are
+  visible to its assigned users and Directors. Every query that returns case data filters on
+  `case_assignment` in SQL; no query relies on the UI to hide rows.
+- **No deletes in normal use**: records close, retire or merge. Permanent deletion happens only
+  through retention destruction (RET-3), once MCM adopts a policy.
+
+## Entities
+
+### People
+
+**person**: id, given name, family name, other names (aliases, nicknames, former names),
+date of birth or approximate birth year, gender, interpreter needed, do-not-disclose flag and
+reason, notes, merged-into (for merged duplicates).
+
+**person_language**: person, language, primary (yes/no), notes. (PER-11)
+
+**contact_method**: person, kind (phone, email, address, social, other), value, safe-to-use,
+instructions ("texts only", "no voicemail"), preferred, valid from/to.
+
+**person_relationship**: person A, person B, relationship type (parent of, guardian of,
+sibling of, partner of, ...), notes. Standing relationships between people, independent of
+any case.
+
+**consent**: person, kind, scope, given at, recorded by, withdrawn at. Never a precondition
+for services.
+
+**missing_person_profile**: person (one per subject), height, weight, build, hair, eyes,
+distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
+circumstances. Photos are documents linked to the person.
+
+### MCM team directory
+
+**team_member**: id, name, kind (staff, volunteer, board), contact details, active, app user
+(if they sign in), notes. Kept apart from `person` so team members never appear in client
+searches or reports (TEAM-3).
+
+**team_member_language**: team member, language, primary (yes/no), can interpret (yes/no),
+notes. (TEAM-1, TEAM-2)
+
+### Inquiries and intakes
+
+**inquiry**: id, number, received at, channel, inquiry type, reporting person, subject person
+(optional), summary, last confirmed contact with the subject, evidence status, police agency
+and report number, triage priority, assigned intake team member, disposition, closed at,
+information sources, back-entered.
+
+**intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
+to be provided), decision (accept, decline, refer), decision reason, recorded by. MCM's
+intake team decides together, so there is no separate approval step. The model allows more
+than one intake per inquiry; policy can limit it to one.
+
+### Cases
+
+**case**: id, number, intake, classification, status, missing since, reported at, opened at,
+located at, closed at, closure reason, back-entered.
+
+**case_assignment**: case, user, access (edit or read-only), assigned by, assigned at, ended
+at. Decides who can see the case (CASE-8).
+
+**case_closure_request**: case, requested by, requested at, reason, decision (approved,
+declined), decided by, decided at. Used while the closure-approval setting is on (CASE-7).
+
+**case_participant**: case, person, role on the case (subject, reporting party,
+parent/guardian, relative, friend, law-enforcement contact, other), from/to dates, notes.
+This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
+here, while a standing relationship between people lives in `person_relationship`.
+
+**external_reference**: case, kind (law-enforcement report, NCMEC, NamUs, other), agency,
+reference number, notes.
+
+### Work on inquiries and cases
+
+**activity**: inquiry or case (exactly one), type, occurred at, duration, participants
+(people and/or users), narrative, next steps, information source, interpreter used (language,
+team member or outside interpreter).
+
+**referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
+task.
+
+**tip**: case (or inquiry), received at, channel, source person (or anonymous), source
+protected (yes/no), narrative, verification status (unverified, corroborated, verified,
+discounted), follow-up owner, forwarded to law enforcement (agency, when, by, how).
+
+**task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
+referral or tip), completed at, completed by, completion note. A task linked to a case is
+visible only to those who can see the case.
+
+**organization**: name, kind (law enforcement, social services, partner nonprofit, school,
+other), contact details, notes, retired.
+
+### Documents
+
+**document**: id, file name, content type, size, SHA-256, description, source, date of
+the document, uploaded by, uploaded at.
+
+**File bytes** are stored through an `IDocumentStore` interface (put, open for reading as a
+stream, delete), keyed by document id. Everything else about a document (metadata, SHA-256,
+links, access rules, audit) stays in the database whatever the store is.
+
+- **First implementation: PostgreSQL.** **document_content**: document, bytes (`bytea`), in its
+  own table, read and written as a stream, so listing documents never loads file bytes. One
+  backup covers records and files together, a restore brings both back consistent, an upload
+  or a destruction is one transaction, and the container needs no file storage of its own
+  (MNT-4).
+- **Possible later implementation: object storage** (S3-compatible or Azure Blob), if files
+  outgrow the database. The bytes move; nothing else in the application changes.
+- **Size**: about 40 cases a year at perhaps 25 files of about 2 MB each is roughly 2 GB a
+  year, about 20 GB over ten years. Each file is limited to 100 MB by default (DOC-9).
+  Revisit the store when total file size passes about 50 GB, or if video uploads become
+  common.
+
+**document_link**: document, linked record (person, inquiry, case or tip). A document is
+visible to someone who can see at least one record it is linked to.
+
+Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
+destroyed with them (metadata, links and bytes); a document still linked to a record that is
+kept stays, minus the links to the destroyed records. With the PostgreSQL store this is one
+transaction. With an external store the bytes are deleted after the database commits, by a job
+that retries until the store confirms the object is gone, including any versions or
+soft-deleted copies the store keeps.
+
+### Users, access and audit
+
+**app_user**: id, Microsoft 365 object id, display name, email, active, last sign-in. Roles
+come from Microsoft 365 at sign-in; this table exists so records can refer to users and so
+departed users still show in history.
+
+**setting**: name, value (for example `case_closure_requires_director`, session timeout).
+
+**data_protection_key**: ASP.NET Core data-protection keys, kept in the database so the app
+can move between hosts or restart without signing everyone out (MNT-4).
+
+**retention_policy** and **legal_hold**: added when MCM adopts a retention policy (RET-1 to
+RET-4).
+
+### Audit
+
+The audit tables live in their own `audit` schema, owned by a database role the application
+does not log in as. The application's login has no insert, update or delete rights on them,
+only read rights for the audit screens and the insert function for the access log.
+
+**audit.change_log** (AUD-1): id, at (`clock_timestamp()`), transaction id, table, record id,
+operation (insert, update, delete), user (the `app_user` id, or null), database login, request
+id, old values and new values (JSON; for updates, only the columns that changed), previous
+entry's hash, this entry's hash.
+
+How it's written:
+
+- An `AFTER INSERT OR UPDATE OR DELETE` trigger on every table in the application's schema
+  calls one `SECURITY DEFINER` function that writes the entry. Migrations add the trigger to
+  every new table, and a test fails if any table lacks it.
+- At the start of every transaction the data layer runs `SET LOCAL app.user_id = ...` and
+  `SET LOCAL app.request_id = ...`. The trigger reads them, so each change is tied to the
+  person and to the user action (request) that made it. A change made outside the application
+  (a migration, a manual fix) has no user id and is recorded under its database login.
+- `TRUNCATE` is blocked on application tables, so nothing can be removed without passing
+  through the trigger.
+- The hash chain (AUD-3): each entry stores a SHA-256 of its own content plus the previous
+  entry's hash, written under a lock so entries are chained in order. A verification job walks
+  the chain and reports any break.
+- File bytes (`document_content`) are not copied into the change log; the entry records the
+  document id, size and SHA-256 instead.
+
+**audit.access_log** (AUD-2): id, at, user, request id, action (view, view-file, download,
+search, report, export, sign-in, sign-out, access-denied), record type, record id (or the ids
+of the records shown, for a search), detail (for example search criteria or report name).
+Written by the application through an insert-only function; one entry per meaningful action,
+not per SQL statement.
+
+Why not log reads in the database (for example with pgAudit): the database sees SQL
+statements, not "Sam opened case 2027-0042", and doesn't know which application user is
+behind a query; and pgAudit writes statement text, which can contain client data, to the
+server log (against SEC-8 and AUD-8).
+
+Expected volume: a few hundred entries a day at most, roughly 100,000 a year. Small enough to
+keep for the life of the records (AUD-7).
+
+Destruction (RET-3, AUD-7): a privileged procedure, outside the application's normal rights,
+replaces the old and new values of the destroyed record's change-log entries with a marker,
+recomputes the chain from that point, and records the destruction itself. Not built until MCM
+adopts a retention policy.
+
+## Mapping from MCM's planning document
+
+| MCM document | This model |
+|---|---|
+| Contact | `person` (+ `contact_method`, `person_language`, `consent`) |
+| Inquiry, Intake | `inquiry`, `intake` |
+| Case | `case` (+ `case_assignment`, `external_reference`, `status_history`) |
+| Contact-Case Role table | `case_participant` |
+| Activity, Referral, Tip, Task, Document | `activity`, `referral`, `tip`, `task`, `document` + `document_link` |
+| "Who changed a record and when" | `audit.change_log` (every write), `status_history`, `created_by`/`updated_by` |
+| "Log access and changes" | `audit.access_log`, `audit.change_log` |
+| Missing-person identifiers | `missing_person_profile` |
+| (new) Team languages for interpreting | `team_member`, `team_member_language` |
