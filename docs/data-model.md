@@ -130,8 +130,10 @@ verified by, verified at, notes; a copy is a document (CASE-20). For an adult su
 or approving a `publicity` row checks for a current authorization in the business layer
 (CASE-21).
 
-**case_category** and **tag**: admin-maintained lookup lists (CASE-17). `tag` has an optional
-parent tag, for groups such as "Vulnerable" with "ADHD" under it.
+**case_category** and **tag**: admin-maintained lookup lists with a name, a definition shown
+to users (CASE-22) and a retired flag (CASE-17). `tag` has an optional parent tag, one level
+deep (a tag with a parent can't itself be a parent), for groups such as "Vulnerable" with
+"ADHD" under it. Reports roll sub-tags up into their parent (RPT-6).
 
 **case_category_change**: case, from category, to category, reason, changed by, changed at
 (CASE-14). The opening category is never updated after the case is created.
