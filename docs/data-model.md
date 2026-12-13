@@ -136,6 +136,11 @@ only by Directors; a person's own status (current or due, no details) is the onl
 received at, checked by, checked at, notes; the letter is a document linked to it. Readable only
 by Directors (TEAM-22, TEAM-23).
 
+**person_incident**: person, occurred at, incident type (admin-maintained list), description,
+reported by, action taken, follow-up, status (open, resolved), resolved at, member informed or
+acknowledged at, case (optional); documents linked to it. Readable only by Directors (TEAM-26,
+TEAM-27); no other query joins to it.
+
 **position_requirement**: affiliation type (position), training type. The trainings and
 certifications a position requires, maintained by Directors (TEAM-16). The compliance report
 (TEAM-24) joins each person's current affiliations to these requirements and to their
@@ -281,7 +286,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, tip, background finding,
-publicity, publicity authorization, training record, screening or reference). A document is
+publicity, publicity authorization, training record, screening, reference or incident). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
