@@ -154,9 +154,10 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | CASE-6 | External references: law-enforcement agency and report number, NCMEC case number, NamUs case number, other. | M |
 | CASE-7 | Status history: every status change with who, when and why. A case worker **requests** closure with a reason; a Director approves it (a setting, on by default, so MCM can turn it off). Reopening needs a reason and is done by a Director or the intake team. | M |
 | CASE-8 | **Case-level access**: Directors assign any number of case workers to a case, each with edit or read-only access, and can add or remove people at any time. Only the people assigned and Directors can see the case and what belongs to it (section 2). Removing someone ends their assignment rather than deleting it, so the case shows who has worked on it and when. | M |
+| CASE-26 | **Lead contact**: one assigned case worker, with edit access, is the case's lead contact. An open case always has a lead: the first case worker assigned becomes the lead, and removing the lead requires a Director to choose a new one in the same step. Directors can change the lead at any time; each change is kept in the case's history. The lead is shown first on the case, in the case lookup (CASE-11), and on their "my work" screen. Being lead doesn't change access or alerts: all assigned case workers and Directors still see the case and get alerts. | M |
 | CASE-9 | A case timeline: activities, tips, referrals, documents, tasks and status changes in date order. | M |
 | CASE-10 | Standard follow-up tasks created automatically when a case opens or changes status (for example "48-hour check-in"), from templates the Administrator maintains. | L |
-| CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
+| CASE-11 | **Limited case lookup** for the intake team: search all cases by case number or subject name; results show only case number, subject name(s), open or closed, and the lead contact and other assigned case worker(s), and nothing else from the case. Each lookup is recorded in the access log. | M |
 
 #### Categories and tags
 

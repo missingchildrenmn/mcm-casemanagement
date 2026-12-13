@@ -145,8 +145,11 @@ case once per tag (RPT-6).
 **case_tag**: case, tag, added at, added by, removed at, removed by (CASE-15, CASE-16). Removing a tag fills in the removal columns instead of deleting the
 row, so the row is the tag's history; adding it again later creates a new row.
 
-**case_assignment**: case, user, access (edit or read-only), assigned by, assigned at, ended
-at. Decides who can see the case (CASE-8).
+**case_assignment**: case, user, access (edit or read-only), lead (yes/no), assigned by,
+assigned at, ended at. Decides who can see the case (CASE-8). A partial unique index allows at
+most one current lead per case; the business layer requires one on every open case with at
+least one assignment, and requires the lead to have edit access (CASE-26). Lead changes are
+updates to these rows, so the change log keeps their history.
 
 **case_closure_request**: case, requested by, requested at, reason, decision (approved,
 declined), decided by, decided at. Used while the closure-approval setting is on (CASE-7).
