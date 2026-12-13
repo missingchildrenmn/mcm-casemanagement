@@ -140,7 +140,7 @@ volunteer is one person.
 | TEAM-6 | When a Director assigns case workers to a case, the list of people shows each one's skills and languages. | M |
 | TEAM-7 | **Conflict-of-interest warning**: when a Director assigns someone to a case, the system warns if that person is a participant in the case, or has a recorded relationship (PER-7) with one of its participants. The Director can still assign them. | M |
 | TEAM-8 | **Protected client history**: for any person who has ever had a team affiliation (volunteer, staff, board, current or former), everything about them as a client (inquiries where they were the caller or subject, case participation, tips they were the source of, background findings about them) is visible only to Directors and to users assigned to that specific case. This overrides the intake team's access to all inquiries (INQ-7). | M |
-| TEAM-9 | For a protected person, search results and the caller-history screen show other users only directory details (name, contact methods, affiliations, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types): no inquiries, cases, tasks or "linked to another case" notice (HOME-3). A co-worker looking up a phone number sees just that. | M |
+| TEAM-9 | For a protected person, search results and the caller-history screen show other users only directory details (name, contact methods, affiliations, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types): no inquiries, cases, tasks or "linked to another case" notice (HOME-3). A co-worker looking up a phone number sees just that. | M |
 | TEAM-10 | A new inquiry involving a protected person (as caller or subject) is protected as soon as it is saved. The intake team member who recorded it keeps access to that inquiry to finish handling it, and Directors get an alert (HOME-4) so they can decide who handles it from there. | M |
 | TEAM-11 | **Nobody sees their own file**: a user can't open, search for or edit inquiries, cases, tips or findings in which they themselves are a participant, unless a Director explicitly assigns them to that case. | M |
 | TEAM-12 | Protection is automatic, based on affiliations; it doesn't depend on anyone remembering to set a flag. Adding a team affiliation to someone with existing client history protects that history from then on. | M |
@@ -162,6 +162,20 @@ volunteer is one person.
 | TEAM-28 | **Member timeline**: one date-ordered view per team member, built from what is already recorded, with nothing entered twice: positions and affiliations started and ended (PER-12), trainings and certifications completed and expired, screenings completed and expired, references received, case assignments started and ended, incidents and reprimands, and other milestones (TEAM-29). | M |
 | TEAM-29 | **Other milestones**: Directors can record milestones that aren't captured elsewhere (for example completed onboarding, first case, years of service, recognition), each with a type from a list the Administrator maintains, a date and a note. | M |
 | TEAM-30 | Directors see the full timeline. A member sees their own positions, trainings, certifications and milestones, but not screening details, references or incidents (TEAM-18, TEAM-22, TEAM-27). | M |
+
+#### Volunteer hours
+
+Team members log the time they give MCM. It has to be quick: a few taps, not a timesheet.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| VOL-1 | A time entry is: date (defaults to today), hours, type (a short list the Administrator maintains, for example case work, intake/phones, training, events/outreach, admin, board), and optionally a note and a link to one of the person's own cases. Nothing else is required. | M |
+| VOL-2 | "Log time" on the "my work" screen; it remembers the last type used, so a typical entry is: tap, enter hours, save. Works well on a phone. | M |
+| VOL-3 | An entry can cover a period instead of a day (for example "6 hours, week of December 8"), for people who prefer to log in lumps. | M |
+| VOL-4 | When a case worker records an activity with a duration (ACT-1), the system offers to add it to their hours, so nothing is entered twice. | M |
+| VOL-5 | People see and edit only their own entries. Directors see everyone's, can correct them, and can enter hours for team members who don't use the system (for example board members). | M |
+| VOL-6 | Reports: hours by person, type and period, and organization totals; optionally the value of volunteer time at an hourly rate the Administrator sets, for grant applications. A person's yearly total shows on their timeline (TEAM-28). | M |
+| VOL-7 | An optional monthly "log your hours" reminder, off by default. | L |
 
 ### 4.3 Inquiries
 
@@ -330,7 +344,7 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
 | ADM-4 | **Redundancy warnings when editing tags, categories, skills and trainings.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories, skills and trainings. | M |

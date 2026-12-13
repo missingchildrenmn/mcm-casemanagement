@@ -149,6 +149,10 @@ The **member timeline** (TEAM-28) is a query, not a table: a union of dated rows
 `case_assignment`, `person_incident` and `person_milestone`, filtered by who is looking
 (TEAM-30).
 
+**time_entry**: person, date, period end (optional, for an entry covering a period), hours, time
+type (admin-maintained list), case (optional, only one the person is assigned to), activity
+(optional, when created from an activity's duration), note, entered by (VOL-1 to VOL-6).
+
 **position_requirement**: affiliation type (position), training type. The trainings and
 certifications a position requires, maintained by Directors (TEAM-16). The compliance report
 (TEAM-24) joins each person's current affiliations to these requirements and to their
