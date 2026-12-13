@@ -245,17 +245,17 @@ reference number, notes.
 
 ### Work on inquiries and cases
 
-**activity**: inquiry or case (exactly one), type, occurred at, duration, participants
+**activity**: inquiry, case or tip (exactly one), type, occurred at, duration, participants
 (people and/or users), narrative, next steps, information source, interpreter used (language,
-team member or outside interpreter).
+team member or outside interpreter). For type "passed to agency" (TIP-3): organization,
+contact person (optional), method, agency reference number.
 
 **referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
 task.
 
 **tip**: case (optional), inquiry (optional), received at, channel, source person (or
 anonymous), source protected (yes/no), narrative, verification status (unverified,
-corroborated, verified, discounted, could not be verified), follow-up owner, forwarded to law
-enforcement (agency, when, by, how), recorded by, attached to the case by and when, converted
+corroborated, verified, discounted, could not be verified), follow-up owner, recorded by, attached to the case by and when, converted
 from inquiry (optional), converted to inquiry (optional).
 
 **inquiry** conversions (INQ-8 to INQ-12) use the same links in the other direction:
@@ -288,7 +288,7 @@ contact details, notes, retired.
 list: officer, detective, CPS worker, social worker, attorney, journalist, advocate, other),
 from, to (PRO-1). The professional contact report (PRO-3) counts, per person and per
 organization, distinct cases from `case_participant`, contacts from `activity` participants,
-`referral` and forwarded `tip` rows, with first and last dates.
+`referral` rows and "passed to agency" activities, with first and last dates.
 
 ### Connections between cases
 

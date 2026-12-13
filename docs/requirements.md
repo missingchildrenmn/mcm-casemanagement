@@ -336,7 +336,7 @@ possible connection to the Directors, who can see everything. All matching is de
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ACT-1 | Record an activity on an inquiry or case: type, when, duration, who took part, narrative, next steps, information source (see INQ-5). | P |
+| ACT-1 | Record an activity on an inquiry, a case or a tip (including an unattached tip): type, when, duration, who took part, narrative, next steps, information source (see INQ-5). | P |
 | ACT-2 | Optionally create a follow-up task from the activity's next steps. | P |
 | ACT-3 | Activities are not deleted; corrections are edits, and the audit log keeps the previous text. | P |
 | ACT-4 | Record when an interpreter was used, and who interpreted. | M |
@@ -358,7 +358,7 @@ organization, and on which cases.
 | ID | Requirement | Pri |
 |---|---|---|
 | PRO-1 | A professional is an ordinary person record with one or more **organization connections**: organization (law enforcement agency, county CPS, law firm, legal aid organization, news outlet, social services, advocacy organization, other), title, professional type (officer, detective, CPS worker, social worker, attorney, journalist, advocate, other, from a list the Administrator maintains), and from/to dates. | M |
-| PRO-2 | Contacts are counted from what is already recorded, with nothing extra to enter: case participation (for example "law-enforcement contact" or "attorney" on a case), activities they took part in, referrals to their organization, and tips forwarded to their agency. | M |
+| PRO-2 | Contacts are counted from what is already recorded, with nothing extra to enter: case participation (for example "law-enforcement contact" or "attorney" on a case), activities they took part in, referrals to their organization, and tips passed to their agency (TIP-3). | M |
 | PRO-3 | **Professional contact report** for Directors: for each professional and each organization, the number of cases and contacts, first and last contact, and the case numbers; totals by professional type and organization type; filter by period, type and organization. Because it names people and lists case numbers, it is a Director report, not a de-identified one. | M |
 | PRO-4 | A professional's own record shows their organizations and a count of contacts; the list of cases follows normal case access (a case worker sees only their own cases there). | M |
 
@@ -368,13 +368,14 @@ organization, and on which cases.
 |---|---|---|
 | TIP-1 | Record a tip: received when and how, source (a person, or anonymous), narrative, confidentiality level, verification status. | M |
 | TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the source's identity is visible only to Directors). | M |
-| TIP-3 | Record that a tip was passed to law enforcement: agency, when, by whom, how. | M |
+| TIP-3 | **Passing a tip to an agency** is an activity on the tip (type "passed to agency"): the agency (from the organization list, for example an out-of-state police department), the officer or person spoken to if known (a professional, PRO-1), how (phone, email, online form, in person), any reference number the agency gave, who at MCM did it and when. A tip can be passed to any number of agencies. | M |
+| TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the source, passing to agencies), status and verification changes, attachment to cases, conversions (INQ-9, INQ-10) and documents added. | M |
 | TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
 | TIP-5 | The intake team (and Directors) can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). | M |
 | TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A new tip recorded directly on a case alerts them the same way. | M |
 | TIP-7 | The person who recorded a tip keeps access to that tip, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
 | TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. A tip with no case stays on its inquiry, or unattached, until someone attaches it. Every move is recorded in the change log. | M |
-| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be forwarded to law enforcement (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". The intake team has an "unattached tips" list to review them, oldest first. | M |
+| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". The intake team has an "unattached tips" list to review them, oldest first. | M |
 
 ### 4.9 Documents
 
@@ -489,7 +490,7 @@ There are two audit logs: a **change log** of every write, kept by the database 
 | AUD-6 | **Record history**: every record has a History view showing each change in plain language (field, old value, new value, who, when). Directors can also see who has viewed a case or person, and when. |
 | AUD-7 | Audit entries are kept at least as long as the records they describe. When a record is destroyed under a retention policy (RET-3), the copies of its content in the change log are purged too, leaving only an entry saying what kind of record was destroyed, when and by whom. |
 | AUD-8 | Audit data stays in the database: it never goes to application logs, and leaves the system only through an audited export by a Director. |
-| AUD-9 | **Case access report** (Directors): for one case, everyone who viewed it or did anything with it, and when, in date order. It combines both logs: opening the case or anything in it (activities, tips, documents, tasks, participants), changes, file views and downloads, tips attached, appearances in the intake team's case lookup (CASE-11), exports, and denied access attempts. Filter by date range and user. The same report is available for a person and for an inquiry. |
+| AUD-9 | **Case access report** (Directors): for one case, everyone who viewed it or did anything with it, and when, in date order. It combines both logs: opening the case or anything in it (activities, tips, documents, tasks, participants), changes, file views and downloads, tips attached, appearances in the intake team's case lookup (CASE-11), exports, and denied access attempts. Filter by date range and user. The same report is available for a person, an inquiry and a tip. |
 | AUD-10 | **Sign-in history**: every sign-in, sign-out and session timeout is recorded with the user, time, and browser/device type. Directors see a report per user and for all users (who signed in when, last sign-in, how long sessions lasted). The application keeps this itself because MCM's Microsoft 365 plan keeps its own sign-in logs for only a few days. |
 
 ### 5.4 Reliability and recovery
