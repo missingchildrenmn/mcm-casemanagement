@@ -122,7 +122,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-9 | Record consents and preferences (what they agreed to, when, scope, withdrawn). Consent is never required before services are given. | M |
 | PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
 | PER-11 | **Languages**: a person's primary language and other languages, whether they need an interpreter, and whether they can interpret in each (used for team members, TEAM-2). Shown next to safe-contact instructions (PER-3). | P |
-| PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, and others from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
+| PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, or a more specific position such as Family Support Person, from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
 
 ### 4.2 MCM team directory
 
@@ -147,7 +147,7 @@ volunteer is one person.
 | TEAM-13 | **Trainings and certifications**: for each team member, the trainings and certifications they hold (from a list the Administrator maintains, each with a definition and an optional standard validity period): date completed, issuer, certificate number, expiry date, notes, and a copy of the certificate attached. The redundancy warnings of ADM-4 apply to the list. | M |
 | TEAM-14 | Directors maintain training records. A team member can see their own; other users see only the names of someone's current trainings and certifications in the directory. Certificate copies and details are visible only to Directors and the person. | M |
 | TEAM-15 | **Expiry reminders**: before a certification expires (30 days by default, set by the Administrator), the person and the Directors get an alert and a content-free email (as TASK-3). | M |
-| TEAM-16 | **Required trainings** *(suggestion; MCM to confirm)*: the Administrator can mark which trainings each affiliation type should hold (for example mandated reporter training for case workers). A Director report lists team members with a required training missing or expired. Search by training and the case-worker picker (TEAM-6) show current trainings too. | M |
+| TEAM-16 | **Position minimums**: Directors define, for each position (an affiliation type, for example volunteer, Family Support Person, board member), the trainings and certifications it requires. Changing a position's minimums takes effect for everyone in that position, and the change is recorded in the change log. Search by training and the case-worker picker (TEAM-6) show current trainings too. | M |
 | TEAM-17 | **Screenings** (background checks on MCM's own team members; not the same as background findings on case participants, BGC): any number per person: screening type (from a list the Administrator maintains, for example criminal background check, child abuse registry check, sex offender registry check), who ran it, date requested, date completed, status (pending, cleared, needs review, expired), expiry date, notes, and the result document attached. | M |
 | TEAM-18 | Screening details, results and documents are visible only to Directors. The person can see whether their own screening is current or due, but not the details. Screenings never appear in the directory. | M |
 | TEAM-19 | Each screening type has an optional validity period. MCM's expiry policy isn't set yet: until it is, the period is left blank and nothing expires automatically. Once a period is entered, expiry dates are calculated from it (a Director can override one with a reason). | M |
@@ -155,6 +155,8 @@ volunteer is one person.
 | TEAM-21 | When a Director assigns someone to a case whose screening isn't current (missing, pending, needs review or expired), the system warns; the Director can still assign them. | M |
 | TEAM-22 | **Reference letters**: any number per team member: referee's name, relationship to the member, contact details, date received, who checked it and when, notes, and the letter attached. Visible only to Directors. | M |
 | TEAM-23 | Each team member is expected to have a set number of references (2 by default, set by the Administrator). The screening overview (TEAM-20) also flags team members with fewer references than expected. | M |
+| TEAM-24 | **Compliance report** for Directors: every team member, for each position they hold, each required training or certification marked current, expiring soon (within the reminder period), expired or missing, and an overall in or out of compliance. Filter by position, person or status; export for Directors. | M |
+| TEAM-25 | When a Director assigns someone to a case who is out of compliance for any position they hold, the system warns (as TEAM-21); the Director can still assign them. | M |
 
 ### 4.3 Inquiries
 

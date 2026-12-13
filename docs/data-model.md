@@ -96,8 +96,9 @@ circumstances. Photos are documents linked to the person.
 
 MCM's own people are ordinary `person` rows, so a client who later volunteers is one record.
 
-**affiliation_type**: admin-maintained lookup list (volunteer, staff, board member, ...), with a
-"team" flag marking the types that put a person in the team directory.
+**affiliation_type**: admin-maintained lookup list of positions (volunteer, staff, board member,
+Family Support Person, ...), with a "team" flag marking the types that put a person in the team
+directory.
 
 **person_affiliation**: person, affiliation type, from, to, notes (PER-12). Any number per
 person, overlapping or in sequence. "Client" is not an affiliation: it is derived from
@@ -135,8 +136,10 @@ only by Directors; a person's own status (current or due, no details) is the onl
 received at, checked by, checked at, notes; the letter is a document linked to it. Readable only
 by Directors (TEAM-22, TEAM-23).
 
-**affiliation_required_training**: affiliation type, training type. Which trainings each kind
-of team member is expected to hold, for the gaps report (TEAM-16).
+**position_requirement**: affiliation type (position), training type. The trainings and
+certifications a position requires, maintained by Directors (TEAM-16). The compliance report
+(TEAM-24) joins each person's current affiliations to these requirements and to their
+`person_training` rows; "expiring soon" uses the reminder period of TEAM-15.
 
 **Protected people** (TEAM-8 to TEAM-12): a person is protected if they have any
 `person_affiliation` of a "team" type, current or past. This is computed from affiliations, not
