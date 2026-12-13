@@ -99,6 +99,10 @@ searches or reports (TEAM-3).
 **team_member_language**: team member, language, primary (yes/no), can interpret (yes/no),
 notes. (TEAM-1, TEAM-2)
 
+**skill**: admin-maintained lookup list with a name, definition and retired flag (TEAM-4).
+
+**team_member_skill**: team member, skill, note. (TEAM-4 to TEAM-6)
+
 ### Inquiries and intakes
 
 **inquiry**: id, number, received at, channel, inquiry type, reporting person, subject person

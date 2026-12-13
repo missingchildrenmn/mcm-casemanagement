@@ -120,6 +120,9 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | TEAM-1 | A directory of MCM team members (staff, volunteers, board members) with their primary and other languages, whether they can interpret in each, and how to reach them. A team member need not be a system user. | M |
 | TEAM-2 | Find team members who speak a given language, for example when a client needs an interpreter. | M |
 | TEAM-3 | Directors maintain the directory; all users can search it. Team members are never mixed with client records in searches or reports. | M |
+| TEAM-4 | **Skills**: each team member can have any number of special skills (for example research, social work background), each with an optional note ("LCSW, 10 years in child protection"). Skills come from a list the Administrator maintains, with a definition for each; the redundancy warnings of ADM-4 apply to it. | M |
+| TEAM-5 | Find team members by skill (for example "who has a social work background?"), alone or combined with language. | M |
+| TEAM-6 | When a Director assigns case workers to a case, the list of people shows each one's skills and languages. | M |
 
 ### 4.3 Inquiries
 
@@ -288,10 +291,10 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages). Values in use are retired, not deleted. | P |
+| ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, agencies, roles on a case, languages, skills). Values in use are retired, not deleted. | P |
 | ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
-| ADM-4 | **Redundancy warnings when editing tags and categories.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories. | M |
+| ADM-4 | **Redundancy warnings when editing tags, categories and skills.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories and skills. | M |
 
 ### 4.13 Historical records
 
