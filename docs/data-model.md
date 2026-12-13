@@ -141,6 +141,14 @@ reported by, action taken, follow-up, status (open, resolved), resolved at, memb
 acknowledged at, case (optional); documents linked to it. Readable only by Directors (TEAM-26,
 TEAM-27); no other query joins to it.
 
+**person_milestone**: person, milestone type (admin-maintained list), occurred at, note, recorded
+by (TEAM-29).
+
+The **member timeline** (TEAM-28) is a query, not a table: a union of dated rows from
+`person_affiliation`, `person_training`, `person_screening`, `person_reference`,
+`case_assignment`, `person_incident` and `person_milestone`, filtered by who is looking
+(TEAM-30).
+
 **position_requirement**: affiliation type (position), training type. The trainings and
 certifications a position requires, maintained by Directors (TEAM-16). The compliance report
 (TEAM-24) joins each person's current affiliations to these requirements and to their
