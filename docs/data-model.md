@@ -32,8 +32,9 @@ erDiagram
     ORGANIZATION ||--o{ REFERRAL : receives
     DOCUMENT ||--o{ DOCUMENT_LINK : "linked by"
     TASK }o--|| APP_USER : "owned by"
-    TEAM_MEMBER ||--o{ TEAM_MEMBER_LANGUAGE : speaks
-    TEAM_MEMBER |o--o| APP_USER : "may be"
+    PERSON ||--o{ PERSON_AFFILIATION : "volunteer, staff, board..."
+    PERSON ||--o{ PERSON_SKILL : has
+    PERSON |o--o| APP_USER : "may be"
 ```
 
 ## Conventions
@@ -74,7 +75,8 @@ erDiagram
 date of birth or approximate birth year, gender, interpreter needed, do-not-disclose flag and
 reason, notes, merged-into (for merged duplicates).
 
-**person_language**: person, language, primary (yes/no), notes. (PER-11)
+**person_language**: person, language, primary (yes/no), can interpret (yes/no), notes.
+(PER-11, TEAM-2)
 
 **contact_method**: person, kind (phone, email, address, social, other), value, safe-to-use,
 instructions ("texts only", "no voicemail"), preferred, valid from/to.
@@ -90,18 +92,26 @@ for services.
 distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
 circumstances. Photos are documents linked to the person.
 
-### MCM team directory
+### Affiliations and the team directory
 
-**team_member**: id, name, kind (staff, volunteer, board), contact details, active, app user
-(if they sign in), notes. Kept apart from `person` so team members never appear in client
-searches or reports (TEAM-3).
+MCM's own people are ordinary `person` rows, so a client who later volunteers is one record.
 
-**team_member_language**: team member, language, primary (yes/no), can interpret (yes/no),
-notes. (TEAM-1, TEAM-2)
+**affiliation_type**: admin-maintained lookup list (volunteer, staff, board member, ...), with a
+"team" flag marking the types that put a person in the team directory.
+
+**person_affiliation**: person, affiliation type, from, to, notes (PER-12). Any number per
+person, overlapping or in sequence. "Client" is not an affiliation: it is derived from
+`inquiry` and `case_participant`.
 
 **skill**: admin-maintained lookup list with a name, definition and retired flag (TEAM-4).
 
-**team_member_skill**: team member, skill, note. (TEAM-4 to TEAM-6)
+**person_skill**: person, skill, note. (TEAM-4 to TEAM-6)
+
+The **team directory** (TEAM-1) is a query: people with a current affiliation of a "team" type,
+returning only directory fields (name, contact methods, affiliations, languages, skills). It
+never joins to inquiries, cases or anything else about the person as a client (TEAM-3). The
+conflict-of-interest check (TEAM-7) runs when a case assignment is saved: it looks for the
+assignee's person among the case's participants and their `person_relationship` rows.
 
 ### Inquiries and intakes
 
@@ -240,7 +250,8 @@ soft-deleted copies the store keeps.
 
 ### Users, access and audit
 
-**app_user**: id, Microsoft 365 object id, display name, email, active, last sign-in. Roles
+**app_user**: id, Microsoft 365 object id, person (the user's own person record, so their
+languages, skills and affiliations are in one place), display name, email, active, last sign-in. Roles
 come from Microsoft 365 at sign-in; this table exists so records can refer to users and so
 departed users still show in history.
 
@@ -321,4 +332,4 @@ adopts a retention policy.
 | "Who changed a record and when" | `audit.change_log` (every write), `status_history`, `created_by`/`updated_by` |
 | "Log access and changes" | `audit.access_log`, `audit.change_log` |
 | Missing-person identifiers | `missing_person_profile` |
-| (new) Team languages for interpreting | `team_member`, `team_member_language` |
+| (new) Team languages, skills and affiliations | `person_affiliation`, `person_language`, `person_skill` |

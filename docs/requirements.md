@@ -40,7 +40,7 @@ Roles are assigned per person in Microsoft 365. One person can hold several.
 
 | Role | Can do |
 |---|---|
-| **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains the team directory. (MCM's Executive Director and anyone she designates.) |
+| **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains affiliations and the team directory. (MCM's Executive Director and anyone she designates.) |
 | **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, and attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers. Otherwise sees cases only when assigned to them. |
 | **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. |
 | **Administrator** | Technical administration: lookup lists, settings, the audit log, who has which role. Does not by itself grant access to any inquiry or case. |
@@ -77,9 +77,13 @@ Two extra permissions, granted to named people only:
 These follow MCM's planning document. They matter because the system must not merge them.
 
 - **Person**: anyone MCM records: a caller, a parent, a missing child or adult, a relative, a
-  witness, a professional. "Contact" in MCM's document means a person who contacts MCM.
-- **Team member**: someone in MCM itself (staff, volunteer or board member), whether or not
-  they use the system. Recorded for their languages (TEAM-1).
+  witness, a professional, and MCM's own staff, volunteers and board members. One person has
+  one record, whatever their roles. "Contact" in MCM's document means a person who contacts MCM.
+- **Affiliation**: a person's role with MCM itself (volunteer, staff, board member, ...), with
+  dates. A person can have several, at once or over time: a former client can become a
+  volunteer. "Client" is not entered; it follows from a person's inquiries and cases.
+- **Team member**: a person with a current volunteer, staff or board affiliation, whether or
+  not they use the system (TEAM-1).
 - **Inquiry**: one reason someone contacted MCM. A person can have many inquiries. An
   inquiry may never become a case.
 - **Intake**: the assessment of an inquiry that may lead to a case.
@@ -111,18 +115,24 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
 | PER-9 | Record consents and preferences (what they agreed to, when, scope, withdrawn). Consent is never required before services are given. | M |
 | PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
-| PER-11 | **Languages**: a person's primary language and other languages, and whether they need an interpreter. Shown next to safe-contact instructions (PER-3). | P |
+| PER-11 | **Languages**: a person's primary language and other languages, whether they need an interpreter, and whether they can interpret in each (used for team members, TEAM-2). Shown next to safe-contact instructions (PER-3). | P |
+| PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, and others from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
 
 ### 4.2 MCM team directory
 
+The team directory is a view of the people who currently have a volunteer, staff or board
+affiliation. They are ordinary person records, so someone who was once a client and is now a
+volunteer is one person.
+
 | ID | Requirement | Pri |
 |---|---|---|
-| TEAM-1 | A directory of MCM team members (staff, volunteers, board members) with their primary and other languages, whether they can interpret in each, and how to reach them. A team member need not be a system user. | M |
+| TEAM-1 | A directory of team members (people with a current volunteer, staff or board affiliation) showing their affiliations, languages (and whether they can interpret), skills and how to reach them. A team member need not be a system user. | M |
 | TEAM-2 | Find team members who speak a given language, for example when a client needs an interpreter. | M |
-| TEAM-3 | Directors maintain the directory; all users can search it. Team members are never mixed with client records in searches or reports. | M |
-| TEAM-4 | **Skills**: each team member can have any number of special skills (for example research, social work background), each with an optional note ("LCSW, 10 years in child protection"). Skills come from a list the Administrator maintains, with a definition for each; the redundancy warnings of ADM-4 apply to it. | M |
+| TEAM-3 | Directors maintain affiliations, skills and directory details; all users can search the directory. **The directory shows only directory details**: a team member's past or present inquiries and cases as a client are never shown or hinted at there, and stay visible only under the normal inquiry and case rules (section 2). | M |
+| TEAM-4 | **Skills**: a person can have any number of special skills (for example research, social work background), each with an optional note ("LCSW, 10 years in child protection"). Skills come from a list the Administrator maintains, with a definition for each; the redundancy warnings of ADM-4 apply to it. | M |
 | TEAM-5 | Find team members by skill (for example "who has a social work background?"), alone or combined with language. | M |
 | TEAM-6 | When a Director assigns case workers to a case, the list of people shows each one's skills and languages. | M |
+| TEAM-7 | **Conflict-of-interest warning**: when a Director assigns someone to a case, the system warns if that person is a participant in the case, or has a recorded relationship (PER-7) with one of its participants. The Director can still assign them. | M |
 
 ### 4.3 Inquiries
 
