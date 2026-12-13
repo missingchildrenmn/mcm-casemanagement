@@ -116,6 +116,20 @@ than one intake per inquiry; policy can limit it to one.
 **case**: id, number, intake, opening category, current category, closing category, status,
 missing since, reported at, opened at, located at, closed at, closure reason, back-entered.
 
+Adult or minor (CASE-18) is not stored on the case: it is worked out for each subject from
+`person.date_of_birth` (or approximate birth year) and `case.missing_since`. A subject's
+`case_participant` row has an optional manual override (adult/minor, reason, set by, set at)
+for when neither is known.
+
+**publicity**: case, type (poster, flyer, social media post, press release, other), where it
+ran, started at, ended at, approved by, approved at, notes; copies are documents (CASE-19).
+
+**publicity_authorization**: case, subject (person), granted by (person), authority
+(conservatorship, guardianship, power of attorney, court order, other), valid from, valid to,
+verified by, verified at, notes; a copy is a document (CASE-20). For an adult subject, saving
+or approving a `publicity` row checks for a current authorization in the business layer
+(CASE-21).
+
 **case_category** and **tag**: admin-maintained lookup lists (CASE-17). `tag` has an optional
 parent tag, for groups such as "Vulnerable" with "ADHD" under it.
 
@@ -201,7 +215,8 @@ links, access rules, audit) stays in the database whatever the store is.
   Revisit the store when total file size passes about 50 GB, or if video uploads become
   common.
 
-**document_link**: document, linked record (person, inquiry, case, tip or background finding). A document is
+**document_link**: document, linked record (person, inquiry, case, tip, background finding,
+publicity or publicity authorization). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is

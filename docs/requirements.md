@@ -165,7 +165,8 @@ The category when the case opened and the category when it closed are both kept,
 MCM learns during a case can change what kind of case it was.
 
 Starting categories: stranger abduction; acquaintance abduction; non-custodial family member
-abduction; runaway; lost, injured or otherwise missing; adult; benign missing.
+abduction; runaway; lost, injured or otherwise missing; benign missing. Whether the missing
+person is an adult or a minor is not a category; it comes from their age (CASE-18).
 
 Starting tags: sex trafficking; labor trafficking; criminal labor trafficking; luring; sexual
 exploitation; vulnerable (with more specific tags under it, for example ADHD).
@@ -179,10 +180,26 @@ exploitation; vulnerable (with more specific tags under it, for example ADHD).
 | CASE-16 | Adding or removing a tag requires a reason. The case shows its tag history: each tag added or removed, with who, when and why. Removed tags stay in the history. | M |
 | CASE-17 | Categories and tags are lists the Administrator maintains (ADM-1), seeded with the values above. Values in use are retired, never deleted, so old cases keep their meaning. | M |
 
-Open question for MCM: "adult" describes the missing person rather than how they went missing,
-and an adult can also be, for example, a runaway or a stranger abduction. Should adult/child be
-a separate field (from the subject's age when they went missing), so a case can be "adult +
-runaway"? Until decided, "adult" stays a category as listed.
+#### Adult cases and publicity
+
+Most cases involve minors, but some involve adults, and MCM's rules differ. For example, MCM
+can't put out a poster for a missing adult unless someone with legal authority (a
+conservatorship or similar) has given permission.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| CASE-18 | Each subject of a case is shown as **adult** or **minor**, worked out from their date of birth (or approximate age) and the date they went missing. If neither is known, a case worker sets it by hand, with a reason. Reports can count adult and minor cases. | M |
+| CASE-19 | **Publicity record**: posters, flyers, social media posts, press releases and similar outreach about a case, with type, where and when it ran, who approved it, and copies attached as documents. | M |
+| CASE-20 | **Publicity authorization**: for an adult subject, a record of who gave permission for publicity and on what authority (conservatorship, guardianship, power of attorney, court order, other), its dates, who verified it and when, with a copy attached. | M |
+| CASE-21 | For an adult subject, publicity can't be recorded or approved without a current publicity authorization. Adult cases show a clear notice ("Adult: no public posters without authorization") until one is on file. | M |
+
+Open questions for MCM:
+
+1. A child who went missing years ago and is now an adult: do adult rules apply? (Assumed:
+   age when they went missing decides.)
+2. What else is handled differently for adults besides publicity, for example what can be
+   shared with family? (The do-not-disclose flag, PER-8, already covers estranged adults who
+   don't want to be found.)
 
 #### Background records on case participants
 
@@ -255,7 +272,7 @@ case, and record what they found as it relates to that case.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| RPT-1 | Counts by period: inquiries by type and channel, intakes and decisions, cases opened and closed (by opening category, closing category, tag and closure reason), how opening categories compare with closing categories, activities by type, referrals by agency and outcome, tips received and forwarded, interpreter use by language. | M |
+| RPT-1 | Counts by period: inquiries by type and channel, intakes and decisions, cases opened and closed (by opening category, closing category, tag, adult or minor, and closure reason), how opening categories compare with closing categories, activities by type, referrals by agency and outcome, tips received and forwarded, interpreter use by language. | M |
 | RPT-2 | Follow-up timeliness: tasks completed on time versus late. | M |
 | RPT-3 | All reports and statistics, including those for the board, are aggregate and de-identified. The Reporter role can see nothing else. | M |
 | RPT-4 | Export report tables to CSV or Excel. | M |
