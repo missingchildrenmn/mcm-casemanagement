@@ -188,18 +188,17 @@ conservatorship or similar) has given permission.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| CASE-18 | Each subject of a case is shown as **adult** or **minor**, worked out from their date of birth (or approximate age) and the date they went missing. If neither is known, a case worker sets it by hand, with a reason. Reports can count adult and minor cases. | M |
+| CASE-18 | Each subject of a case is shown as **adult** or **minor**, worked out from their date of birth (or approximate age) and the date they went missing. It never changes as time passes: a child missing for years is still a minor case. If neither is known, a case worker sets it by hand, with a reason. Reports can count adult and minor cases. | M |
 | CASE-19 | **Publicity record**: posters, flyers, social media posts, press releases and similar outreach about a case, with type, where and when it ran, who approved it, and copies attached as documents. | M |
 | CASE-20 | **Publicity authorization**: for an adult subject, a record of who gave permission for publicity and on what authority (conservatorship, guardianship, power of attorney, court order, other), its dates, who verified it and when, with a copy attached. | M |
 | CASE-21 | For an adult subject, publicity can't be recorded or approved without a current publicity authorization. Adult cases show a clear notice ("Adult: no public posters without authorization") until one is on file. | M |
 
-Open questions for MCM:
+Decided by MCM:
 
-1. A child who went missing years ago and is now an adult: do adult rules apply? (Assumed:
-   age when they went missing decides.)
-2. What else is handled differently for adults besides publicity, for example what can be
-   shared with family? (The do-not-disclose flag, PER-8, already covers estranged adults who
-   don't want to be found.)
+1. Age when the person went missing decides. A child who went missing years ago and is now an
+   adult stays a child case; adult rules don't apply.
+2. Publicity is the only adult-specific rule for now. (The do-not-disclose flag, PER-8,
+   separately covers estranged adults who don't want to be found.)
 
 #### Background records on case participants
 
