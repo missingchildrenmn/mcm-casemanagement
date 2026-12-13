@@ -366,7 +366,7 @@ organization, and on which cases.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| TIP-1 | Record a tip: received when and how, source (a person, or anonymous), narrative, confidentiality level, verification status. | M |
+| TIP-1 | **Record a tip quickly**, during or right after a call: date and time of the call (**the only required field**; defaults to now), the caller's name and phone number (optional; anonymous is fine), when the caller got the information (date/time, exact or approximate, for example "about three weeks ago"), where they got it (location, free text), and a description in the intake member's own words. The caller can be linked to a person record then or later (with the duplicate warning of PER-5), but doesn't have to be. Everything else about a tip (confidentiality, verification, which starts as "unverified", follow-up owner, case) is set later by whoever works it. Works well on a phone. | M |
 | TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the source's identity is visible only to Directors). | M |
 | TIP-3 | **Passing a tip to an agency** is an activity on the tip (type "passed to agency"): the agency (from the organization list, for example an out-of-state police department), the officer or person spoken to if known (a professional, PRO-1), how (phone, email, online form, in person), any reference number the agency gave, who at MCM did it and when. A tip can be passed to any number of agencies. | M |
 | TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the source, passing to agencies), status and verification changes, attachment to cases, conversions (INQ-9, INQ-10) and documents added. | M |

@@ -253,10 +253,15 @@ contact person (optional), method, agency reference number.
 **referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
 task.
 
-**tip**: case (optional), inquiry (optional), received at, channel, source person (or
-anonymous), source protected (yes/no), narrative, verification status (unverified,
-corroborated, verified, discounted, could not be verified), follow-up owner, recorded by, attached to the case by and when, converted
-from inquiry (optional), converted to inquiry (optional).
+**tip**: received at (the call's date and time; the only required column, defaulting to now),
+caller name (text, optional), caller phone (text, optional), caller person (optional link to a
+`person`; can be added later), when the caller got the information (date/time, an approximate
+flag, and free text such as "about three weeks ago"), where (free-text location), description
+(the intake member's prose), channel, case (optional), inquiry (optional), source protected
+(yes/no), verification status (unverified by default; corroborated, verified, discounted, could
+not be verified), follow-up owner, recorded by, attached to the case by and when, converted
+from inquiry (optional), converted to inquiry (optional). The caller's name and phone are kept
+on the tip as entered even when a person is linked, so the tip shows what the caller said.
 
 **inquiry** conversions (INQ-8 to INQ-12) use the same links in the other direction:
 `inquiry.converted_to_tip` and `inquiry.converted_from_tip`, plus `first_recorded_as` (inquiry
