@@ -25,7 +25,7 @@ erDiagram
     CASE ||--o{ CASE_ASSIGNMENT : "visible to"
     APP_USER ||--o{ CASE_ASSIGNMENT : "assigned"
     CASE ||--o{ EXTERNAL_REFERENCE : has
-    CASE ||--o{ TIP : receives
+    CASE ||--o{ INQUIRY : "tips attached"
     CASE ||--o{ REFERRAL : makes
     INQUIRY ||--o{ ACTIVITY : has
     CASE ||--o{ ACTIVITY : has
@@ -52,7 +52,7 @@ erDiagram
 - **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3).
 - **Optimistic concurrency**: every editable row carries a version (PostgreSQL `xmin`); saving
   a stale copy is refused, not silently overwritten.
-- **Status history**: inquiries, intakes, cases, referrals and tips keep a `status_history`
+- **Status history**: inquiries, intakes, cases and referrals keep a `status_history`
   row for every status change (from, to, reason, who, when).
 - **Audit**: every write is recorded by database triggers in `audit.change_log`, and the
   application records what users look at in `audit.access_log` (section "Audit"). The
@@ -161,11 +161,11 @@ certifications a position requires, maintained by Directors (TEAM-16). The compl
 **Protected people** (TEAM-8 to TEAM-12): a person is protected if they have any
 `person_affiliation` of a "team" type, current or past. This is computed from affiliations, not
 stored as a flag, so it can't be forgotten. The access filter used by every query that returns
-inquiries, case participation, tips or background findings adds two conditions for users who
+inquiries (tips included), case participation or background findings adds two conditions for users who
 aren't Directors:
 
-- a record involving a protected person (as inquiry caller or subject, case participant, tip
-  source or finding subject) is returned only if the user is assigned to that case, or, for an
+- a record involving a protected person (as inquiry caller or subject, including a tip's
+  caller, case participant or finding subject) is returned only if the user is assigned to that case, or, for an
   inquiry, recorded it (TEAM-10);
 - a record in which the user's own person takes part is returned only if a Director has
   assigned the user to that case (TEAM-11).
@@ -175,10 +175,25 @@ Person search and the caller-history screen return directory fields only for pro
 
 ### Inquiries and intakes
 
-**inquiry**: id, number, received at, channel, inquiry type, reporting person, subject person
-(optional), summary, last confirmed contact with the subject, evidence status, police agency
-and report number, triage priority, assigned intake team member, disposition, closed at,
-information sources, back-entered.
+**inquiry**: every incoming contact, whatever its type (INQ-1 to INQ-3). Main tab columns: id,
+number, received at (the only required column, defaulting to now), channel, inquiry type
+(admin-maintained list; "not yet classified" by default), first recorded as (the type it was
+first saved with), caller name and caller phone as given (text), caller person (optional link
+to a `person`, can be added later), description (the intake member's prose), recorded by,
+related inquiry (INQ-9), back-entered. The caller's name and phone stay as given even when a
+person is linked, so the record shows what the caller said.
+
+Type-specific details live in one-to-one detail tables, one per detail tab, so the main table
+stays simple and a tab's details survive a change of type:
+
+- **inquiry_help_request** (INQ-4 to INQ-6): subject person, last confirmed contact with the
+  subject, evidence status, police agency and report number, triage priority, assigned intake
+  team member, disposition, closed at, information sources.
+- **inquiry_tip** (TIP-1 to TIP-10): when the caller got the information (date/time, an
+  approximate flag, and free text such as "about three weeks ago"), where (free-text location),
+  source protected (yes/no), verification status (unverified by default; corroborated,
+  verified, discounted, could not be verified), follow-up owner, case (the case it is attached
+  to, optional), attached by, attached at.
 
 **intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
 to be provided), decision (accept, decline, refer), decision reason, recorded by. MCM's
@@ -245,7 +260,7 @@ reference number, notes.
 
 ### Work on inquiries and cases
 
-**activity**: inquiry, case or tip (exactly one), type, occurred at, duration, participants
+**activity**: inquiry (of any type) or case (exactly one), type, occurred at, duration, participants
 (people and/or users), narrative, next steps, information source, interpreter used (language,
 team member or outside interpreter). For type "passed to agency" (TIP-3): organization,
 contact person (optional), method, agency reference number.
@@ -253,32 +268,17 @@ contact person (optional), method, agency reference number.
 **referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
 task.
 
-**tip**: received at (the call's date and time; the only required column, defaulting to now),
-caller name (text, optional), caller phone (text, optional), caller person (optional link to a
-`person`; can be added later), when the caller got the information (date/time, an approximate
-flag, and free text such as "about three weeks ago"), where (free-text location), description
-(the intake member's prose), channel, case (optional), inquiry (optional), source protected
-(yes/no), verification status (unverified by default; corroborated, verified, discounted, could
-not be verified), follow-up owner, recorded by, attached to the case by and when, converted
-from inquiry (optional), converted to inquiry (optional). The caller's name and phone are kept
-on the tip as entered even when a person is linked, so the tip shows what the caller said.
-
-**inquiry** conversions (INQ-8 to INQ-12) use the same links in the other direction:
-`inquiry.converted_to_tip` and `inquiry.converted_from_tip`, plus `first_recorded_as` (inquiry
-or tip) on both tables, so reports can count each contact once by what it became or by what it
-started as. Conversions copy the narrative and re-link documents and activities; nothing is
-deleted, and the change log keeps the history.
-
-Access to tips (TIP-5 to TIP-8): a tip with no case is visible to the intake team and
-Directors. Once attached to a case it is case content (assigned people and Directors), plus its
-recorder (`recorded_by`), who can still read and correct that one tip. The intake team attaches
+Access to tips (TIP-5 to TIP-8): an inquiry of the tip type with no case is visible to the
+intake team and Directors, like any inquiry. Once attached to a case (`inquiry_tip.case`) it is
+case content (assigned people and Directors), plus its recorder (`inquiry.recorded_by`), who can
+still read and correct that one tip. The intake team attaches
 tips to any case through the limited case lookup (CASE-11), which reads only case number,
 subject names, open/closed and assigned case workers; that query is the only one that returns
-cases a user isn't assigned to. Moving or detaching a tip is an update to `tip.case`, so the
+cases a user isn't assigned to. Moving or detaching a tip is an update to `inquiry_tip.case`, so the
 change log records it.
 
-**task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
-referral or tip), completed at, completed by, completion note. A task linked to a case is
+**task**: title, owner, due at, priority, status, linked record (person, inquiry, case or
+referral), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 
 **alert**: user, kind (for example new tip), linked record, created at, read at, emailed at.
@@ -309,7 +309,7 @@ again only if a new identifier matches.
 
 Matching (LINK-2) is deterministic SQL: normalized exact matches on phone, email, plate and
 date of birth; `pg_trgm` similarity on names and aliases; address comparison after
-normalization. It runs inside the save of a person, participant, inquiry or tip (so the
+normalization. It runs inside the save of a person, participant or inquiry (so the
 Directors' alert is immediate) and as a nightly job over all people. The job runs with
 Director-level read access inside the database, and its only output is `match_candidate` rows
 and alerts to Directors.
@@ -338,23 +338,24 @@ choice (default Directors only).
 **pep_summary**: PEP, text, updated by, updated at; one per PEP; history in the change log
 (PEP-13).
 
-**pep_highlight**: PEP, record type and id (any case item: participation, finding, tip,
+**pep_highlight**: PEP, record type and id (any case item: participation, finding, attached tip,
 activity, document), comment, marked by, marked at (PEP-13). Directors only.
 
-The **shared file** (PEP-2, PEP-6) is a query: the person's `case_participant`, `inquiry` and
-`tip` links plus shared `pep_record`, `pep_note` and document rows. A user assigned to any
+The **shared file** (PEP-2, PEP-6) is a query: the person's `case_participant` and `inquiry`
+links (any type, including tips) plus shared `pep_record`, `pep_note` and document rows. A
+user assigned to any
 case linked to the person sees those shared items and, for every linked case, only its number,
 category, status and lead (from the same narrow read as the case lookup, CASE-11), never other
 case content.
 
 The **consolidated file** (PEP-11) is a Director-only query over the person (and any records
-merged into them): `case_participant`, `background_finding`, `tip`, activity participants,
+merged into them): `case_participant`, `background_finding`, `inquiry` (including tips), activity participants,
 `document_link`, `person_relationship`, contact methods, aliases and `person_vehicle`, plus all
 PEP items, summary and highlights. The printable version (PEP-15) is rendered from the same
 query on the server and logged as an export.
 
-Alerts (PEP-5) are raised by the business layer whenever a `case_participant`, `inquiry` or
-`tip` row is saved that links a person with an open `pep` designation; the alert
+Alerts (PEP-5) are raised by the business layer whenever a `case_participant` or `inquiry`
+row is saved that links a person with an open `pep` designation; the alert
 row points at the PEP file, and the app shows the case numbers to recipients
 entitled to see them.
 
@@ -379,7 +380,7 @@ links, access rules, audit) stays in the database whatever the store is.
   Revisit the store when total file size passes about 50 GB, or if video uploads become
   common.
 
-**document_link**: document, linked record (person, inquiry, case, tip, background finding,
+**document_link**: document, linked record (person, inquiry, case, background finding,
 publicity, publicity authorization, training record, screening, reference, incident or PEP record). A document is
 visible to someone who can see at least one record it is linked to.
 
@@ -443,9 +444,10 @@ one entry per meaningful action, not per SQL statement.
 Reports built on the two logs:
 
 - **Case access report** (AUD-9): access-log entries with the case's id, plus change-log
-  entries for the case's rows and rows that belong to it (activities, tips, documents, tasks,
-  participants, background findings, assignments), merged by time. The change log finds a row's case from the row's
-  own case column, so moved tips show under both cases.
+  entries for the case's rows and rows that belong to it (activities, attached tips, documents,
+  tasks, participants, background findings, assignments), merged by time. The change log finds
+  a row's case from the row's own case column (`inquiry_tip.case` for a tip), so moved tips show
+  under both cases.
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
 
@@ -467,10 +469,11 @@ adopts a retention policy.
 | MCM document | This model |
 |---|---|
 | Contact | `person` (+ `contact_method`, `person_language`, `consent`) |
-| Inquiry, Intake | `inquiry`, `intake` |
+| Inquiry, Intake | `inquiry` (+ `inquiry_help_request`, `inquiry_tip`), `intake` |
 | Case | `case` (+ `case_assignment`, `external_reference`, `status_history`) |
 | Contact-Case Role table | `case_participant` |
-| Activity, Referral, Tip, Task, Document | `activity`, `referral`, `tip`, `task`, `document` + `document_link` |
+| Activity, Referral, Task, Document | `activity`, `referral`, `task`, `document` + `document_link` |
+| Tip | an `inquiry` of the tip type, with `inquiry_tip` |
 | "Who changed a record and when" | `audit.change_log` (every write), `status_history`, `created_by`/`updated_by` |
 | "Log access and changes" | `audit.access_log`, `audit.change_log` |
 | Missing-person identifiers | `missing_person_profile` |

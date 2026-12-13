@@ -97,14 +97,16 @@ These follow MCM's planning document. They matter because the system must not me
 - **PEP (previously encountered person)**: a person MCM has met in more than one matter, or
   knows from outside records, and keeps a file on so connections between cases aren't missed
   (PEP-1 to PEP-10). The term is deliberately neutral: being a PEP says nothing about guilt.
-- **Inquiry**: one reason someone contacted MCM. A person can have many inquiries. An
+- **Inquiry**: one reason someone contacted MCM, of any kind (help request, tip, question, ...);
+  its type says which. A person can have many inquiries. An
   inquiry may never become a case.
 - **Intake**: the assessment of an inquiry that may lead to a case.
 - **Case**: accepted, ongoing work for a missing person and their family.
 - **Activity**: something that happened: a call, meeting, research, email, law-enforcement
   contact or service provided.
 - **Referral**: MCM sending a person or matter to another agency.
-- **Tip / lead**: information received about a missing person's whereabouts or circumstances.
+- **Tip / lead**: an inquiry of type "tip / information report": information received about a
+  missing person's whereabouts or circumstances.
 - **Document**: a file (scan, screenshot, email file, public record, image, form, letter)
   linked to a person, inquiry, case or tip.
 - **Task**: a follow-up with an owner and a due date.
@@ -186,20 +188,24 @@ Team members log the time they give MCM. It has to be quick: a few taps, not a t
 
 ### 4.3 Inquiries
 
+Every incoming contact is an **inquiry**, whatever it turns out to be: a family asking for
+help, a tip about a missing person, a general question. What kind of inquiry it is is its
+**type**, which can be left open at first and changed at any time. Different types have
+different details, so an inquiry has a simple main tab for the call itself and optional tabs
+for the details of each type.
+
 | ID | Requirement | Pri |
 |---|---|---|
-| INQ-1 | Log an inquiry: received when, channel (phone, email, web form, in person, other), who contacted MCM, inquiry type, summary. | P |
-| INQ-2 | Optionally record the missing person (subject), last confirmed contact, police agency and report number, evidence status. | P |
-| INQ-3 | Triage priority and disposition (information given, referred, intake started, insufficient actionable information, duplicate, out of scope, other). | P |
-| INQ-4 | An inquiry closed for insufficient information can be reopened when new information arrives; reopening is recorded. | P |
+| INQ-1 | **Main tab**, quick to fill in during or right after a call: date and time of the contact (**the only required field**; defaults to now), channel (phone, email, web form, in person, other), the caller's name and phone number as given (optional; anonymous is fine), type, and a description in the intake member's own words. The caller can be linked to a person record then or later (with the duplicate warning of PER-5), but doesn't have to be; the name and phone as given stay on the inquiry. | P |
+| INQ-2 | **Types** come from a list the Administrator maintains, for example: not yet classified (the default), help request, tip / information report, general question, other. The type can be changed at any time without losing anything already entered on any tab; each change is kept in the record's history, and the record shows what it was first recorded as. | P |
+| INQ-3 | **Detail tabs**: each type has its own tab of optional details (help request: INQ-4 to INQ-6; tip: TIP-1 to TIP-10). The tabs for the inquiry's type are shown; any other tab can still be opened. Only the date and time are ever required. On a phone the tabs become sections that open one at a time. | P |
+| INQ-4 | **Help request details**: the missing person (subject), last confirmed contact, police agency and report number, evidence status, triage priority, and disposition (information given, referred, intake started, insufficient actionable information, duplicate, out of scope, other). | P |
 | INQ-5 | Mark where each key fact came from: caller-reported, documented, confirmed by law enforcement, verified by MCM. | P |
-| INQ-6 | Start an intake from an inquiry. | M |
-| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases (section 2). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
-| INQ-8 | **Record first, classify later**: any incoming contact can be recorded as an inquiry without deciding what it is. Inquiry types include "tip / information report" for calls reporting something seen or heard. The inquiry type can be changed at any time; changes are kept in the record's history. | P |
-| INQ-9 | **Inquiry to tip**: an inquiry can be converted to a tip when it turns out to be information about a missing person. The tip carries over when it came in, who called (as the tip's source), what they said, and the inquiry's documents and activities; it can be attached to a case then or later (TIP-5). The inquiry closes with the disposition "became a tip" and stays linked to the tip. | M |
-| INQ-10 | **Tip to inquiry**: a tip can be converted to an inquiry the same way (for example when the caller turns out to need help themselves); the tip is closed as "became an inquiry" and stays linked. | M |
-| INQ-11 | Every conversion records who did it, when, and an optional note. A record shows what it was first recorded as and what it became. | M |
-| INQ-12 | Reports count each contact once, as what it became, with an option to report by what contacts were first recorded as (RPT-1). | M |
+| INQ-6 | Start an intake from a help request. | M |
+| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases, and tips attached to their cases (section 2). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
+| INQ-8 | An inquiry closed for insufficient information can be reopened when new information arrives; reopening is recorded. | P |
+| INQ-9 | A call that is both a request for help and a tip is recorded as two inquiries from the same call, linked to each other. | M |
+| INQ-10 | **Review lists** for the intake team: inquiries not yet classified, open help requests, and tips not attached to a case (TIP-9), oldest first. | P |
 
 ### 4.4 Caller history (the "front door")
 
@@ -336,7 +342,7 @@ possible connection to the Directors, who can see everything. All matching is de
 
 | ID | Requirement | Pri |
 |---|---|---|
-| ACT-1 | Record an activity on an inquiry, a case or a tip (including an unattached tip): type, when, duration, who took part, narrative, next steps, information source (see INQ-5). | P |
+| ACT-1 | Record an activity on an inquiry (of any type, including an unattached tip) or a case: type, when, duration, who took part, narrative, next steps, information source (see INQ-5). | P |
 | ACT-2 | Optionally create a follow-up task from the activity's next steps. | P |
 | ACT-3 | Activities are not deleted; corrections are edits, and the audit log keeps the previous text. | P |
 | ACT-4 | Record when an interpreter was used, and who interpreted. | M |
@@ -362,26 +368,30 @@ organization, and on which cases.
 | PRO-3 | **Professional contact report** for Directors: for each professional and each organization, the number of cases and contacts, first and last contact, and the case numbers; totals by professional type and organization type; filter by period, type and organization. Because it names people and lists case numbers, it is a Director report, not a de-identified one. | M |
 | PRO-4 | A professional's own record shows their organizations and a count of contacts; the list of cases follows normal case access (a case worker sees only their own cases there). | M |
 
-### 4.8 Tips and leads
+### 4.8 Tips (inquiries of type tip)
+
+A tip is an inquiry whose type is "tip / information report". It is recorded on the same main
+tab as any inquiry (INQ-1); these requirements cover the tip details tab and what happens to a
+tip afterwards.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| TIP-1 | **Record a tip quickly**, during or right after a call: date and time of the call (**the only required field**; defaults to now), the caller's name and phone number (optional; anonymous is fine), when the caller got the information (date/time, exact or approximate, for example "about three weeks ago"), where they got it (location, free text), and a description in the intake member's own words. The caller can be linked to a person record then or later (with the duplicate warning of PER-5), but doesn't have to be. Everything else about a tip (confidentiality, verification, which starts as "unverified", follow-up owner, case) is set later by whoever works it. Works well on a phone. | M |
-| TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the source's identity is visible only to Directors). | M |
+| TIP-1 | **Tip details tab** (all optional): when the caller got the information (date/time, exact or approximate, for example "about three weeks ago"), where they got it (location, free text), confidentiality (TIP-2), verification status (starts as "unverified"; corroborated, verified, discounted, could not be verified) and follow-up owner. The intake member taking the call only needs the main tab; the rest is filled in later by whoever works the tip. | M |
+| TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the caller's identity is visible only to Directors). | M |
 | TIP-3 | **Passing a tip to an agency** is an activity on the tip (type "passed to agency"): the agency (from the organization list, for example an out-of-state police department), the officer or person spoken to if known (a professional, PRO-1), how (phone, email, online form, in person), any reference number the agency gave, who at MCM did it and when. A tip can be passed to any number of agencies. | M |
-| TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the source, passing to agencies), status and verification changes, attachment to cases, conversions (INQ-9, INQ-10) and documents added. | M |
 | TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
 | TIP-5 | The intake team (and Directors) can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). | M |
-| TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A new tip recorded directly on a case alerts them the same way. | M |
-| TIP-7 | The person who recorded a tip keeps access to that tip, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
-| TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. A tip with no case stays on its inquiry, or unattached, until someone attaches it. Every move is recorded in the change log. | M |
-| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". The intake team has an "unattached tips" list to review them, oldest first. | M |
+| TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A tip recorded directly from a case alerts them the same way. | M |
+| TIP-7 | The person who recorded a tip keeps access to it, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
+| TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. Every move is recorded in the change log. | M |
+| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". They appear in the intake team's review lists (INQ-10). | M |
+| TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the caller, passing to agencies), type, status and verification changes, attachment to cases and documents added. | M |
 
 ### 4.9 Documents
 
 | ID | Requirement | Pri |
 |---|---|---|
-| DOC-1 | Upload a file and link it to a person, inquiry, case, tip or background finding (one file can link to several). Record source, date of the document, description and access classification. | P |
+| DOC-1 | Upload a file and link it to a person, inquiry (including a tip), case or background finding (one file can link to several). Record source, date of the document, description and access classification. | P |
 | DOC-2 | View images and PDFs in the browser. Show the headers and body of `.eml` and `.msg` email files and list their attachments. | P |
 | DOC-3 | Saving a file to a device needs the Download permission; downloads are audited. | P |
 | DOC-4 | Files keep their original bytes; a SHA-256 hash is stored so the file can be shown to be unchanged. | P |
