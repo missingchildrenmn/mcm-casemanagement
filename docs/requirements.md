@@ -195,6 +195,11 @@ Team members log the time they give MCM. It has to be quick: a few taps, not a t
 | INQ-5 | Mark where each key fact came from: caller-reported, documented, confirmed by law enforcement, verified by MCM. | P |
 | INQ-6 | Start an intake from an inquiry. | M |
 | INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases (section 2). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
+| INQ-8 | **Record first, classify later**: any incoming contact can be recorded as an inquiry without deciding what it is. Inquiry types include "tip / information report" for calls reporting something seen or heard. The inquiry type can be changed at any time; changes are kept in the record's history. | P |
+| INQ-9 | **Inquiry to tip**: an inquiry can be converted to a tip when it turns out to be information about a missing person. The tip carries over when it came in, who called (as the tip's source), what they said, and the inquiry's documents and activities; it can be attached to a case then or later (TIP-5). The inquiry closes with the disposition "became a tip" and stays linked to the tip. | M |
+| INQ-10 | **Tip to inquiry**: a tip can be converted to an inquiry the same way (for example when the caller turns out to need help themselves); the tip is closed as "became an inquiry" and stays linked. | M |
+| INQ-11 | Every conversion records who did it, when, and an optional note. A record shows what it was first recorded as and what it became. | M |
+| INQ-12 | Reports count each contact once, as what it became, with an option to report by what contacts were first recorded as (RPT-1). | M |
 
 ### 4.4 Caller history (the "front door")
 
@@ -369,6 +374,7 @@ organization, and on which cases.
 | TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A new tip recorded directly on a case alerts them the same way. | M |
 | TIP-7 | The person who recorded a tip keeps access to that tip, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
 | TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. A tip with no case stays on its inquiry, or unattached, until someone attaches it. Every move is recorded in the change log. | M |
+| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be forwarded to law enforcement (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". The intake team has an "unattached tips" list to review them, oldest first. | M |
 
 ### 4.9 Documents
 

@@ -254,8 +254,15 @@ task.
 
 **tip**: case (optional), inquiry (optional), received at, channel, source person (or
 anonymous), source protected (yes/no), narrative, verification status (unverified,
-corroborated, verified, discounted), follow-up owner, forwarded to law enforcement (agency,
-when, by, how), recorded by, attached to the case by and when.
+corroborated, verified, discounted, could not be verified), follow-up owner, forwarded to law
+enforcement (agency, when, by, how), recorded by, attached to the case by and when, converted
+from inquiry (optional), converted to inquiry (optional).
+
+**inquiry** conversions (INQ-8 to INQ-12) use the same links in the other direction:
+`inquiry.converted_to_tip` and `inquiry.converted_from_tip`, plus `first_recorded_as` (inquiry
+or tip) on both tables, so reports can count each contact once by what it became or by what it
+started as. Conversions copy the narrative and re-link documents and activities; nothing is
+deleted, and the change log keeps the history.
 
 Access to tips (TIP-5 to TIP-8): a tip with no case is visible to the intake team and
 Directors. Once attached to a case it is case content (assigned people and Directors), plus its
