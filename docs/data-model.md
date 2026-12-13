@@ -316,10 +316,30 @@ recorded at; documents linked to it (PEP-3, PEP-4).
 **pep_record_person**: PEP record, person (optional), name as text (for people not in MCM's
 records), role in that record (for example sibling, alleged victim). (PEP-3)
 
-The **file** (PEP-2) is a query: the person's `case_participant`, `inquiry` and `tip` links plus
-`pep_record` rows. Access (PEP-6): Directors see all; a user assigned to any case linked to the
-person sees the `pep_record` rows and, for every linked case, only its number, category, status
-and lead (from the same narrow read as the case lookup, CASE-11), never other case content.
+**pep_record** also has a visibility (Directors only, or shared with linked cases; default
+shared, PEP-14).
+
+**pep_note**: PEP, text, visibility (default Directors only), written by, written at (PEP-12).
+Documents not tied to any case link to the PEP through `document_link` with the same visibility
+choice (default Directors only).
+
+**pep_summary**: PEP, text, updated by, updated at; one per PEP; history in the change log
+(PEP-13).
+
+**pep_highlight**: PEP, record type and id (any case item: participation, finding, tip,
+activity, document), comment, marked by, marked at (PEP-13). Directors only.
+
+The **shared file** (PEP-2, PEP-6) is a query: the person's `case_participant`, `inquiry` and
+`tip` links plus shared `pep_record`, `pep_note` and document rows. A user assigned to any
+case linked to the person sees those shared items and, for every linked case, only its number,
+category, status and lead (from the same narrow read as the case lookup, CASE-11), never other
+case content.
+
+The **consolidated file** (PEP-11) is a Director-only query over the person (and any records
+merged into them): `case_participant`, `background_finding`, `tip`, activity participants,
+`document_link`, `person_relationship`, contact methods, aliases and `person_vehicle`, plus all
+PEP items, summary and highlights. The printable version (PEP-15) is rendered from the same
+query on the server and logged as an export.
 
 Alerts (PEP-5) are raised by the business layer whenever a `case_participant`, `inquiry` or
 `tip` row is saved that links a person with an open `pep` designation; the alert

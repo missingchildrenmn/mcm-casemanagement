@@ -302,6 +302,11 @@ case workers alerted, with case numbers, wherever the person comes up.
 | PEP-8 | **Reports**: the PEP file as a report (linked cases with role, category, status and dates; outside records; a combined timeline), and a list of all PEPs with counts of linked cases and outside records. Directors, and case workers for the files they can see. | M |
 | PEP-9 | Every view of a file is recorded in the access log and appears in the access report for the person (AUD-9). | M |
 | PEP-10 | PEPs are never shown as such in de-identified reports, and the designation is never visible to the person through any channel MCM controls. | M |
+| PEP-11 | **Director's consolidated file**: Directors see one file of everything MCM knows about a PEP. It includes, automatically, from every case and record: their role in each case, background findings from every case (BGC), tips where they were the source or subject, activities they took part in, documents linked to them in any case, relationships, and all names, aliases, contact details, addresses and vehicles (including from merged duplicate records); plus the outside records (PEP-3) and the Director's own material (PEP-12, PEP-13). | M |
+| PEP-12 | **Case-independent material**: Directors can add notes and documents to the file that aren't tied to any case, as well as outside records. | M |
+| PEP-13 | **Summary and highlights**: Directors can write and keep current a summary at the top of the file (an overview of the person and the pattern), and mark key items from any case as highlights so they stand out. Every edit is kept in the change log. | M |
+| PEP-14 | **Two layers**: each item a Director adds is either "Directors only" or "shared with linked cases" (notes and documents default to Directors only; outside records default to shared, as PEP-6). Material drawn from cases is always Directors only in the consolidated file: it never exposes one case's contents to another case's workers. | M |
+| PEP-15 | **Printable file**: Directors can produce a printable/PDF version of the consolidated file, choosing which sections to include, marked confidential on every page. Every export is recorded in the access log (AUD-2). | M |
 
 #### Finding connections between cases
 
