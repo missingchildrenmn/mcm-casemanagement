@@ -41,8 +41,8 @@ Roles are assigned per person in Microsoft 365. One person can hold several.
 | Role | Can do |
 |---|---|
 | **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains affiliations and the team directory. (MCM's Executive Director and anyone she designates.) |
-| **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, and attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers. Otherwise sees cases only when assigned to them. |
-| **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. |
+| **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, and attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers; the professional directory (PRO-5). Otherwise sees cases only when assigned to them. |
+| **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. The professional directory (PRO-5). |
 | **Administrator** | Technical administration: lookup lists, settings, the audit log, who has which role. Does not by itself grant access to any inquiry or case. |
 | **Reporter** | De-identified, aggregate reports only (board and grant reporting). No access to records. |
 
@@ -60,6 +60,10 @@ Two extra permissions, granted to named people only:
   worker sees the inquiries that led to their cases.
 - **People** are visible to anyone who can see a record they're linked to; the intake team can
   search all people to recognize repeat callers.
+- **Professionals are a shared resource** (PRO-5 to PRO-7). The work contact details and general
+  notes of social workers, police officers and other professionals are visible to case workers,
+  the intake team and Directors, whatever cases they're on. Their role in a case, and anything
+  else from a case, still follows the case rules.
 - **MCM's own people are protected** (TEAM-8 to TEAM-12). For anyone who has ever had a
   volunteer, staff or board affiliation, their history as a client is visible only to Directors
   and to people assigned to that specific case. This overrides every rule above, including the
@@ -384,6 +388,9 @@ organization, and on which cases.
 | PRO-2 | Contacts are counted from what is already recorded, with nothing extra to enter: case participation (for example "law-enforcement contact" or "attorney" on a case), activities they took part in, referrals to their organization, and tips passed to their agency (TIP-3). | M |
 | PRO-3 | **Professional contact report** for Directors: for each professional and each organization, the number of cases and contacts, first and last contact, and the case numbers; totals by professional type and organization type; filter by period, type and organization. Because it names people and lists case numbers, it is a Director report, not a de-identified one. | M |
 | PRO-4 | A professional's own record shows their organizations and a count of contacts; the list of cases follows normal case access (a case worker sees only their own cases there). | M |
+| PRO-5 | **Professional directory**: case workers, the intake team and Directors can search and see every professional (anyone with an organization connection, current or past, marked as such), whether or not they share a case: name, organizations with title and professional type, work contact details (contact methods tied to an organization connection), and general notes (PRO-6). Reporters can't. | M |
+| PRO-6 | **General notes** on a professional, shared by everyone who can see the directory: what is useful to know when working with them ("handles missing-person cases for the county", "prefers email", "responds quickly after hours"). Each note shows who wrote it and when; its author or a Director can edit or remove it. The screen reminds users that these notes are not for case facts or client names. | M |
+| PRO-7 | **What stays protected**: which cases a professional is on, their role in each case, case-specific notes, activities and anything else from a case follow case access (CASE-8), so the directory never shows or hints at a case the user can't see. Their personal (non-work) contact details, and anything about them as a client or a family member in a case, follow the normal person rules, including protected people (TEAM-8). | M |
 
 ### 4.8 Tips (inquiries of type tip)
 

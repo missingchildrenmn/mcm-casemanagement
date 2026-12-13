@@ -79,7 +79,8 @@ reason, notes, merged-into (for merged duplicates).
 (PER-11, TEAM-2)
 
 **contact_method**: person, kind (phone, email, address, social, other), value, safe-to-use,
-instructions ("texts only", "no voicemail"), preferred, valid from/to.
+instructions ("texts only", "no voicemail"), preferred, valid from/to, organization connection
+(optional `person_organization`: set for a professional's work phone or email, PRO-5).
 
 **person_relationship**: person A, person B, relationship type (parent of, guardian of,
 sibling of, partner of, ...), notes. Standing relationships between people, independent of
@@ -321,6 +322,15 @@ list: officer, detective, CPS worker, social worker, attorney, journalist, advoc
 from, to (PRO-1). The professional contact report (PRO-3) counts, per person and per
 organization, distinct cases from `case_participant`, contacts from `activity` participants,
 `referral` rows and "passed to agency" activities, with first and last dates.
+
+**professional_note**: person, text, written by, written at, edited at (PRO-6).
+
+The **professional directory** (PRO-5) is a query over people with any `person_organization`
+row. It returns only the person's name, their `person_organization` rows, contact methods with
+an organization connection, and `professional_note` rows; it never joins `case_participant`,
+`activity` or any other case table, so it can't leak a case the user can't see (PRO-7). Opening
+the full person record still goes through the normal person and case access filter. Directory
+views are access-logged like any person view.
 
 ### Connections between cases
 
