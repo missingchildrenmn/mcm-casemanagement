@@ -178,7 +178,7 @@ exploitation; vulnerable (with more specific tags under it, for example ADHD).
 | CASE-12 | Every case gets a category when it is opened (required). This **opening category** is kept as it was and never changes. | M |
 | CASE-13 | Every case gets a category when it is closed (required, part of the closure request a Director approves, CASE-7). This **closing category** may differ from the opening category. Both are on the record and in reports. | M |
 | CASE-14 | While a case is open, its current category can be changed with a reason; each change (from, to, reason, who, when) is kept in the case's history. The closing category defaults to the current category. *(Recommendation; MCM to confirm.)* | M |
-| CASE-15 | A case can have any number of tags. Any tag can have sub-tags, one level deep (for example "Vulnerable: ADHD"); a case can carry a parent tag alone or one or more of its sub-tags. | M |
+| CASE-15 | A case can have any number of tags. Tags form a hierarchy up to **three levels** deep (a tag, its sub-tags, and their sub-tags, for example "Vulnerable: Medical: ADHD"). A case can carry a tag at any level, and more than one tag from the same branch. | M |
 | CASE-16 | Adding or removing a tag requires a reason. The case shows its tag history: each tag added or removed, with who, when and why. Removed tags stay in the history. | M |
 | CASE-17 | Categories and tags are lists the Administrator maintains (ADM-1), seeded with MCM's values. Users pick from the lists; they can't create tags while working a case. Values in use are retired, never deleted, so old cases keep their meaning. | M |
 | CASE-22 | Every category and tag has a short definition, shown when a user picks it, so different case workers apply it the same way. | M |
@@ -279,7 +279,7 @@ case, and record what they found as it relates to that case.
 | RPT-3 | All reports and statistics, including those for the board, are aggregate and de-identified. The Reporter role can see nothing else. | M |
 | RPT-4 | Export report tables to CSV or Excel. | M |
 | RPT-5 | Small counts are suppressed or banded so individuals can't be picked out. With about 40 cases a year this matters: a count of 1 or 2 can identify a family. | M |
-| RPT-6 | Tag reports: count cases by tag, where a parent tag's count includes cases with any of its sub-tags. A report can count either the tags a case had at closure or any tag applied during the case. Small-count suppression (RPT-5) applies. | M |
+| RPT-6 | Tag reports: count cases by tag at any level, where a tag's count includes cases with any tag below it (each case counted once per tag, however many of its sub-tags it has). A report can count either the tags a case had at closure or any tag applied during the case. Small-count suppression (RPT-5) applies. | M |
 
 ### 4.12 Administration
 
