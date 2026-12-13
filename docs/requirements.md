@@ -277,13 +277,15 @@ There are two audit logs: a **change log** of every write, kept by the database 
 | ID | Requirement |
 |---|---|
 | AUD-1 | **Change log**: every insert, update and delete on every table is recorded by the database itself, whatever made the change (the application, a migration, or a manual fix): when, which user (or which database login, for changes made outside the application), which table and record, the operation, and the values before and after. |
-| AUD-2 | **Access log**: the application records each time a user opens a person, inquiry, case, tip or task; views or downloads a file; searches (the criteria and the records shown); runs a report or export; signs in or out; or is denied access to something. |
+| AUD-2 | **Access log**: the application records each time a user opens a person, inquiry, case, tip or task; views or downloads a file; searches (the criteria and the records shown); runs a report or export; signs in or out, or their session times out; or is denied access to something. Each entry says which case (if any) the thing belongs to, so case access can be reported (AUD-9). |
 | AUD-3 | Both logs are append-only. The application's database login cannot change or delete audit entries; only the database's own audit functions can write the change log. Each entry carries a hash of the one before it, so a removed or altered entry can be detected. |
 | AUD-4 | Directors and Administrators can search both logs by user, record, action and date. |
 | AUD-5 | Quarterly access review: a report of who has which role and case assignments, and when they last signed in. |
 | AUD-6 | **Record history**: every record has a History view showing each change in plain language (field, old value, new value, who, when). Directors can also see who has viewed a case or person, and when. |
 | AUD-7 | Audit entries are kept at least as long as the records they describe. When a record is destroyed under a retention policy (RET-3), the copies of its content in the change log are purged too, leaving only an entry saying what kind of record was destroyed, when and by whom. |
 | AUD-8 | Audit data stays in the database: it never goes to application logs, and leaves the system only through an audited export by a Director. |
+| AUD-9 | **Case access report** (Directors): for one case, everyone who viewed it or did anything with it, and when, in date order. It combines both logs: opening the case or anything in it (activities, tips, documents, tasks, participants), changes, file views and downloads, tips attached, appearances in the intake team's case lookup (CASE-11), exports, and denied access attempts. Filter by date range and user. The same report is available for a person and for an inquiry. |
+| AUD-10 | **Sign-in history**: every sign-in, sign-out and session timeout is recorded with the user, time, and browser/device type. Directors see a report per user and for all users (who signed in when, last sign-in, how long sessions lasted). The application keeps this itself because MCM's Microsoft 365 plan keeps its own sign-in logs for only a few days. |
 
 ### 5.4 Reliability and recovery
 

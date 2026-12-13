@@ -133,11 +133,11 @@ Phase 3 and 4.
 | 2 | People: create/edit, aliases, languages, contact methods with safe-contact flags, fuzzy search, duplicate warnings | PER-1–5, PER-10–11 | 2 |
 | 3 | Inquiries and activities; caller-history screen; "my work" screen; inquiry visibility | INQ-1–5, INQ-7, ACT-1–3, HOME-1–2 | 2 |
 | 4 | Tasks; documents (upload including phone camera, view images/PDF/email files in the browser, Download permission, hashes), `IDocumentStore` with the PostgreSQL store, size limit | TASK-1–2, DOC-1–4, DOC-7–9, SEC-10 | 2 |
-| 5 | Lookup-list administration; audit search (both logs); History view on every record; team directory and "who speaks..." search | ADM-1, AUD-4, AUD-6, TEAM-1–3 | 2 |
+| 5 | Lookup-list administration; audit search (both logs); History view on every record; access report for people and inquiries; sign-in history report; team directory and "who speaks..." search | ADM-1, AUD-4, AUD-6, AUD-9 (people, inquiries), AUD-10, TEAM-1–3 | 2 |
 | 6 | Deploy: Helm chart on lhotkalake (tailnet only) and a Docker Compose deployment; offsite encrypted backups with a set retention period; a tested restore; first runbooks | REL-1–2, REL-4, SEC-3–5, MNT-3–4 | 2 |
 | **POC demo** | Walk MCM through the system with synthetic data on phones and computers; collect feedback | | 5 (in part) |
 | 7 | Microsoft Entra sign-in with MCM's tenant and app roles (Rocky or Teresa creates the app registration) | ADM-2, SEC-1 | 3 |
-| 8 | Intakes (from MCM's paper forms) and cases: assignments and case-level access, participants, profiles, external references, status history, closure approval, timeline, "linked to another case" notice | INQ-6, CASE-1–9, HOME-3 | 3 |
+| 8 | Intakes (from MCM's paper forms) and cases: assignments and case-level access, participants, profiles, external references, status history, closure approval, timeline, "linked to another case" notice, case access report | INQ-6, CASE-1–9, HOME-3, AUD-9 | 3 |
 | 9 | Referrals, organizations, tips (source-protected), interpreter use on activities | REF-1–3, TIP-1–4, ACT-4 | 3 |
 | 10 | Reports with small-count suppression, de-identified exports, full data export, content-free reminders, Director task view | RPT-1–5, ADM-3, TASK-3–4 | 4 |
 | 11 | Person merge, relationships, consent, do-not-disclose; malware scanning; access review report | PER-6–9, DOC-5, AUD-5 | 4 |
