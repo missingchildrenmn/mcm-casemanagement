@@ -131,7 +131,10 @@ or approving a `publicity` row checks for a current authorization in the busines
 (CASE-21).
 
 **case_category** and **tag**: admin-maintained lookup lists with a name, a definition shown
-to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-25). `tag` has an optional parent tag, forming a
+to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-25). Redundancy
+warnings (ADM-4) compare a normalized name (lower case, punctuation and extra spaces removed)
+for exact matches and use `pg_trgm` similarity for near matches, across names and keywords of
+all tags, active and retired. `tag` has an optional parent tag, forming a
 hierarchy at most three levels deep (enforced when tags are created or moved), for example
 "Vulnerable" → "Medical" → "ADHD". Reports roll every tag up into its ancestors, counting each
 case once per tag (RPT-6).
