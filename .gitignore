@@ -1,0 +1,26 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+TestResults/
+*.trx
+coverage*/
+
+# Node / front-end tooling
+node_modules/
+
+# Never commit real data, dumps, secrets or source documents
+private/
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*.pgdump
+appsettings.*.local.json
+.env
+.env.*
+secrets/
