@@ -128,7 +128,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-6 | Merge two person records that turn out to be the same person, keeping all links and history. | M |
 | PER-7 | Record relationships between people (parent of, sibling of, guardian of, ...). | M |
 | PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
-| PER-9 | **Consent forms**: record each signed consent form: the case and subject it is for, who signed it and their relationship or authority (parent, guardian, the adult themselves, ...), the date signed, which services it covers (CASE-27), a copy of the signed form, who checked it and when, and whether and when it was withdrawn. Most services need no consent; only the services in CASE-27 do. | M |
+| PER-9 | **Consent forms**: record each signed consent form: the case and subject it is for, who signed it and their relationship or authority (parent, guardian, conservator, ...), the date signed, which services it covers (CASE-27), a copy of the signed form, any legal documents behind the signer's authority (CASE-20), who checked it and when, and whether and when it was withdrawn. Most services need no consent; only the services in CASE-27 do. | M |
 | PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
 | PER-11 | **Languages**: a person's primary language and other languages, whether they need an interpreter, and whether they can interpret in each (used for team members, TEAM-2). Shown next to safe-contact instructions (PER-3). | P |
 | PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, or a more specific position such as Family Support Person, from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
@@ -263,43 +263,39 @@ exploitation; vulnerable (with more specific tags under it, for example ADHD).
 #### Signed consent for public-facing services
 
 Most of MCM's services need no consent form. The services that make a case public need a
-properly signed one.
+properly signed one. MCM uses one consent form for this, for minors and adults alike; there is
+no separate publicity authorization.
 
 | ID | Requirement | Pri |
 |---|---|---|
 | CASE-27 | **Services that need signed consent**: search assistance, creating flyers or posters, putting out alerts, and posting MCM content on social media. The list is maintained by the Administrator (ADM-1), and each activity type and publicity type can name the service it belongs to. | M |
-| CASE-28 | Search assistance (activities of that type) and flyers, alerts and social media posts (publicity records, CASE-19) can't be approved or recorded as done unless a current, signed consent form covering that service is on file for the case (PER-9). The server enforces this. Until one is, the case shows a clear notice ("No signed consent: no search assistance, flyers, alerts or social media"). | M |
+| CASE-28 | Search assistance (activities of that type) and flyers, alerts and social media posts (publicity records, CASE-19) can't be approved or recorded as done unless a current, signed consent form covering that service is on file for the case (PER-9). A consent form stays valid until it is withdrawn; it doesn't expire. The server enforces this. Until one is on file, the case shows a clear notice ("No signed consent: no search assistance, flyers, alerts or social media"). | M |
 | CASE-29 | **Sharing public information needs no consent**: a case worker can share reliable public information, such as a news story or a law-enforcement press release, without a signed form. It is recorded as publicity of type "shared public information", with the source (link or copy). | M |
+| CASE-30 | **Take-down tasks**: when a consent form is withdrawn, or when the case is closed, the app creates tasks for the case's lead contact (CASE-26) to take down each active flyer, alert and social media post (publicity records with no end date) and to stop search assistance. Each task links to its publicity record; completing it records the end date. | M |
 
-Open questions:
-
-1. For an adult subject, is the signed consent form the same thing as the publicity
-   authorization (CASE-20), or are both needed? *Recommendation: one record: for an adult, the
-   consent form must be signed by someone with legal authority, and the authority is recorded
-   on it.*
-2. When a consent form is withdrawn, should the app create tasks to take down active flyers,
-   alerts and posts and to stop search assistance? *Recommendation: yes.*
-3. Does a consent form expire, or stay valid until withdrawn or the case closes?
-
-#### Adult cases and publicity
+#### Adult cases
 
 Most cases involve minors, but some involve adults, and MCM's rules differ. For example, MCM
 can't put out a poster for a missing adult unless someone with legal authority (a
-conservatorship or similar) has given permission.
+conservatorship, power of attorney or similar) has signed the consent form.
 
 | ID | Requirement | Pri |
 |---|---|---|
 | CASE-18 | Each subject of a case is shown as **adult** or **minor**, worked out from their date of birth (or approximate age) and the date they went missing. It never changes as time passes: a child missing for years is still a minor case. If neither is known, a case worker sets it by hand, with a reason. Reports can count adult and minor cases. | M |
-| CASE-19 | **Publicity record**: posters, flyers, social media posts, press releases and similar outreach about a case, with type, where and when it ran, who approved it, and copies attached as documents. | M |
-| CASE-20 | **Publicity authorization**: for an adult subject, a record of who gave permission for publicity and on what authority (conservatorship, guardianship, power of attorney, court order, other), its dates, who verified it and when, with a copy attached. | M |
-| CASE-21 | For an adult subject, publicity can't be recorded or approved without a current publicity authorization. Adult cases show a clear notice ("Adult: no public posters without authorization") until one is on file. | M |
+| CASE-19 | **Publicity record**: posters, flyers, alerts, social media posts, press releases and similar outreach about a case, with type, where and when it ran, when it ended, who approved it, and copies attached as documents. | M |
+| CASE-20 | **Consent for an adult**: the consent form (PER-9) must be signed by someone with legal authority for the adult, and records that authority (conservatorship, power of attorney, guardianship, court order, other). MCM must see the legal document(s) that prove it exists: copies are attached to the consent form, with who checked them and when. Until the documents are attached and checked, the form doesn't count as current (CASE-28). | M |
+| CASE-21 | Adult cases show a clear notice ("Adult: no search assistance, posters, alerts or social media without a consent form signed by someone with legal authority") until such a form is on file. | M |
 
 Decided by MCM:
 
 1. Age when the person went missing decides. A child who went missing years ago and is now an
    adult stays a child case; adult rules don't apply.
-2. Publicity is the only adult-specific rule for now. (The do-not-disclose flag, PER-8,
-   separately covers estranged adults who don't want to be found.)
+2. Who may sign the consent form is the only adult-specific rule for now. (The do-not-disclose
+   flag, PER-8, separately covers estranged adults who don't want to be found.)
+3. There is one consent form; no separate publicity authorization. For an adult, MCM sees the
+   conservatorship or power of attorney documents before relying on it.
+4. Withdrawing consent or closing the case creates take-down tasks (CASE-30).
+5. A consent form stays valid until withdrawn.
 
 #### Background records on case participants
 

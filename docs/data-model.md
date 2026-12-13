@@ -85,10 +85,13 @@ instructions ("texts only", "no voicemail"), preferred, valid from/to.
 sibling of, partner of, ...), notes. Standing relationships between people, independent of
 any case.
 
-**consent**: a signed consent form (PER-9): case, subject (person), signed by (person),
-relationship or authority, signed on, recorded by, verified by, verified at, withdrawn at,
-withdrawal notes; a copy of the signed form is a document. **consent_service** lists the
-services it covers (one row per service). Most services need no consent; see publicity.
+**consent**: a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
+case, subject (person), signed by (person), relationship or authority (parent, guardian,
+conservatorship, power of attorney, court order, other), signed on, recorded by, verified by,
+verified at, withdrawn at, withdrawal notes. A copy of the signed form, and for an adult the
+legal documents behind the signer's authority, are documents linked to it (CASE-20). It has no
+expiry. **consent_service** lists the services it covers (one row per service). Most services
+need no consent; see `publicity`.
 
 **missing_person_profile**: person (one per subject), height, weight, build, hair, eyes,
 distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
@@ -213,7 +216,7 @@ Adult or minor (CASE-18) is not stored on the case: it is worked out for each su
 for when neither is known.
 
 **publicity**: case, type (admin list: poster or flyer, alert, social media post, press
-release, shared public information, other), where it ran, started at, ended at, approved by,
+release, shared public information, other), where it ran, started at, ended at (set when it is taken down), approved by,
 approved at, source (for shared public information: link or copy), notes; copies are documents
 (CASE-19, CASE-29).
 
@@ -222,13 +225,14 @@ flyers and posters, alerts, and social media. Activity types and publicity types
 optional link to one of these services. Approving or completing a `publicity` row, or saving
 an `activity`, whose type names a service checks in the business layer for a current
 (`withdrawn_at` empty) `consent` on the case whose `consent_service` rows include that service
-(CASE-28). "Shared public information" names no service, so it needs no consent.
+(CASE-28). For an adult subject (CASE-18) the consent also needs a legal authority
+(conservatorship, power of attorney, guardianship, court order or other), at least one linked
+legal document, and `verified_by` set (CASE-20).
 
-**publicity_authorization**: case, subject (person), granted by (person), authority
-(conservatorship, guardianship, power of attorney, court order, other), valid from, valid to,
-verified by, verified at, notes; a copy is a document (CASE-20). For an adult subject, saving
-or approving a `publicity` row checks for a current authorization in the business layer
-(CASE-21).
+Take-down tasks (CASE-30): withdrawing a consent, or closing the case, creates in the same
+transaction a `task` for the lead contact for each `publicity` row with no `ended_at` whose
+type needs consent, plus one to stop search assistance. Completing such a task sets the
+publicity row's `ended_at`. "Shared public information" names no service, so it needs no consent.
 
 **case_category** and **tag**: admin-maintained lookup lists with a name, a definition shown
 to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-25). Redundancy
@@ -288,8 +292,8 @@ subject names, open/closed and assigned case workers; that query is the only one
 cases a user isn't assigned to. Moving or detaching a tip is an update to `inquiry_tip.case`, so the
 change log records it.
 
-**task**: title, owner, due at, priority, status, linked record (person, inquiry, case or
-referral), completed at, completed by, completion note. A task linked to a case is
+**task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
+referral or publicity), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 
 **alert**: user, kind (for example new tip), linked record, created at, read at, emailed at.
@@ -392,7 +396,7 @@ links, access rules, audit) stays in the database whatever the store is.
   common.
 
 **document_link**: document, linked record (person, inquiry, case, background finding,
-publicity, publicity authorization, consent form, training record, screening, reference, incident or PEP record). A document is
+publicity, consent form, training record, screening, reference, incident or PEP record). A document is
 visible to someone who can see at least one record it is linked to.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
