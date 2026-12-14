@@ -465,7 +465,9 @@ server builds the user's claims from these rows, not from the sign-in provider. 
 records every grant and removal; ADM-10 alerts come from them.
 
 **user_login**: user, provider (microsoft, google, apple), provider subject (the provider's
-permanent account id; unique with provider), email and name as the provider reported them,
+permanent account id; unique with provider), tenant id (Microsoft only: the organization the
+account belongs to; MCM's own tenant id skips the app's second factor, SEC-1), email and name as
+the provider reported them,
 added at, added by, last used (ADM-2, ADM-9). Sign-in looks up provider + subject only.
 
 **access_code**: code hash, made for (name), created by, created at, expires at, used at, used
