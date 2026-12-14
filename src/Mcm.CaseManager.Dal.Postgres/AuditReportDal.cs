@@ -204,8 +204,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
     public async Task<IReadOnlyList<AuditSearchRowData>> GetRecordAccessReportAsync(string kind, Guid id, DateTimeOffset? from,
         DateTimeOffset? to, Guid? userId, CancellationToken ct = default)
     {
-        if (kind is not (HistoryKinds.Person or HistoryKinds.Inquiry))
-            throw new ArgumentException("The access report is for a person or an inquiry.", nameof(kind));
+        if (kind is not (HistoryKinds.Person or HistoryKinds.Inquiry or HistoryKinds.Case))
+            throw new ArgumentException("The access report is for a person, an inquiry or a case.", nameof(kind));
         var k = Kinds[kind];
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
@@ -213,10 +213,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
             throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
-        // its activities, tasks and files; for a person their tasks and files.
+        // or a case its activities, tasks and files; for a person their tasks and files; for a case
+        // also the files on its consent forms and publicity.
         // From the change log as well as the current tables, so something unlinked or moved
         // later still counts: every row's insert entry holds the record it was made under.
-        var column = kind == HistoryKinds.Inquiry ? "inquiry_id" : "person_id";
+        var column = kind switch { HistoryKinds.Inquiry => "inquiry_id", HistoryKinds.Case => "case_id", _ => "person_id" };
         var related = $"""
             UNION SELECT x.table_name, x.record_id FROM audit.change_log x
              WHERE x.table_name IN ('mcm.activity', 'mcm.task') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
@@ -224,13 +225,20 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
             UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
             UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
-            """ + (kind == HistoryKinds.Inquiry ? "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id" : TeamFilesSql);
+            """ + kind switch
+            {
+                HistoryKinds.Inquiry => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id",
+                HistoryKinds.Case => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.case_id = @id" + CaseRecordFilesSql,
+                _ => TeamFilesSql,
+            };
         var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)} {related}),
                  ids AS (SELECT array_agg(DISTINCT record_id) AS all_ids FROM rows)
             SELECT {SearchColumns} FROM (
                 ({AccessRowsSql}, ids
-                  WHERE a.record_ids && ids.all_ids AND (@user::uuid IS NULL OR a.user_id = @user)
+                  -- For a case, also what was logged against it: lookups, exports, denied attempts.
+                  WHERE ({(kind == HistoryKinds.Case ? "a.record_ids && ids.all_ids OR a.case_id = @id" : "a.record_ids && ids.all_ids")})
+                    AND (@user::uuid IS NULL OR a.user_id = @user)
                     AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to))
                 UNION ALL
                 ({ChangeRowsSql}
@@ -272,6 +280,29 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                   AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
          WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = @id
+        """;
+
+    /// <summary>
+    /// For a case's report: the consent forms' and publicity's rows and files, whose links name
+    /// the form or the record rather than the case.
+    /// </summary>
+    private const string CaseRecordFilesSql = """
+
+        UNION SELECT x.table_name, x.record_id FROM audit.change_log x
+         WHERE x.table_name = 'mcm.consent_covered_service' AND x.operation = 'insert'
+           AND x.new_values ->> 'consent_id' IN (
+               SELECT y.record_id::text FROM audit.change_log y
+                WHERE y.table_name = 'mcm.consent' AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+        UNION SELECT u.table_name, u.record_id FROM audit.change_log x
+         CROSS JOIN LATERAL (VALUES ('mcm.document', (x.new_values ->> 'document_id')::uuid),
+                                    ('mcm.document_link', x.record_id)) u(table_name, record_id)
+         WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
+           AND x.new_values ->> 'team_kind' IN ('consent', 'publicity')
+           AND x.new_values ->> 'team_record_id' IN (
+               SELECT y.record_id::text FROM audit.change_log y
+                WHERE y.table_name IN ('mcm.consent', 'mcm.publicity') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+        UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
+         WHERE l.team_kind IN ('consent', 'publicity') AND mcm.case_record_case(l.team_kind, l.team_record_id) = @id
         """;
 
     public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,

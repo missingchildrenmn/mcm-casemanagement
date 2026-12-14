@@ -310,6 +310,115 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             LeadDisplayName, CanEdit);
     }
 
+    public async Task<IReadOnlyList<CaseTimelineData>?> GetTimelineAsync(Guid caseId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var visible = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = @caseId AND mcm.can_see_case(@userId, id))",
+            new { caseId, userId = s.UserId }, ct));
+        if (!visible)
+        {
+            await s.CommitAsync(ct);
+            return null;
+        }
+
+        // Entries go by day in America/Chicago; on each day, dates without a time (a form's
+        // signing date, publicity dates) come after that day's timed entries.
+        var rows = await s.Connection.QueryAsync<TimelineRow>(s.Command("""
+            WITH entries AS (
+                SELECT c.opened_at AS at, false AS date_only, 'case' AS kind, 'Case opened' AS title,
+                       'Opening category: ' || oc.name AS detail, c.created_by AS who, NULL::uuid AS link_id, 0 AS ord
+                  FROM mcm.case_file c JOIN mcm.case_category oc ON oc.id = c.opening_category_id
+                 WHERE c.id = @caseId
+                UNION ALL
+                SELECT h.changed_at, false, 'status',
+                       CASE h.to_status WHEN 'closed' THEN 'Case closed' WHEN 'open' THEN 'Case reopened'
+                                        ELSE 'Status changed to ' || h.to_status END,
+                       h.reason, h.changed_by, NULL, 1
+                  FROM mcm.case_status_history h
+                 WHERE h.case_id = @caseId AND h.from_status IS NOT NULL
+                UNION ALL
+                SELECT g.changed_at, false, 'category', 'Category changed to ' || t.name,
+                       'From ' || f.name || coalesce('. ' || nullif(g.reason, ''), ''), g.changed_by, NULL, 2
+                  FROM mcm.case_category_change g
+                  JOIN mcm.case_category f ON f.id = g.from_category_id
+                  JOIN mcm.case_category t ON t.id = g.to_category_id
+                 WHERE g.case_id = @caseId
+                UNION ALL
+                SELECT r.requested_at, false, 'closure', 'Closure requested', r.reason, r.requested_by, NULL, 3
+                  FROM mcm.case_closure_request r WHERE r.case_id = @caseId
+                UNION ALL
+                SELECT r.decided_at, false, 'closure', 'Closure request ' || r.decision, r.decision_note, r.decided_by, NULL, 4
+                  FROM mcm.case_closure_request r WHERE r.case_id = @caseId AND r.decided_at IS NOT NULL
+                UNION ALL
+                SELECT a.occurred_at, false, 'activity', t.name, left(a.narrative, 200), a.recorded_by, a.id, 5
+                  FROM mcm.activity a JOIN mcm.activity_type t ON t.id = a.type_id
+                 WHERE a.case_id = @caseId AND mcm.can_see_activity(@userId, a.id)
+                UNION ALL
+                SELECT l.created_at, false, 'file', 'File added', coalesce(nullif(d.description, ''), d.file_name),
+                       l.linked_by, d.id, 6
+                  FROM mcm.document d
+                  JOIN LATERAL (SELECT l.created_at, l.linked_by FROM mcm.document_link l
+                                 WHERE l.document_id = d.id
+                                   AND (l.case_id = @caseId
+                                        OR (l.team_kind IN ('consent', 'publicity')
+                                            AND mcm.case_record_case(l.team_kind, l.team_record_id) = @caseId))
+                                 ORDER BY l.created_at LIMIT 1) l ON true
+                 WHERE mcm.can_see_document(@userId, d.id)
+                UNION ALL
+                SELECT k.created_at, false, 'task', 'Task added: ' || k.title, NULL, k.created_by_user, k.id, 7
+                  FROM mcm.task k
+                 WHERE (k.case_id = @caseId OR k.publicity_id IN (SELECT p.id FROM mcm.publicity p WHERE p.case_id = @caseId))
+                   AND mcm.can_see_task(@userId, k.id)
+                UNION ALL
+                SELECT k.completed_at, false, 'task',
+                       CASE k.status WHEN 'cancelled' THEN 'Task cancelled: ' ELSE 'Task done: ' END || k.title,
+                       left(k.completion_note, 200), k.completed_by, k.id, 8
+                  FROM mcm.task k
+                 WHERE (k.case_id = @caseId OR k.publicity_id IN (SELECT p.id FROM mcm.publicity p WHERE p.case_id = @caseId))
+                   AND k.completed_at IS NOT NULL AND mcm.can_see_task(@userId, k.id)
+                UNION ALL
+                SELECT k.signed_on::timestamp AT TIME ZONE 'America/Chicago', true, 'consent', 'Consent form signed',
+                       'Recorded by ' || r.display_name, NULL::uuid, k.id, 9
+                  FROM mcm.consent k LEFT JOIN mcm.app_user r ON r.id = k.recorded_by
+                 WHERE k.case_id = @caseId
+                UNION ALL
+                SELECT k.withdrawn_at, false, 'consent', 'Consent withdrawn', nullif(k.withdrawal_note, ''),
+                       k.withdrawn_by, k.id, 10
+                  FROM mcm.consent k
+                 WHERE k.case_id = @caseId AND k.withdrawn_at IS NOT NULL
+                UNION ALL
+                SELECT x.started_on::timestamp AT TIME ZONE 'America/Chicago', true, 'publicity', 'Publicity started: ' || t.name,
+                       nullif(x.where_ran, ''), x.recorded_by, x.id, 11
+                  FROM mcm.publicity x JOIN mcm.publicity_type t ON t.id = x.type_id
+                 WHERE x.case_id = @caseId
+                UNION ALL
+                SELECT x.ended_on::timestamp AT TIME ZONE 'America/Chicago', true, 'publicity', 'Publicity ended: ' || t.name,
+                       nullif(x.where_ran, ''), NULL, x.id, 12
+                  FROM mcm.publicity x JOIN mcm.publicity_type t ON t.id = x.type_id
+                 WHERE x.case_id = @caseId AND x.ended_on IS NOT NULL
+            )
+            SELECT e.at AS "At", e.date_only AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
+                   u.display_name AS "Who", e.link_id AS "LinkId"
+              FROM entries e LEFT JOIN mcm.app_user u ON u.id = e.who
+             ORDER BY (e.at AT TIME ZONE 'America/Chicago')::date, e.date_only, e.at, e.ord, e.link_id
+            """, new { caseId, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new CaseTimelineData(
+            new DateTimeOffset(DateTime.SpecifyKind(r.At, DateTimeKind.Utc)), r.DateOnly, r.Kind, r.Title, r.Detail, r.Who, r.LinkId))];
+    }
+
+    private sealed class TimelineRow
+    {
+        public DateTime At { get; set; }
+        public bool DateOnly { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string? Detail { get; set; }
+        public string? Who { get; set; }
+        public Guid? LinkId { get; set; }
+    }
+
     private sealed class DetailRow
     {
         public Guid Id { get; set; }

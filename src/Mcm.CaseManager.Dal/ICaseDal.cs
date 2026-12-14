@@ -19,6 +19,13 @@ public interface ICaseDal
     /// <summary>Saves the key dates; needs edit access to the case.</summary>
     Task<long> UpdateAsync(CaseUpdateData update, CancellationToken ct = default);
 
+    /// <summary>
+    /// The case timeline (CASE-9), oldest first: opening, status and category changes, closure
+    /// requests, activities, files, tasks, consent forms and publicity. Activities, files and tasks
+    /// the user may not see are left out. Null if the case doesn't exist or the user may not see it.
+    /// </summary>
+    Task<IReadOnlyList<CaseTimelineData>?> GetTimelineAsync(Guid caseId, CancellationToken ct = default);
+
     // --- Assignments (Directors, CASE-8, CASE-26) ---
 
     /// <summary>Active users with the case worker role, and whether each is already on the case.</summary>
@@ -48,6 +55,32 @@ public static class CaseAccess
     public const string Edit = "edit";
     public const string Read = "read";
 }
+
+/// <summary>What a timeline entry is about; also says which page <see cref="CaseTimelineData.LinkId"/> opens.</summary>
+public static class CaseTimelineKinds
+{
+    public const string Case = "case";
+    public const string Status = "status";
+    public const string Category = "category";
+    public const string Closure = "closure";
+    public const string Activity = "activity";
+    public const string File = "file";
+    public const string Task = "task";
+    public const string Consent = "consent";
+    public const string Publicity = "publicity";
+}
+
+/// <param name="At">When it happened, in UTC; for <paramref name="DateOnly"/> entries the start of that day in America/Chicago (listed after that day's timed entries).</param>
+/// <param name="DateOnly">The record holds a date without a time (a form's signing date, publicity dates).</param>
+/// <param name="LinkId">The record to open, by <paramref name="Kind"/>; null when there is nothing to open.</param>
+public sealed record CaseTimelineData(
+    DateTimeOffset At,
+    bool DateOnly,
+    string Kind,
+    string Title,
+    string? Detail,
+    string? Who,
+    Guid? LinkId);
 
 public sealed record CaseSummaryData(
     Guid Id,

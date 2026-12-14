@@ -1,0 +1,130 @@
+@page "/cases/{CaseId:guid}/timeline"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using System.Globalization
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Components.Access
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<CaseTimeline> TimelinePortal
+
+@* CASE-9: what happened on the case, in date order. *@
+
+<PageTitle>Case timeline · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Case timeline</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="cases/@CaseId">Back to the case</a>
+}
+else if (timeline is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <h1>Timeline for case @timeline.Number</h1>
+    <p class="text-muted"><a href="cases/@timeline.CaseId">Back to the case</a></p>
+
+    <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Show">
+        @foreach (var (value, label) in Filters)
+        {
+            var current = value == filter;
+            <button type="button" class="btn btn-sm @(current ? "btn-primary" : "btn-outline-secondary")" aria-pressed="@(current ? "true" : "false")"
+                    @onclick="() => filter = value">@label</button>
+        }
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => newestFirst = !newestFirst">
+            @(newestFirst ? "Oldest first" : "Newest first")
+        </button>
+    </div>
+
+    var shown = timeline.Entries.Where(e => Matches(e, filter)).ToList();
+    if (newestFirst)
+        shown.Reverse();
+    @if (shown.Count == 0)
+    {
+        <p class="text-muted">Nothing to show.</p>
+    }
+    else
+    {
+        <ol class="list-unstyled case-timeline">
+            @foreach (var e in shown)
+            {
+                var href = Href(e);
+                <li class="border-start border-3 ps-3 pb-3 timeline-@e.Kind">
+                    <div class="small text-muted">
+                        @(e.DateOnly ? McmTime.LocalDate(e.At).ToString("M/d/yyyy", CultureInfo.InvariantCulture) : AccessText.When(e.At.UtcDateTime))
+                        @if (e.Who is not null)
+                        {
+                            <span>&nbsp;· @e.Who</span>
+                        }
+                    </div>
+                    <div>
+                        @if (href is not null)
+                        {
+                            <a href="@href">@e.Title</a>
+                        }
+                        else
+                        {
+                            @e.Title
+                        }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(e.Detail))
+                    {
+                        <div class="text-muted timeline-detail">@e.Detail</div>
+                    }
+                </li>
+            }
+        </ol>
+    }
+}
+
+@code {
+    [Parameter] public Guid CaseId { get; set; }
+
+    private CaseTimeline? timeline;
+    private string? loadError;
+    private string filter = string.Empty;
+    private bool newestFirst;
+
+    private static readonly (string Value, string Label)[] Filters =
+    [
+        ("", "Everything"),
+        (CaseTimelineKinds.Activity, "Activities"),
+        (CaseTimelineKinds.File, "Files"),
+        (CaseTimelineKinds.Task, "Tasks"),
+        ("status", "Status and category"),
+        ("consent", "Consent and publicity"),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        timeline = null;
+        loadError = null;
+        try
+        {
+            timeline = await TimelinePortal.PortalFetchAsync(CaseId);
+        }
+        catch (Exception ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        }
+    }
+
+    private static bool Matches(CaseTimelineEntry e, string filter) => filter switch
+    {
+        "" => true,
+        "status" => e.Kind is CaseTimelineKinds.Case or CaseTimelineKinds.Status or CaseTimelineKinds.Category or CaseTimelineKinds.Closure,
+        "consent" => e.Kind is CaseTimelineKinds.Consent or CaseTimelineKinds.Publicity,
+        _ => e.Kind == filter,
+    };
+
+    private static string? Href(CaseTimelineEntry e) => e.LinkId is not { } id ? null : e.Kind switch
+    {
+        CaseTimelineKinds.Activity => $"activities/{id}/edit",
+        CaseTimelineKinds.File => $"documents/{id}",
+        CaseTimelineKinds.Task => $"tasks/{id}/edit",
+        CaseTimelineKinds.Consent => $"consents/{id}",
+        CaseTimelineKinds.Publicity => $"publicity/{id}",
+        _ => null,
+    };
+}
