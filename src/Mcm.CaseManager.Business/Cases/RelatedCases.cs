@@ -109,14 +109,15 @@ public partial class RelatedCaseCommand : CommandBase<RelatedCaseCommand>
 
     /// <summary>Links <paramref name="caseId"/> to the case numbered <paramref name="otherNumber"/>.</summary>
     [Execute]
-    private async Task Link(Guid caseId, string otherNumber, string reason, [Inject] IRelatedCaseDal dal)
+    private async Task Execute(Guid caseId, string otherNumber, string reason, [Inject] IRelatedCaseDal dal)
     {
         await dal.LinkAsync(caseId, otherNumber, reason);
         LoadProperty(DoneProperty, true);
     }
 
+    /// <summary>Unlinks the link <paramref name="linkId"/> on <paramref name="caseId"/>.</summary>
     [Execute]
-    private async Task Unlink(Guid caseId, Guid linkId, string? note, [Inject] IRelatedCaseDal dal)
+    private async Task Execute(Guid caseId, Guid linkId, string? note, [Inject] IRelatedCaseDal dal)
     {
         await dal.UnlinkAsync(caseId, linkId, note);
         LoadProperty(DoneProperty, true);

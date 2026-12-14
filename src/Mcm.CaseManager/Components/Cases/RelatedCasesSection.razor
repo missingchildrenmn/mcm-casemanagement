@@ -1,0 +1,162 @@
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<RelatedCases> RelatedPortal
+@inject IDataPortal<RelatedCaseCommand> CommandPortal
+
+@* LINK-4: cases a Director linked as related. Each case's team sees the other's number and lead,
+   never its contents; families stay separate (LINK-5). Only Directors see the reason. *@
+
+<section class="mt-4 related-cases">
+    <h2 class="h5">Related cases</h2>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    @if (data is null && error is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (data is not null)
+    {
+        @if (data.Links.Count == 0)
+        {
+            <p class="text-muted small">None.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled related-case-list">
+                @foreach (var l in data.Links)
+                {
+                    <li class="mb-2" @key="l.LinkId">
+                        <div class="d-flex flex-wrap align-items-baseline gap-2">
+                            @if (l.CanSee)
+                            {
+                                <a class="fw-semibold" href="cases/@l.OtherCaseId">@l.OtherNumber</a>
+                            }
+                            else
+                            {
+                                <span class="fw-semibold">@l.OtherNumber</span>
+                            }
+                            <span class="badge @(l.OtherIsOpen ? "text-bg-success" : "text-bg-secondary")">@(l.OtherIsOpen ? "Open" : "Closed")</span>
+                            <span class="text-muted small">lead: @(l.OtherLead ?? "none")</span>
+                            @if (data.CanLink)
+                            {
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-auto" disabled="@busy" @onclick="() => unlinking = l.LinkId">Unlink…</button>
+                            }
+                        </div>
+                        @if (l.Reason is not null)
+                        {
+                            <div class="small">@l.Reason <span class="text-muted">(linked by @(l.LinkedByName ?? "—"), @AccessText.When(l.LinkedAt))</span></div>
+                        }
+                        @if (unlinking == l.LinkId)
+                        {
+                            <div class="alert alert-warning mt-2 mb-0">
+                                <label class="form-label small" for="unlink-note">Why they're no longer related (optional)</label>
+                                <input id="unlink-note" class="form-control form-control-sm mb-2" maxlength="2000" @bind="unlinkNote" />
+                                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => UnlinkAsync(l.LinkId)">Unlink</button>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="() => unlinking = null">Cancel</button>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+            <p class="small text-muted">You see only the other case's number and lead. Ask a Director about any coordination between the cases.</p>
+        }
+
+        @if (data.CanLink)
+        {
+            <form class="related-link row g-2 mt-1" @onsubmit="LinkAsync">
+                <div class="col-sm-4">
+                    <label class="form-label small" for="related-number">Other case number</label>
+                    <input id="related-number" class="form-control form-control-sm" maxlength="40" @bind="number" @bind:event="oninput" />
+                </div>
+                <div class="col-sm-8">
+                    <label class="form-label small" for="related-reason">Why they're related (seen by Directors only)</label>
+                    <input id="related-reason" class="form-control form-control-sm" maxlength="2000" @bind="reason" @bind:event="oninput" />
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-outline-primary btn-sm"
+                            disabled="@(busy || string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(reason))">Link a related case</button>
+                </div>
+            </form>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid CaseId { get; set; }
+
+    private RelatedCases? data;
+    private string? error;
+    private bool busy;
+    private string number = string.Empty;
+    private string reason = string.Empty;
+    private Guid? unlinking;
+    private string? unlinkNote;
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == CaseId)
+            return;
+        loadedFor = CaseId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            data = await RelatedPortal.PortalFetchAsync(CaseId);
+        }
+        catch (DataPortalException ex)
+        {
+            data = null;
+            error = UiMessages.For(ex, "The related cases couldn't be loaded.");
+        }
+    }
+
+    private async Task LinkAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(reason))
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await CommandPortal.PortalExecuteAsync(CaseId, number.Trim(), reason.Trim());
+            number = reason = string.Empty;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The cases couldn't be linked.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task UnlinkAsync(Guid linkId)
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await CommandPortal.PortalExecuteAsync(CaseId, linkId, unlinkNote);
+            unlinking = null;
+            unlinkNote = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The cases couldn't be unlinked.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
