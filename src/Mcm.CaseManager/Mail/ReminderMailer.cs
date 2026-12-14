@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Mcm.CaseManager.Dal;
 using Mcm.CaseManager.Dal.Postgres;
+using MimeKit;
 using Npgsql;
 
 namespace Mcm.CaseManager.Mail;
@@ -8,12 +9,14 @@ namespace Mcm.CaseManager.Mail;
 /// <summary>
 /// Content-free reminder emails, checked every 15 minutes, as the system:
 /// <list type="bullet">
-/// <item>HOME-4: new unread alerts, between 7 AM and 9 PM Minnesota time, at most one email an hour per person;</item>
-/// <item>TASK-3 and TEAM-15: from 7 AM, once a day, tasks due today or overdue, and at most once a
+/// <item>HOME-4: new unread alerts, at most one email an hour per person;</item>
+/// <item>TASK-3 and TEAM-15: once a day, tasks due today or overdue, and at most once a
 /// week, certifications or screenings to renew (what each person's "My work" shows, read under
 /// their own identity);</item>
-/// <item>VOL-7: once a month, from the first, "log your hours", if the Administrator turned it on.</item>
+/// <item>VOL-7: once a month, in its first week, "log your hours", if the Administrator turned it on.</item>
 /// </list>
+/// Nothing goes out before 7 AM or after 9 PM Minnesota time. A database lock keeps two copies of
+/// the app (during an upgrade) from both sending.
 /// Only users with a notice email address get them. One person's failure never stops the others;
 /// an address that fails is tried again an hour later. Logs counts only, never addresses or names.
 /// </summary>
@@ -24,11 +27,17 @@ public sealed partial class ReminderMailer(
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
     public static readonly TimeOnly DayStarts = new(7, 0);
 
-    /// <summary>Alert emails wait for the morning after this.</summary>
+    /// <summary>Nothing is sent after this until the next morning.</summary>
     public static readonly TimeOnly DayEnds = new(21, 0);
     public static readonly TimeSpan AlertSpacing = TimeSpan.FromHours(1);
     public const int RenewalDays = 7;
     public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
+
+    /// <summary>The hours reminder is made up for a missed first of the month until this day.</summary>
+    public const int HoursCatchUpDays = 7;
+
+    /// <summary>The advisory lock that one check holds (any number; only this app uses it).</summary>
+    private const long CheckLock = 0x4D434D_4D41494C;
 
     /// <summary>Alerts older than this are left for "My work" only.</summary>
     public static readonly TimeSpan AlertWindow = TimeSpan.FromDays(7);
@@ -72,19 +81,26 @@ public sealed partial class ReminderMailer(
             var settings = await system.GetSettingsAsync(ct);
             var local = TimeZoneInfo.ConvertTime(now, McmTime.Zone);
             var timeOfDay = TimeOnly.FromDateTime(local.DateTime);
-            if (timeOfDay < DayStarts)
+            if (timeOfDay < DayStarts || timeOfDay >= DayEnds)
                 return 0;
-            var sent = 0;
-            if (settings.Alerts && timeOfDay < DayEnds)
-                sent += await AlertsAsync(system, now, onlyUsers, ct);
-            var recipients = (await system.ListRecipientsAsync(ct)).Where(r => onlyUsers is null || onlyUsers.Contains(r.UserId)).ToList();
-            if (settings.TaskReminders)
-                sent += await DailyAsync(system, recipients, now, ct);
-            if (settings.HoursReminder)
-                sent += await HoursAsync(system, recipients, now, ct);
-            if (sent > 0)
-                LogSent(logger, sent);
-            return sent;
+
+            // One check at a time, across copies of the app: the second waits, then finds it all recorded.
+            await using var lockConnection = await dataSource.OpenConnectionAsync(ct);
+            await using (var take = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", lockConnection))
+            {
+                take.Parameters.AddWithValue("key", CheckLock);
+                await take.ExecuteNonQueryAsync(ct);
+            }
+            try
+            {
+                return await CheckAsync(system, settings, now, onlyUsers, ct);
+            }
+            finally
+            {
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(@key)", lockConnection);
+                release.Parameters.AddWithValue("key", CheckLock);
+                await release.ExecuteNonQueryAsync(CancellationToken.None);
+            }
         }
         // A failed check never stops the app; the next one tries again.
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -92,6 +108,22 @@ public sealed partial class ReminderMailer(
             LogFailed(logger, ex.GetType().Name);
             return null;
         }
+    }
+
+    private async Task<int> CheckAsync(ReminderDal system, ReminderSettingsData settings, DateTimeOffset now,
+        IReadOnlySet<Guid>? onlyUsers, CancellationToken ct)
+    {
+        var sent = 0;
+        if (settings.Alerts)
+            sent += await AlertsAsync(system, now, onlyUsers, ct);
+        var recipients = (await system.ListRecipientsAsync(ct)).Where(r => onlyUsers is null || onlyUsers.Contains(r.UserId)).ToList();
+        if (settings.TaskReminders)
+            sent += await DailyAsync(system, recipients, now, ct);
+        if (settings.HoursReminder)
+            sent += await HoursAsync(system, recipients, now, ct);
+        if (sent > 0)
+            LogSent(logger, sent);
+        return sent;
     }
 
     private async Task<int> AlertsAsync(ReminderDal system, DateTimeOffset now, IReadOnlySet<Guid>? onlyUsers, CancellationToken ct)
@@ -145,10 +177,13 @@ public sealed partial class ReminderMailer(
     {
         var today = McmTime.LocalDate(now);
         var firstOfMonth = new DateOnly(today.Year, today.Month, 1);
+        // Sent in the month's first week (a first the app was down is made up), so turning it on
+        // mid-month, or a person linked mid-month, waits for the next first.
+        if (today.Day > HoursCatchUpDays)
+            return 0;
         var sent = 0;
         foreach (var r in recipients.Where(r => r.HasPerson))
         {
-            // Once a month, from the first; a day the mail server was down is made up later.
             sent += await ForOneAsync(async () =>
             {
                 if (await system.LastSentAsync(r.UserId, ReminderKinds.Hours, ct) is { } last && McmTime.LocalDate(last) >= firstOfMonth)
@@ -180,8 +215,17 @@ public sealed partial class ReminderMailer(
     {
         if (retryAt.TryGetValue(email, out var at) && now < at)
             return false;
-        if (unrecorded.TryGetValue((userId, kinds[0]), out var sentAt) && now - sentAt < TimeSpan.FromDays(1))
+        // Not recorded: an alert email waits its hour, the others a day.
+        var hold = kinds[0] == ReminderKinds.Alerts ? AlertSpacing : TimeSpan.FromDays(1);
+        if (unrecorded.TryGetValue((userId, kinds[0]), out var sentAt) && now - sentAt < hold)
             return false;
+        if (!MailboxAddress.TryParse(email, out _))
+        {
+            // Not an address: no use trying every hour. Logged once a day until the Administrator fixes it.
+            retryAt[email] = now + TimeSpan.FromDays(1);
+            LogBadAddress(logger, userId);
+            return false;
+        }
         try
         {
             await mail.SendAsync(email, subject, body, ct);
@@ -206,7 +250,10 @@ public sealed partial class ReminderMailer(
         return true;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A reminder email was sent but couldn't be recorded ({Error}); it isn't sent again today.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId}'s notice email isn't a valid address; no reminders until it's fixed.")]
+    private static partial void LogBadAddress(ILogger logger, Guid userId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A reminder email was sent but couldn't be recorded ({Error}); it isn't sent again for a while.")]
     private static partial void LogNotRecorded(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "One person's reminder check failed ({Error}); the others went on.")]

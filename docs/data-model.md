@@ -987,14 +987,15 @@ background check every 15 minutes (`ReminderMailer`, as the system) sends, only 
   or certifications or screenings to renew (those at most once a week, kind **renewals**). What
   each person has due is read under their own identity through the same data-layer checks as
   their "My work" page;
-- **hours**: once a month, from the first (caught up later in the month if the app was down),
+- **hours**: once a month, on the first (caught up in the first week if the app was down),
   "log your hours" to everyone linked to a person record, only if the Administrator turned it on
   (VOL-7).
 
 Every email says only what kind of thing is waiting and links to the app: no name, case number,
 task title or anything from a record. `reminder_log` (user, kind, sent_at; insert-only for the
 app) records what was sent so nothing is sent twice. Each person is checked separately, so one
-failure doesn't stop the rest; a failed send to an address is tried again after an hour. The settings `mail_alerts` and
+failure doesn't stop the rest; a failed send to an address is tried again after an hour. A
+PostgreSQL advisory lock keeps two copies of the app (during an upgrade) from checking at once. The settings `mail_alerts` and
 `mail_task_reminders` (on) and `mail_hours_reminder` (off) turn each kind on or off. Mail is off
 while the deployment has no mail server (`Mail__Host` and `Mail__From`); Microsoft 365 sends with
 OAuth (`deploy/runbooks/mail.md`).

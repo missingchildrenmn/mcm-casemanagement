@@ -60,7 +60,9 @@ Any SMTP service that takes a username and password: set `MCM_MAIL_HOST`, `MCM_M
   usually the secret expired, SMTP AUTH is off for the mailbox, or the permission wasn't granted).
   That address is tried again an hour later. The log never names the address.
 - The user has no notice email, or the kind is turned off in Settings.
-- Alert emails wait between 9 PM and 7 AM; task reminders go out once a day from 7 AM.
+- Nothing is sent between 9 PM and 7 AM; task reminders go out once a day from 7 AM, the hours
+  reminder in the first week of the month.
+- "notice email isn't a valid address" names a user ID: fix that user's notice email on their page.
 
 ## Development
 

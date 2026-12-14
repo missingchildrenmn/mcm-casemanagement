@@ -14,4 +14,4 @@ public interface ISettingsDal
 
 public sealed record SettingsData(int MaxUploadMegabytes, int TrainingReminderDays, int ExpectedReferences, int AccessCodeDays, bool SkipSecondFactorForMcmTenant,
     bool ClosureNeedsApproval, int ReportMinCount, decimal? VolunteerHourValue,
-    bool MailAlerts = true, bool MailTaskReminders = true, bool MailHoursReminder = false);
+    bool MailAlerts, bool MailTaskReminders, bool MailHoursReminder);

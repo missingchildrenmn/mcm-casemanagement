@@ -139,7 +139,10 @@ public sealed class ReminderTests
         await SetAsync("mail_hours_reminder", "true");
         try
         {
-            // Missed on the first (the app was down): caught up later in the month, once.
+            // Turned on mid-month: waits for the next first.
+            _ = await RunAsync(mail, LocalAt(8, day: firstOfNextMonth.AddDays(ReminderMailer.HoursCatchUpDays)), user);
+            Assert.IsFalse(mail.Sent.Any(m => m.To == email && m.Subject == MailTexts.HoursSubject), "Not mid-month.");
+            // Missed on the first (the app was down): caught up in the first week, once.
             _ = await RunAsync(mail, LocalAt(8, day: firstOfNextMonth.AddDays(1)), user);
             Assert.AreEqual(1, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.HoursSubject));
             _ = await RunAsync(mail, LocalAt(9, day: firstOfNextMonth.AddDays(2)), user);

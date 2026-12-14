@@ -83,21 +83,35 @@ public sealed class MailSender(MailOptions options, IHttpClientFactory httpClien
         }
 
         using var client = new SmtpClient();
-        var security = options.Port == 465 ? SecureSocketOptions.SslOnConnect : options.Security.Trim().ToUpperInvariant() switch
+        // Port 465 speaks TLS from the start, unless Security says otherwise (None for a local test server).
+        var security = options.Security.Trim().ToUpperInvariant() switch
         {
             "SSLONCONNECT" => SecureSocketOptions.SslOnConnect,
             "NONE" => SecureSocketOptions.None,
-            _ => SecureSocketOptions.StartTls,
+            _ => options.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
         };
         await client.ConnectAsync(options.Host ?? throw new InvalidOperationException("Mail:Host is not set."), options.Port, security, ct);
         if (options.UsesOAuth)
-            await client.AuthenticateAsync(new SaslMechanismOAuth2(
-                options.UserName ?? options.From ?? throw new InvalidOperationException("Mail:UserName is not set."), await TokenAsync(ct)), ct);
+        {
+            var user = options.UserName ?? options.From ?? throw new InvalidOperationException("Mail:UserName is not set.");
+            try
+            {
+                await client.AuthenticateAsync(new SaslMechanismOAuth2(user, await TokenAsync(ct)), ct);
+            }
+            catch (MailKit.Security.AuthenticationException)
+            {
+                // A secret rotated or consent changed: drop the kept token and try once with a new one.
+                ForgetToken();
+                await client.AuthenticateAsync(new SaslMechanismOAuth2(user, await TokenAsync(ct)), ct);
+            }
+        }
         else if (!string.IsNullOrEmpty(options.UserName))
             await client.AuthenticateAsync(options.UserName, options.Password ?? string.Empty, ct);
         await client.SendAsync(message, ct);
         await client.DisconnectAsync(true, ct);
     }
+
+    private void ForgetToken() => token = null;
 
     /// <summary>An access token for Exchange Online's SMTP, from Microsoft's sign-in service, kept until shortly before it expires.</summary>
     private async Task<string> TokenAsync(CancellationToken ct)
