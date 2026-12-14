@@ -111,9 +111,21 @@ names (similar or partial), phone digits whatever the formatting, and email text
 duplicate warning needs a similar name or other name plus the same date of birth (or about the
 same age), phone or email.
 
-**person_relationship**: person A, person B, relationship type (parent of, guardian of,
-sibling of, partner of, ...), notes. Standing relationships between people, independent of
-any case.
+**person_relationship** (built in 0039): person A, person B, kind (parent, guardian, sibling,
+partner, relative, friend, other), notes. Standing relationships between people, independent of
+any case (PER-7). Parent and guardian read from A to B ("A is the parent of B", so B is "child of"
+or "under the guardianship of" A); the others read both ways. Each kind is recorded once for a
+pair, in either order (a unique index), so a parent or guardian relationship is refused when it or
+its opposite is already recorded. "Other" needs a note saying how. A relationship
+is client data about both people: it is shown, added or removed only when the user may see the
+client data of both (`mcm.can_see_client_data`), so a relationship with one of MCM's own people
+is for Directors, and nobody sees those on their own record. The person page lists them (each view
+is logged against everyone named); a person's history includes them; the consolidated PEP file
+lists them with the contact details. A merge (PER-6) drops the pair's relationships with each
+other and folds a relationship of the same kind both records had with the same person (either way
+round) into the kept one's row, notes kept (a trigger as the merge begins). A person's history
+shows a relationship only when the reader may see the client data of both people it links. A Director may merge a record only when they may see
+the client data of everyone it is related to (`mcm.can_merge_person`).
 
 **consent** (built in 0019): a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
 case, subject (one of the case's subjects), signed by (another person on the case), relationship or
@@ -157,8 +169,9 @@ team positions, languages with whether they interpret, skills). It never joins t
 cases or anything else about the person as a client (TEAM-3). Every role may search it; each
 search is access-logged with the people returned. Positions and skills are changed only by
 Directors, and never on their own record, checked in SQL (`TeamDal`). The
-conflict-of-interest check (TEAM-7) runs when a case assignment is saved: it looks for the
-assignee's person among the case's participants and their `person_relationship` rows.
+conflict-of-interest check (TEAM-7) runs when a Director chooses whom to assign: it looks for the
+candidate's person among the case's participants and their `person_relationship` rows (built in
+stage 11a), and warns without blocking.
 
 **training_type**: admin-maintained lookup list of trainings and certifications: name,
 definition, kind (training or certification), default validity in months (optional), retired
@@ -405,8 +418,8 @@ minor is worked out as of `missing_since`, or the day the case opened when that 
 only a birth year, someone born 18 years before that day can't be told and is set by hand. A
 hand-set value is kept only while the age can't be worked out. `mcm.can_see_case` and
 `mcm.can_edit_case` now leave out a participant's own case unless they are assigned to it, Directors
-included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case (TEAM-7;
-relationships with participants follow PER-7 in stage 11). A person's page lists the cases they are
+included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case, or has a recorded relationship
+with someone who does (TEAM-7, PER-7). A person's page lists the cases they are
 part of that the user may see and counts the others ("linked to 1 other case; ask a Director",
 HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is one per case
 and subject and follows the case's access (TEAM-8 lets those assigned see a team member's case);
@@ -755,7 +768,8 @@ included): their `case_participant` rows, `background_finding` on them, inquirie
 they were the caller or subject, activities where they were the interpreter or agency contact
 (activity participants are free text, so not otherwise linked), documents linked to them or to
 their findings, aliases, contact methods and `person_vehicle`, plus all PEP items, summary and
-highlights. `person_relationship` joins it when relationships are built (stage 11). Each view is
+highlights, and `person_relationship` rows with people whose client data the Director may see
+(the other person is logged too). Each view is
 logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15, stage 10d) is rendered from the same
 query on the server (`/people/{id}/pep/print?sections=...`), with the sections the Director chose and
 "CONFIDENTIAL" at the top and bottom of every printed page; the browser prints it or saves it as a

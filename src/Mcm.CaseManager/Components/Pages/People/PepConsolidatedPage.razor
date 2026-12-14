@@ -186,13 +186,13 @@ else
     }
 
     <section class="mb-4 pep-identity">
-        <h2 class="h5">Names, contact details and vehicles</h2>
+        <h2 class="h5">Names, contact details, vehicles and relationships</h2>
         <p class="small text-muted mb-1">
             @file.Name@(file.Identity.Any(x => x.Section == "name") ? "; also known as " + string.Join("; ", file.Identity.Where(x => x.Section == "name").Select(x => x.Value)) : "")
         </p>
         @if (!file.Identity.Any(x => x.Section != "name"))
         {
-            <p class="text-muted">No contact details or vehicles.</p>
+            <p class="text-muted">No contact details, vehicles or relationships.</p>
         }
         else
         {
@@ -200,7 +200,7 @@ else
                 @foreach (var x in file.Identity.Where(x => x.Section != "name"))
                 {
                     <li>
-                        <span class="text-muted">@(x.Section == "vehicle" ? x.Kind : ContactKind(x.Kind)):</span> @x.Value
+                        <span class="text-muted">@(x.Section is "vehicle" or "relationship" ? x.Kind : ContactKind(x.Kind)):</span> @x.Value
                         @if (x.Note is not null)
                         {
                             <span class="small text-muted"> (@x.Note)</span>

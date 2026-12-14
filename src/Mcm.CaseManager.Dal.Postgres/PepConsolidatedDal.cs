@@ -73,18 +73,26 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
         """;
 
     private const string IdentitySql = """
-        SELECT 'name' AS "Section", a.kind AS "Kind", a.name AS "Value", NULL AS "Note", 1 AS ord, a.created_at
+        SELECT 'name' AS "Section", a.kind AS "Kind", a.name AS "Value", NULL AS "Note", NULL::uuid AS "RelatedPersonId", 1 AS ord, a.created_at
           FROM mcm.person_alias a WHERE a.person_id = @personId
         UNION ALL
         SELECT 'contact', m.kind, m.value,
                concat_ws(', ', CASE m.safety WHEN 'unsafe' THEN 'unsafe to use' WHEN 'unknown' THEN 'safety unknown' END,
-                         CASE WHEN NOT m.is_current THEN 'no longer current' END, nullif(btrim(m.instructions), '')), 2, m.created_at
+                         CASE WHEN NOT m.is_current THEN 'no longer current' END, nullif(btrim(m.instructions), '')), NULL, 2, m.created_at
           FROM mcm.contact_method m WHERE m.person_id = @personId
         UNION ALL
         SELECT 'vehicle', coalesce(nullif(concat_ws(' ', nullif(v.color, ''), nullif(v.make, ''), nullif(v.model, '')), ''), 'vehicle'),
                coalesce(nullif(concat_ws(' ', nullif(v.plate, ''), nullif(v.plate_state, '')), ''), 'no plate'),
-               nullif(btrim(v.notes), ''), 3, v.created_at
+               nullif(btrim(v.notes), ''), NULL, 3, v.created_at
           FROM mcm.person_vehicle v WHERE v.person_id = @personId
+        UNION ALL
+        -- PER-7: relationships with people whose client data the Director may see.
+        SELECT 'relationship', mcm.relationship_label(r.kind, r.person_a_id = @personId),
+               coalesce(nullif(concat_ws(' ', nullif(o.given_name, ''), nullif(o.family_name, '')), ''), '(no name)'),
+               nullif(btrim(r.notes), ''), o.id, 4, r.created_at
+          FROM mcm.person_relationship r
+          JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = @personId THEN r.person_b_id ELSE r.person_a_id END
+         WHERE @personId IN (r.person_a_id, r.person_b_id) AND mcm.can_see_client_data(@userId, o.id)
         ORDER BY ord, created_at
         """;
 
@@ -118,7 +126,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
         await s.CommitAsync(ct);
         return new PepConsolidatedData(personId, head.Name, head.BirthDate is { } b ? DateOnly.FromDateTime(b) : null, head.BirthYear,
             [.. items.Select(i => i.ToData())],
-            [.. identity.Select(i => new PepIdentityData(i.Section, i.Kind, i.Value, string.IsNullOrEmpty(i.Note) ? null : i.Note))],
+            [.. identity.Select(i => new PepIdentityData(i.Section, i.Kind, i.Value, string.IsNullOrEmpty(i.Note) ? null : i.Note, i.RelatedPersonId))],
             [.. lost.Select(l => new PepLostHighlightData(l.HighlightId, l.Kind, l.Comment,
                 new DateTimeOffset(DateTime.SpecifyKind(l.MarkedAt, DateTimeKind.Utc))))]);
     }
@@ -213,5 +221,6 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
         public string Kind { get; set; } = string.Empty;
         public string Value { get; set; } = string.Empty;
         public string? Note { get; set; }
+        public Guid? RelatedPersonId { get; set; }
     }
 }

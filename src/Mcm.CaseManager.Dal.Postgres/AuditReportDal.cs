@@ -64,6 +64,26 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              AND (x.table_name <> 'mcm.time_entry' OR mcm.can_see_time(@userId, @id))
              -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
              AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))
+          {(k.Table == "mcm.person" ? RelationshipRowsSql : "")}
+          """;
+
+    /// <summary>
+    /// A person's relationships (PER-7) name them as person A or B, so they join the history of
+    /// either. One is hidden unless the reader may see the client data of both people it links now
+    /// (a merge may have moved it), or linked when it was removed.
+    /// </summary>
+    private const string RelationshipRowsSql = """
+          UNION
+          SELECT x.table_name, x.record_id FROM audit.change_log x
+           WHERE x.table_name = 'mcm.person_relationship' AND x.operation = 'insert'
+             AND (x.new_values ->> 'person_a_id' = ANY(@idTexts) OR x.new_values ->> 'person_b_id' = ANY(@idTexts))
+             AND (SELECT bool_and(mcm.can_see_client_data(@userId, side.id::uuid))
+                    FROM unnest(coalesce(
+                         (SELECT ARRAY[r.person_a_id::text, r.person_b_id::text] FROM mcm.person_relationship r WHERE r.id = x.record_id),
+                         (SELECT ARRAY[d.old_values ->> 'person_a_id', d.old_values ->> 'person_b_id'] FROM audit.change_log d
+                           WHERE d.table_name = 'mcm.person_relationship' AND d.record_id = x.record_id AND d.operation = 'delete'
+                           ORDER BY d.id DESC LIMIT 1),
+                         ARRAY[x.new_values ->> 'person_a_id', x.new_values ->> 'person_b_id'])) AS side(id))
           """;
 
     public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)
@@ -121,6 +141,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
                    -- PER-6: a change made to a record later merged into this one.
                    CASE WHEN c.table_name = 'mcm.person' THEN c.record_id <> @id
+                        WHEN c.table_name = 'mcm.person_relationship'
+                        THEN EXISTS (SELECT 1 FROM unnest(ARRAY[coalesce(c.new_values ->> 'person_a_id', c.old_values ->> 'person_a_id'),
+                                                                coalesce(c.new_values ->> 'person_b_id', c.old_values ->> 'person_b_id')]) AS side(id)
+                                      WHERE side.id <> @idText AND side.id = ANY(@idTexts))
                         ELSE coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') <> @idText
                              AND coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') = ANY(@idTexts) END AS "FromMerged",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.

@@ -141,6 +141,11 @@ public sealed record CaseStatusChangeData(
 public sealed record CaseUpdateData(Guid Id, long Version, DateOnly? MissingSince, DateOnly? ReportedOn, DateOnly? LocatedOn);
 
 /// <param name="PersonId">The user's own person record (PER-12), for skills, languages and screenings.</param>
+/// <param name="Relationships">
+/// TEAM-7: their recorded relationships (PER-7) with the case's participants, such as "parent of Alex
+/// Example"; an empty string for one the Director may not read (a relationship on their own record).
+/// </param>
+/// <param name="RelatedPersonIds">The participants the readable relationships name, for the access log.</param>
 public sealed record AssignmentCandidateData(
     Guid UserId,
     string Name,
@@ -148,4 +153,6 @@ public sealed record AssignmentCandidateData(
     IReadOnlyList<string> Skills,
     IReadOnlyList<string> Languages,
     bool IsAssigned,
-    IReadOnlyList<string> CaseRoles);
+    IReadOnlyList<string> CaseRoles,
+    IReadOnlyList<string> Relationships,
+    IReadOnlyList<Guid> RelatedPersonIds);

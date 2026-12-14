@@ -90,7 +90,7 @@ else
                         <ul>
                             @foreach (var x in file.Identity.Where(x => x.Section != "name"))
                             {
-                                <li>@(x.Section == "vehicle" ? x.Kind : ContactKind(x.Kind)): @x.Value@(x.Note is null ? "" : $" ({x.Note})")</li>
+                                <li>@(x.Section is "vehicle" or "relationship" ? x.Kind : ContactKind(x.Kind)): @x.Value@(x.Note is null ? "" : $" ({x.Note})")</li>
                             }
                         </ul>
                         break;
