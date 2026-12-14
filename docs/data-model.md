@@ -1019,6 +1019,19 @@ PostgreSQL advisory lock keeps two copies of the app (during an upgrade) from ch
 while the deployment has no mail server (`Mail__Host` and `Mail__From`); Microsoft 365 sends with
 OAuth (`deploy/runbooks/mail.md`).
 
+### Full export
+
+The full export (ADM-3, stage 10e) is a zip that `GET /admin/export/full` streams, never written to
+the server's disk: every table of the `mcm` and `audit` schemas the application may read as
+`data/schema.table.csv` (PostgreSQL's COPY, CSV with a header), `data/_columns.csv` describing
+the columns, every stored file as `files/<document id>/<file name>`, and a README. It is read in
+one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out on purpose:
+`data_protection_key`, `user_credential`, `access_code` (secrets of no use elsewhere) and
+`document_chunk` (the files are exported as files). Only a Director with the Export permission
+who may see every case and inquiry may make one, checked in SQL (`FullExportDal`): a Director who
+takes part in a case (TEAM-11) is refused and asked to find another Director. Every export is
+logged before anything is sent, and a refused one as access denied.
+
 ### Reports
 
 The aggregate reports (RPT-1 to RPT-6, built in stage 10a as `ReportDal`) are queries over the
