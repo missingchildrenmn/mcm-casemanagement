@@ -45,7 +45,7 @@ developers, including KidsIdKit's volunteers, can work on.
 | Data access | DAL interfaces + Npgsql with plain SQL (Dapper for mapping); numbered SQL migrations applied at startup | Clear separation for CSLA's data portal; access filtering visible in the SQL; schema changes reviewed as SQL. |
 | Audit | Change log written by PostgreSQL triggers (every insert, update, delete, whatever made it), access log written by the application, both in a separate `audit` schema the application can't alter, with a hash chain | A real record of every change that application bugs or manual fixes can't skip, plus who looked at what (AUD-1 to AUD-8; data-model.md "Audit"). |
 | Files | Behind an `IDocumentStore` interface; the first implementation stores bytes in PostgreSQL (separate table, streamed); 100 MB per-file limit | One backup covers records and files together, uploads and destruction are transactional, and the container keeps no files (MNT-4). About 2 GB a year at MCM's volumes. If files outgrow the database (about 50 GB, or regular video), a second implementation moves the bytes to object storage without touching the rest of the app (data-model.md "Documents"). |
-| Sign-in | Microsoft Entra ID (MCM's Microsoft 365 accounts) over OpenID Connect, via Microsoft.Identity.Web; app roles assigned in Entra | Named accounts, MFA and leaver removal already managed in Microsoft 365 (ADM-2, SEC-1). No case data goes to Microsoft 365. A development-only sign-in with synthetic users is used until the app registration exists. |
+| Sign-in | ASP.NET Core external sign-in with Microsoft accounts (any organization or personal; OpenID Connect, `common` endpoint), Google and Apple (aspnet-contrib's Apple provider); the app's own passkeys or authenticator-app codes as the second factor; roles and permissions from the app's database | People use accounts they already have (ADM-2); access is granted only by the Administrator's approval (ADM-5 to ADM-10); MFA doesn't depend on how a personal account is set up (SEC-1). No case data goes to the providers. A development-only sign-in with synthetic users is used until the provider registrations exist. Confirm .NET 10's passkey support and the Apple provider's .NET 10 release before stage 7. |
 | Email files | MimeKit (`.eml`), MsgReader (`.msg`) | Show email headers, bodies and attachments (DOC-2) with no AI. |
 | Tests | MSTest; real PostgreSQL in tests (Testcontainers); Playwright for a few end-to-end smoke tests, including a phone-sized viewport | Rules and permissions tested against the real database (MNT-2, SEC-2). |
 | Synthetic data | A generator (Bogus) that fills a development database with realistic but fake people, cases, team members and languages | AI-4: never real data in development. Refuses to run against a production database. |
@@ -57,7 +57,7 @@ developers, including KidsIdKit's volunteers, can work on.
 flowchart LR
     U[Volunteer's own phone,<br/>tablet or computer] -->|HTTPS| I[Ingress / reverse proxy]
     I --> A[MCM Case Manager<br/>one container:<br/>Blazor Server + CSLA]
-    A -->|OIDC sign-in| E[MCM Entra ID<br/>accounts, MFA, roles]
+    A -->|sign-in, identity only| E[Microsoft / Google / Apple<br/>accounts]
     A --> P[(PostgreSQL<br/>records, files, audit)]
     P -->|continuous backup,<br/>encrypted| B[(Offsite object storage)]
     A -->|content-free reminders| M[Mail]
@@ -99,15 +99,17 @@ In the application:
   Both append-only, in a schema the application's database login can't modify, with a hash
   chain to detect tampering.
 
-Microsoft 365: MCM's tenant is on Business Basic, which enforces MFA (security defaults) but
-has no Conditional Access, so sign-in can't be limited to managed or compliant devices. The
-app-side controls above are designed for that. If MCM later moves to a plan with Entra ID P1
-(for example Business Premium), Conditional Access policies can tighten sign-in further.
+Sign-in: people use their own Microsoft, Google or Apple accounts, so MCM can't require MFA or
+managed devices through those providers. The app therefore asks for its own second factor (a
+passkey or authenticator-app code, SEC-1), grants nothing until the Administrator approves a
+request made with a one-time code (ADM-5 to ADM-7), and takes roles only from its own database
+(ADM-8). The app-side controls above are designed for personal devices.
 
 In hosting and operations:
 
 - Network isolation: only the ingress can reach the app, only the app can reach the database,
-  and the app can reach only Entra ID, mail and backup storage. (Kubernetes network policies;
+  and the app can reach only the sign-in providers (Microsoft, Google, Apple), mail and backup
+  storage. (Kubernetes network policies;
   Docker networks; Azure private networking, depending on the host.)
 - The cluster that runs the POC (lhotkalake) also runs AI agents (RockBot, MCP servers) and is
   administered with AI-assisted tools. That is acceptable for the POC with synthetic data. If
@@ -136,7 +138,7 @@ Phase 3 and 4.
 | 5 | Lookup-list administration, including the tag list (three levels, definitions, keywords, redundancy warnings) and the **tag picker**, built early on a demo page with synthetic tags so it can be tried before the case screens; audit search (both logs); History view on every record; access report for people and inquiries; sign-in history report; affiliations (volunteer, staff, board), protection of MCM people's client history, and the team directory with languages, skills, trainings and certifications (expiry reminders, position minimums set by Directors, compliance report), and team screenings (background checks) and reference letters with a Director overview, incidents and reprimands (Directors only), the member timeline and milestones, and "who speaks..." / "who has..." search | ADM-1, ADM-4, CASE-17, CASE-22, CASE-24–25, AUD-4, AUD-6, AUD-9 (people, inquiries), AUD-10, PER-12, TEAM-1–5, TEAM-8–20, TEAM-22–24, TEAM-26–30 | 2 |
 | 6 | Deploy: Helm chart on lhotkalake (tailnet only) and a Docker Compose deployment; offsite encrypted backups with a set retention period; a tested restore; first runbooks | REL-1–2, REL-4, SEC-3–5, MNT-3–4 | 2 |
 | **POC demo** | Walk MCM through the system with synthetic data on phones and computers, including a case worker trying the tag picker on their own phone; collect feedback | | 5 (in part) |
-| 7 | Microsoft Entra sign-in with MCM's tenant and app roles (Rocky or Teresa creates the app registration) | ADM-2, SEC-1 | 3 |
+| 7 | Sign-in with Microsoft, Google and Apple accounts; request for access with an access code; the Administrator's approval screen with role and permission assignment; several accounts per user; passkey or authenticator-app second factor; access-change alerts to Directors (the provider registrations are made by Rocky or Teresa) | ADM-2, ADM-5–10, SEC-1, AUD-10 | 3 |
 | 8 | Intakes (from MCM's paper forms) and cases: assignments and case-level access, participants, profiles, external references, status history, closure approval, opening/closing categories, category changes with reasons, tags with history, adult/minor, publicity, signed consent forms for public-facing services (adults: signer's legal documents) with take-down tasks on withdrawal or closure, timeline, "linked to another case" notice, case access report | INQ-6, CASE-1–9, CASE-12–30, PER-9, TEAM-6–7, TEAM-21, TEAM-25, HOME-3, AUD-9 | 3 |
 | 9 | Referrals, organizations, tips (inquiries of type tip: source protection; 48-hour intake window, then case workers; tips attached to more than one case; unattached tips list; activities on tips, passing tips to agencies, tip activity log; intake team attaches tips to any case through a limited case lookup, run automatically from the inquiry's "about" name, and passes them to the case's tip contacts; new tips alert the assigned case workers and Directors), alerts, background findings on case participants, PEPs (shared file, the Directors' consolidated file with case-independent notes and documents, summary and highlights, outside records, alerts with case numbers), cross-case match checks with the Directors' possible-connections review, related cases, person merge, vehicles, professionals' organization connections and the professional directory with shared notes, interpreter use on activities | REF-1–3, TIP-2–13, INQ-11, CASE-11, CASE-31, HOME-4, BGC-1–6, PEP-1–7, PEP-9–14, LINK-1–6, PER-6, PRO-1–2, PRO-4–7, ACT-4 | 3 |
 | 10 | Reports with small-count suppression, tag reports, de-identified exports, full data export, content-free reminders, Director task view; volunteer hours (quick entry, offer from activities, reports); PEP reports and the printable consolidated file; professional contact report | RPT-1–6, ADM-3, TASK-3–4, VOL-1–6, PEP-8, PEP-15, PRO-3 | 4 |
@@ -163,7 +165,7 @@ and MCM can move it later (MNT-4):
 
 Design rules that keep it portable:
 
-- Configuration only through environment variables (connection string, Entra settings, mail,
+- Configuration only through environment variables (connection string, sign-in provider settings, mail,
   public URL).
 - No local files: records, files, settings and data-protection keys all live in PostgreSQL.
 - Health and readiness endpoints for orchestrators and reverse proxies.
@@ -171,7 +173,7 @@ Design rules that keep it portable:
 - A runbook per target (deploy, upgrade, back up, restore, move).
 
 Access: because volunteers use personal phones, tablets and computers, production is reachable
-over public HTTPS behind Microsoft 365 sign-in (SEC-3). A tailnet-only setup would require
+over public HTTPS behind sign-in (SEC-3). A tailnet-only setup would require
 installing and managing VPN software on every personal device. The POC stays tailnet-only.
 
 ## 7. Risks
@@ -196,7 +198,7 @@ installing and managing VPN software on every personal device. The POC stays tai
 | Repository | Private, on Rocky's GitHub account during the POC; moves to MCM's GitHub organization before go-live (MNT-6). Open source later is MCM's call. |
 | License | Decide when the repository moves to MCM. |
 | Production hosting | Undecided; the app supports Kubernetes, Docker Compose and Azure (section 6). |
-| Microsoft Entra app registration | Rocky or Teresa (both administer MCM's Microsoft 365); needed by stage 7. |
+| Sign-in registrations | Needed by stage 7, made by Rocky or Teresa: a Microsoft Entra app registration in MCM's tenant that accepts any Microsoft account (free); a Google OAuth client (free); Sign in with Apple, which needs an Apple Developer Program membership (99 USD a year; Apple offers fee waivers to nonprofits) and a public HTTPS address, so Apple sign-in may arrive with the production host rather than the tailnet-only POC. |
 | Case closure approval | Recommended: case workers request closure and a Director approves it. With about 40 cases a year this adds little work, and it protects against a case being closed too early. It's a setting, so MCM can turn it off (CASE-7). |
 | Product name | "MCM Case Manager" (working name); MCM's choice. |
 

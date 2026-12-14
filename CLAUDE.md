@@ -12,8 +12,8 @@ PER-4 or SEC-2), the data model in `docs/data-model.md`.
 - **Never connect to, query, or read a production database, backup, or production log**, and
   never ask for production credentials. Reproduce problems with synthetic data.
 - **No AI in the product.** No AI libraries, services, SDKs, or features (summaries,
-  suggestions, extraction, classification). No calls to external services except Entra ID
-  sign-in, mail and backup storage.
+  suggestions, extraction, classification). No calls to external services except the sign-in
+  providers (Microsoft, Google, Apple), mail and backup storage.
 - **No third-party front-end assets**: no CDNs, web fonts, analytics or telemetry. Everything
   the browser loads is served by the app.
 - **Logs never contain client data**: record IDs only, never names, narratives or file contents.
@@ -28,7 +28,8 @@ PER-4 or SEC-2), the data model in `docs/data-model.md`.
 
 .NET 10, CSLA .NET 11 (preview until it ships; version pinned in `Directory.Packages.props`),
 Blazor Web App (Interactive Server only; no WebAssembly), PostgreSQL 18
-via Npgsql with plain SQL and numbered migrations, Microsoft Entra ID sign-in, MSTest with a
+via Npgsql with plain SQL and numbered migrations, sign-in with Microsoft, Google or Apple accounts
+(roles from our own database, never from the provider), MSTest with a
 real PostgreSQL. See `docs/plan.md` section 2.
 
 ## CSLA: use the csla-mcp server

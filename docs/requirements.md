@@ -36,7 +36,9 @@ Scale and shape:
 
 ### Roles
 
-Roles are assigned per person in Microsoft 365. One person can hold several.
+People sign in with their own Microsoft, Google or Apple account, which only proves who they are.
+Roles and permissions are kept in the app's own database and assigned by the Administrator when
+approving a request for access (ADM-2, ADM-5 to ADM-10). One person can hold several roles.
 
 | Role | Can do |
 |---|---|
@@ -461,7 +463,13 @@ tip afterwards.
 | ID | Requirement | Pri |
 |---|---|---|
 | ADM-1 | The Administrator maintains lookup lists in the app (inquiry types, channels, dispositions, case categories, case tags, closure reasons, activity types, publicity types, services that need consent, agencies, roles on a case, languages, skills, affiliation types, trainings and certifications, screening types, incident types, milestone types, volunteer time types, professional types). Values in use are retired, not deleted. | P |
-| ADM-2 | User accounts come from MCM's Microsoft 365 sign-in; roles are assigned there. Removing someone in Microsoft 365 removes their access. | M |
+| ADM-2 | **Sign-in with Microsoft, Google or Apple**: anyone can sign in with a Microsoft account (personal, work or school, from any organization, not only MCM's), a Google account or an Apple account. The account only identifies the person; it grants nothing. A user is recognized by the provider and the provider's permanent account id, never by email address (emails change, and Apple can hide the real address). | M |
+| ADM-5 | **Request for access**: someone who signs in with an account the app doesn't know sees only a "Request access" screen, and nothing else in the app. To make a request they enter their name and an **access code** from the Administrator. A valid code sends the request to the Administrator; without one, no request is made. Until the request is approved the person sees only "Your request is waiting for approval". | M |
+| ADM-6 | **Access codes**: the Administrator creates a code for a named person and gives it to them outside the app (in person, by phone or text). A code works once, expires after 7 days (a setting), and is shown only when created (the app keeps only a hash). After 5 wrong codes from one account in an hour, that account can't try again for an hour and the Administrator is alerted. | M |
+| ADM-7 | **Approving a request**: the Administrator sees the request (the name entered, the provider, the name and email the provider reported, the code used and who it was made for) and approves or declines it. Approving creates the user (or adds the account to an existing user, ADM-9), links them to their person record (PER-12), sets the email address their content-free notices go to (TASK-3), and assigns their roles (section 1) and permissions (Download, Export). The user can then use the app. Declining tells the person only that the request wasn't approved. | M |
+| ADM-8 | **Roles and permissions come from the app's database** and are checked on the server for every request, so a change takes effect within a minute, including in sessions already open. Disabling a user ends their sessions at once. Removing someone's access is done in the app; closing their Microsoft, Google or Apple account is not needed and not enough. | M |
+| ADM-9 | **More than one account per user**: a user can have more than one sign-in account (for example Google on a phone and Microsoft on a laptop), each added through its own request and code. If someone loses access to an account, they sign in with another, use a new code, and the Administrator adds it to their existing user, so their history stays together. The Administrator can remove an account from a user. | M |
+| ADM-10 | **Directors are told about access changes**: approving a request, adding an account to a user, and any change to roles or permissions alerts the Directors (content-free, as TASK-3) and appears in the access review (AUD-5). This covers an Administrator changing their own roles. | M |
 | ADM-3 | Full export of all data (records and files) in an open format, so MCM is never locked in. Export permission only, and audited. | M |
 | ADM-4 | **Redundancy warnings when editing tags, categories, skills and trainings.** Creating, renaming or moving a tag, or editing its keywords, warns about anything that looks redundant: the same name elsewhere in the hierarchy (ignoring case, spacing and punctuation; for example "ADHD" under two different parents), near-identical names (plurals, small spelling differences), a name that matches another tag's keyword or a keyword that matches another tag's name, a tag named the same as its parent or child, and a retired tag with the same name (offering to bring it back instead). Warnings show the similar tags with their full paths; the Administrator can still save. A "possible duplicates" list shows such overlaps in the existing lists at any time. The same checks apply to categories, skills and trainings. | M |
 
@@ -512,7 +520,7 @@ Decided by MCM:
 |---|---|
 | AI-1 | The application contains no AI features: no summarizing, transcription, classification, extraction, suggestions or generated text, and no calls to any AI service. |
 | AI-2 | Client data is never sent to an AI service by the application, its hosting, its logs, its backups or its maintainers' tools. |
-| AI-3 | The system is hosted outside Microsoft 365's data stores, so Copilot, Microsoft Search and agent features cannot index or read it. Sign-in uses Microsoft 365 accounts, but no case data goes to Microsoft 365. |
+| AI-3 | The system is hosted outside Microsoft 365's data stores, so Copilot, Microsoft Search and agent features cannot index or read it. Sign-in providers (Microsoft, Google, Apple) only confirm who someone is; no case data goes to them. |
 | AI-4 | Development and testing use synthetic data only. Real data never goes into the code repository, issues, test fixtures, screenshots, or AI-assisted development sessions. |
 | AI-5 | Production support (bug fixing) is done without exposing real data to AI tools: logs contain no client data, and problems are reproduced with synthetic data. |
 
@@ -520,9 +528,9 @@ Decided by MCM:
 
 | ID | Requirement |
 |---|---|
-| SEC-1 | Named individual accounts only; multi-factor authentication required (enforced by MCM's Microsoft 365 sign-in). |
+| SEC-1 | Named individual accounts only. **Multi-factor authentication is required, and the app enforces it itself**, because it can't tell whether a personal Microsoft, Google or Apple account uses MFA: after signing in with their provider, a user confirms with a passkey registered in the app (Face ID, a fingerprint, Windows Hello or a security key), or with a code from an authenticator app. They register one the first time they sign in after approval; the Administrator can reset it. |
 | SEC-2 | Least privilege by role, case-level access (CASE-8) and source-protected tips (TIP-2), enforced on the server for every read, search, report and export, and covered by automated tests. |
-| SEC-3 | Production is reachable over HTTPS from personal devices; every page and file requires Microsoft 365 sign-in. The POC is reachable only on a private network. |
+| SEC-3 | Production is reachable over HTTPS from personal devices; every page and file requires sign-in by an approved user (ADM-5 to ADM-8). The POC is reachable only on a private network. |
 | SEC-4 | TLS everywhere. Data encrypted at rest (database storage and backups). |
 | SEC-5 | Sessions end after inactivity (default 30 minutes) and on sign-out. |
 | SEC-6 | No third-party scripts, fonts, CDNs, analytics or telemetry; everything the browser loads is served by the application. |
@@ -549,7 +557,7 @@ There are two audit logs: a **change log** of every write, kept by the database 
 | AUD-7 | Audit entries are kept at least as long as the records they describe. When a record is destroyed under a retention policy (RET-3), the copies of its content in the change log are purged too, leaving only an entry saying what kind of record was destroyed, when and by whom. |
 | AUD-8 | Audit data stays in the database: it never goes to application logs, and leaves the system only through an audited export by a Director. |
 | AUD-9 | **Case access report** (Directors): for one case, everyone who viewed it or did anything with it, and when, in date order. It combines both logs: opening the case or anything in it (activities, tips, documents, tasks, participants), changes, file views and downloads, tips attached, appearances in the intake team's case lookup (CASE-11), exports, and denied access attempts. Filter by date range and user. The same report is available for a person, an inquiry and a tip. |
-| AUD-10 | **Sign-in history**: every sign-in, sign-out and session timeout is recorded with the user, time, and browser/device type. Directors see a report per user and for all users (who signed in when, last sign-in, how long sessions lasted). The application keeps this itself because MCM's Microsoft 365 plan keeps its own sign-in logs for only a few days. |
+| AUD-10 | **Sign-in history**: every sign-in, sign-out and session timeout is recorded with the user, time, sign-in provider and browser/device type, as are sign-ins by accounts without access, access requests, wrong access codes and declined requests. Directors see a report per user and for all users (who signed in when, last sign-in, how long sessions lasted). The application keeps this itself, because users sign in with their own accounts and the providers' logs aren't MCM's. |
 
 ### 5.4 Reliability and recovery
 

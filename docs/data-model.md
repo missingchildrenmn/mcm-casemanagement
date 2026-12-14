@@ -453,10 +453,32 @@ soft-deleted copies the store keeps.
 
 ### Users, access and audit
 
-**app_user**: id, Microsoft 365 object id, person (the user's own person record, so their
-languages, skills and affiliations are in one place), display name, email, active, last sign-in. Roles
-come from Microsoft 365 at sign-in; this table exists so records can refer to users and so
-departed users still show in history.
+**app_user**: id, person (the user's own person record, so their languages, skills and
+affiliations are in one place), display name, notice email (where content-free notices go,
+TASK-3; set by the Administrator, because a sign-in account's email may be hidden or change),
+status (active, disabled), last sign-in. Records refer to users by this id, and departed users
+stay so history still shows who did what.
+
+**app_user_role**: user, role (Director, Intake team, Case worker, Administrator, Reporter) or
+permission (Download, Export), granted by, granted at. Read on every request (ADM-8): the
+server builds the user's claims from these rows, not from the sign-in provider. The change log
+records every grant and removal; ADM-10 alerts come from them.
+
+**user_login**: user, provider (microsoft, google, apple), provider subject (the provider's
+permanent account id; unique with provider), email and name as the provider reported them,
+added at, added by, last used (ADM-2, ADM-9). Sign-in looks up provider + subject only.
+
+**access_code**: code hash, made for (name), created by, created at, expires at, used at, used
+by request (ADM-6). The code itself is never stored.
+
+**access_request**: provider, provider subject, email and name as reported, name entered,
+access code, requested at, status (pending, approved, declined), decided by, decided at,
+resulting user (ADM-5, ADM-7). Failed code attempts are counted per provider subject for the
+lockout (ADM-6) and written to the access log.
+
+**user_credential**: user, kind (passkey, authenticator app), credential id and public key (for
+a passkey) or protected secret (for an authenticator app), name ("phone", "laptop"), created
+at, last used (SEC-1).
 
 **setting**: name, value (for example `case_closure_requires_director`, session timeout).
 
