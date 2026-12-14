@@ -595,7 +595,12 @@ download, search, case-lookup, report, export, sign-in, sign-out, session-timeou
 access-denied), record type, record id (or the ids of the records shown, for a search), case id
 (the case the record belongs to, if any), detail (for example search criteria, report name, or
 browser/device type at sign-in). Written by the application through an insert-only function;
-one entry per meaningful action, not per SQL statement.
+one entry per meaningful action, not per SQL statement. Each entry is written on its own
+connection (a keyed `audit` data source) and committed at once, outside the business
+transaction, so it stays even when the work it records is rolled back; it carries that
+transaction's request id. The change log is the opposite on purpose: its triggers run inside
+the business transaction, so it holds exactly the changes that were committed. The two hash
+chains are locked separately (migration `0006`).
 
 Reports built on the two logs:
 

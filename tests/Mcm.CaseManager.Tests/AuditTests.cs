@@ -148,7 +148,7 @@ public sealed class AuditTests
         await using (var s = await sessions.BeginAsync())
         {
             request = s.RequestId;
-            await new Mcm.CaseManager.Dal.Postgres.AuditDal(sessions, new FixedUserContext(actor, "session-42"))
+            await new Mcm.CaseManager.Dal.Postgres.AuditDal(sessions, new FixedUserContext(actor, "session-42"), TestDatabase.AppDataSource)
                 .WriteAccessAsync(new AccessLogEntry(AccessAction.View, "case", [record], CaseId: record));
             await s.CommitAsync();
         }
@@ -162,5 +162,52 @@ public sealed class AuditTests
         Assert.AreEqual(request, entry.RequestId);
         Assert.AreEqual("view", entry.Action);
         Assert.AreEqual(record, entry.CaseId);
+    }
+
+    /// <summary>
+    /// The access log is written on its own connection: an entry stays when the business
+    /// transaction it was written in is rolled back, and still carries that transaction's request id.
+    /// </summary>
+    [TestMethod]
+    public async Task AccessEntriesSurviveARollback()
+    {
+        var actor = await TestData.CreateUserAsync("case_worker");
+        var record = Guid.NewGuid();
+        Guid request;
+        var context = new FixedUserContext(actor, "session-rb");
+        var sessions = new Mcm.CaseManager.Dal.Postgres.DbSessionFactory(TestDatabase.AppDataSource, context);
+        await using (var s = await sessions.BeginAsync())
+        {
+            request = s.RequestId;
+            await new Mcm.CaseManager.Dal.Postgres.AuditDal(sessions, context, TestDatabase.AppDataSource)
+                .WriteAccessAsync(new AccessLogEntry(AccessAction.View, "case", [record]));
+            // not committed: disposing rolls the business transaction back
+        }
+
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        var requests = (await connection.QueryAsync<Guid>(
+            "SELECT request_id FROM audit.access_log WHERE @record = ANY(record_ids)", new { record })).ToList();
+        Assert.HasCount(1, requests);
+        Assert.AreEqual(request, requests[0]);
+    }
+
+    /// <summary>
+    /// A business transaction that has changed rows holds the change log's chain head until it
+    /// commits; writing an access entry from inside it (on the other connection) must not wait for it.
+    /// </summary>
+    [TestMethod]
+    public async Task AnAccessEntryAfterChangesDoesNotWaitForTheTransaction()
+    {
+        var actor = await TestData.CreateUserAsync("director");
+        var context = new FixedUserContext(actor, null);
+        var sessions = new Mcm.CaseManager.Dal.Postgres.DbSessionFactory(TestDatabase.AppDataSource, context);
+        await using var s = await sessions.BeginAsync();
+        await s.Connection.ExecuteAsync(s.Command(
+            "INSERT INTO mcm.setting (name, value) VALUES (@name, 'a')", new { name = "test." + Guid.NewGuid().ToString("N") }));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await new Mcm.CaseManager.Dal.Postgres.AuditDal(sessions, context, TestDatabase.AppDataSource)
+            .WriteAccessAsync(new AccessLogEntry(AccessAction.View, "setting", [Guid.NewGuid()]), timeout.Token);
+        await s.CommitAsync();
     }
 }

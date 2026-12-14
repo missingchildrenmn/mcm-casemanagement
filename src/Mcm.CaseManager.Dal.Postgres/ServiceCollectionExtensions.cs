@@ -10,11 +10,14 @@ public static class ServiceCollectionExtensions
     /// Registers the PostgreSQL data layer on the application's login. The caller registers
     /// <see cref="IUserContext"/>.
     /// </summary>
-    public static IServiceCollection AddMcmPostgres(this IServiceCollection services, string appConnectionString)
+    /// <param name="auditConnectionString">For the access log's own data source; the application's login when not given.</param>
+    public static IServiceCollection AddMcmPostgres(this IServiceCollection services, string appConnectionString, string? auditConnectionString = null)
     {
         // Built by a factory so the container owns it and closes its pooled connections when
         // the provider is disposed (an instance registration is never disposed).
         services.AddSingleton(_ => new NpgsqlDataSourceBuilder(appConnectionString).Build());
+        services.AddKeyedSingleton(McmDataSources.Audit,
+            (_, _) => new NpgsqlDataSourceBuilder(auditConnectionString ?? appConnectionString).Build());
         services.AddScoped<DbSessionFactory>();
         services.AddScoped<IDalSessionFactory>(sp => sp.GetRequiredService<DbSessionFactory>());
         services.AddScoped<IUserDal, UserDal>();

@@ -31,6 +31,13 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
         return session.OpenAsync(ct);
     }
 
+    /// <summary>
+    /// The request id of the session open in this async flow for this user, if any: work done on
+    /// another connection (the access log) carries it so it can be matched to the transaction.
+    /// </summary>
+    public Guid? AmbientRequestId
+        => Current.Value is { IsOpen: true } current && current.IsFor(dataSource, userContext.UserId) ? current.RequestId : null;
+
     async ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
         => await BeginAsync(ct);
 
