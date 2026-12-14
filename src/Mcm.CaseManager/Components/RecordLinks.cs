@@ -14,6 +14,7 @@ public static class RecordLinks
         RecordRef.Consent => $"consents/{id}",
         RecordRef.Publicity => $"publicity/{id}",
         RecordRef.Finding => $"findings/{id}",
+        RecordRef.PepRecord => $"pep-records/{id}",
         _ => string.Empty,
     };
 
@@ -29,6 +30,7 @@ public static class RecordLinks
         RecordRef.Consent => "consent form",
         RecordRef.Publicity => "publicity",
         RecordRef.Finding => "background finding",
+        RecordRef.PepRecord => "outside record",
         _ => "record",
     };
 }

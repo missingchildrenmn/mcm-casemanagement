@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<PepFile> FilePortal
 @inject IDataPortal<PepDesignationCommand> DesignatePortal
+@inject IDataPortal<PepRecordList> RecordsPortal
 
 @* PEP-2, PEP-6: the PEP file. Directors see all of it; case workers assigned to a linked case see
    the linked cases' numbers, categories, status and leads (never what is inside a case they
@@ -106,6 +107,60 @@ else
         }
     </section>
 
+    <section class="mb-4 pep-records">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Outside records</h2>
+            @if (file.Full)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="people/@Id/pep/records/new">Add an outside record</a>
+            }
+        </div>
+        @if (recordsError is not null)
+        {
+            <div class="alert alert-warning">@recordsError</div>
+        }
+        else if (records is { Count: 0 })
+        {
+            <p class="text-muted">None.</p>
+        }
+        else if (records is not null)
+        {
+            <ul class="list-unstyled">
+                @foreach (var r in records)
+                {
+                    <li class="mb-3 pep-record" @key="r.Id">
+                        <div>
+                            <a class="fw-semibold" href="pep-records/@r.Id">@PepRecordText.Kind(r.Kind)</a>
+                            @if (r.LegalStatus is not null)
+                            {
+                                @* PEP-4: wherever the record appears, so does where it stands. *@
+                                <span class="badge text-bg-secondary ms-1">@PepRecordText.LegalStatus(r.LegalStatus)</span>
+                            }
+                            @if (r.MatchConfidence != "confirmed")
+                            {
+                                <span class="badge text-bg-warning ms-1">@Mcm.CaseManager.Business.Cases.FindingText.ConfidenceShort(r.MatchConfidence)</span>
+                            }
+                            @if (r.Visibility == PepRecordValues.DirectorsOnly)
+                            {
+                                <span class="badge text-bg-dark ms-1">Directors only</span>
+                            }
+                        </div>
+                        <div class="small text-muted">
+                            @(r.RecordDate is { } d ? d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "date unknown")@(r.Jurisdiction is null ? "" : $" · {r.Jurisdiction}")@(r.RecordNumber is null ? "" : $" · {r.RecordNumber}")
+                            · @PepRecordText.Source(r.Source) · matched on @Mcm.CaseManager.Business.Cases.FindingText.MatchedOnText(r.MatchedOn.Split(','))
+                            @(r.FileCount > 0 ? $" · {r.FileCount} file{(r.FileCount == 1 ? "" : "s")}" : "")
+                        </div>
+                        <div class="person-notes">@r.Description</div>
+                        @if (r.People.Count > 0)
+                        {
+                            <div class="small">People involved: @string.Join("; ", r.People.Select(p => p.Role is null ? p.Name : $"{p.Name} ({p.Role})"))</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="mb-4 pep-inquiries">
         <h2 class="h5">Inquiries and tips</h2>
         @if (file.Inquiries.Count == 0)
@@ -133,6 +188,8 @@ else
     [Parameter] public Guid Id { get; set; }
 
     private PepFile? file;
+    private PepRecordList? records;
+    private string? recordsError;
     private string? error;
     private string? changeError;
     private bool closing;
@@ -147,6 +204,16 @@ else
         try
         {
             file = await FilePortal.PortalFetchAsync(Id);
+            try
+            {
+                records = await RecordsPortal.PortalFetchAsync(Id);
+                recordsError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                records = null;
+                recordsError = UiMessages.For(ex, "The outside records couldn't be loaded.");
+            }
         }
         catch (DataPortalException ex)
         {

@@ -57,7 +57,10 @@ public sealed record RecordRef(string Kind, Guid Id)
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
         => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding;
+    /// <summary>An outside record on a PEP's file (PEP-3): its files are seen with it.</summary>
+    public const string PepRecord = "pep_record";
+
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding or PepRecord;
 
     /// <summary>A record kept on a case whose files are seen with the case.</summary>
     public static bool IsCaseRecordKind(string? kind) => kind is Consent or Publicity or Finding;
