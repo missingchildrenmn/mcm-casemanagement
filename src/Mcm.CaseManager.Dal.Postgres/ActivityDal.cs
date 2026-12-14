@@ -12,13 +12,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
 {
     private const string ListColumns = """
         a.id AS "Id", a.inquiry_id AS "InquiryId", coalesce(i.number, c.number) AS "ParentNumber",
-        t.name AS "TypeName", a.occurred_at AS "OccurredAt", a.duration_minutes AS "DurationMinutes",
+        -- TIP-11: a tip passed on says where it went.
+        t.name || coalesce(': ' || ag.name, '') AS "TypeName", a.occurred_at AS "OccurredAt", a.duration_minutes AS "DurationMinutes",
         a.narrative AS "Narrative", a.next_steps AS "NextSteps", u.display_name AS "RecordedByName"
         """;
 
     private const string ListFrom = """
           FROM mcm.activity a
           JOIN mcm.activity_type t ON t.id = a.type_id
+          LEFT JOIN mcm.organization ag ON ag.id = a.agency_organization_id
           LEFT JOIN mcm.inquiry i ON i.id = a.inquiry_id
           LEFT JOIN mcm.case_file c ON c.id = a.case_id
           LEFT JOIN mcm.app_user u ON u.id = a.recorded_by
@@ -37,9 +39,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.interpreter_used AS "InterpreterUsed", a.interpreter_language_id AS "InterpreterLanguageId",
                    l.name AS "InterpreterLanguageName", a.interpreter_person_id AS "InterpreterPersonId",
                    nullif(concat_ws(' ', nullif(ip.given_name, ''), nullif(ip.family_name, '')), '') AS "InterpreterPersonName",
-                   a.interpreter_name AS "InterpreterName"
+                   a.interpreter_name AS "InterpreterName",
+                   a.agency_organization_id AS "AgencyOrganizationId", ag.name AS "AgencyOrganizationName",
+                   a.agency_person_id AS "AgencyPersonId",
+                   nullif(concat_ws(' ', nullif(ap.given_name, ''), nullif(ap.family_name, '')), '') AS "AgencyPersonName",
+                   a.agency_method AS "AgencyMethod", a.agency_reference AS "AgencyReference"
               FROM mcm.activity a
               JOIN mcm.activity_type ty ON ty.id = a.type_id
+              LEFT JOIN mcm.organization ag ON ag.id = a.agency_organization_id
+              LEFT JOIN mcm.person ap ON ap.id = a.agency_person_id
               LEFT JOIN mcm.language l ON l.id = a.interpreter_language_id
               LEFT JOIN mcm.person ip ON ip.id = a.interpreter_person_id
               LEFT JOIN mcm.inquiry i ON i.id = a.inquiry_id
@@ -54,6 +62,10 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             row.InterpreterUsed
                 ? new ActivityInterpreterData(row.InterpreterLanguageId, row.InterpreterPersonId, row.InterpreterName,
                     row.InterpreterLanguageName, row.InterpreterPersonId is null ? null : row.InterpreterPersonName)
+                : null,
+            row.AgencyOrganizationId is { } agency
+                ? new ActivityAgencyData(agency, row.AgencyPersonId, row.AgencyMethod, row.AgencyReference,
+                    row.AgencyOrganizationName, row.AgencyPersonId is null ? null : row.AgencyPersonName ?? "(no name)")
                 : null);
     }
 
@@ -68,13 +80,16 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             throw new RecordNotFoundException("You can't add activities to this record.");
         await EnsureConsentAsync(s, activity.CaseId, activity.TypeId, ct);
         await CheckInterpreterAsync(s, activity.Interpreter, null, ct);
+        activity = await CheckAgencyAsync(s, activity, null, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.activity (inquiry_id, case_id, type_id, occurred_at, duration_minutes, participants,
                                       narrative, next_steps, information_source, recorded_by,
-                                      interpreter_used, interpreter_language_id, interpreter_person_id, interpreter_name)
+                                      interpreter_used, interpreter_language_id, interpreter_person_id, interpreter_name,
+                                      agency_organization_id, agency_person_id, agency_method, agency_reference)
             SELECT @InquiryId, @CaseId, @TypeId, @OccurredAt, @DurationMinutes, @Participants,
                    @Narrative, @NextSteps, @InformationSource, @userId,
-                   @InterpreterUsed, @InterpreterLanguageId, @InterpreterPersonId, @InterpreterName
+                   @InterpreterUsed, @InterpreterLanguageId, @InterpreterPersonId, @InterpreterName,
+                   @AgencyOrganizationId, @AgencyPersonId, @AgencyMethod, @AgencyReference
              WHERE CASE WHEN @InquiryId::uuid IS NOT NULL THEN mcm.can_edit_inquiry(@userId, @InquiryId)
                         ELSE mcm.can_edit_case(@userId, @CaseId) END
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
@@ -97,7 +112,10 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
         // Only for an activity the user may change: the check reads the stored interpreter.
         if (stored is not null)
+        {
             await CheckInterpreterAsync(s, activity.Interpreter, activity.Id, ct);
+            activity = await CheckAgencyAsync(s, activity, activity.Id, ct);
+        }
         // The inquiry or case an activity belongs to never changes.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.activity
@@ -105,7 +123,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    participants = @Participants, narrative = @Narrative, next_steps = @NextSteps,
                    information_source = @InformationSource, interpreter_used = @InterpreterUsed,
                    interpreter_language_id = @InterpreterLanguageId, interpreter_person_id = @InterpreterPersonId,
-                   interpreter_name = @InterpreterName
+                   interpreter_name = @InterpreterName, agency_organization_id = @AgencyOrganizationId,
+                   agency_person_id = @AgencyPersonId, agency_method = @AgencyMethod, agency_reference = @AgencyReference
              WHERE id = @Id AND xmin::text::bigint = @Version AND mcm.can_edit_activity(@userId, id)
             RETURNING xmin::text::bigint
             """, Args(activity, s.UserId), ct));
@@ -192,7 +211,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
-            SELECT id AS "Id", name AS "Name", NULL::text AS "Code" FROM mcm.activity_type
+            SELECT id AS "Id", name AS "Name", code AS "Code" FROM mcm.activity_type
              -- For inquiries: a type that needs signed consent is recorded only on a case (CASE-28).
              WHERE NOT retired AND (@forCase OR consent_service_id IS NULL) ORDER BY sort_order, name
             """, new { forCase }, ct));
@@ -219,6 +238,10 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             InterpreterLanguageId = a.Interpreter?.LanguageId,
             InterpreterPersonId = a.Interpreter?.PersonId,
             InterpreterName = a.Interpreter?.PersonId is null && !string.IsNullOrWhiteSpace(a.Interpreter?.Name) ? a.Interpreter.Name.Trim() : null,
+            AgencyOrganizationId = a.Agency?.OrganizationId,
+            AgencyPersonId = a.Agency?.PersonId,
+            AgencyMethod = string.IsNullOrWhiteSpace(a.Agency?.Method) ? null : a.Agency.Method,
+            AgencyReference = string.IsNullOrWhiteSpace(a.Agency?.Reference) ? null : a.Agency.Reference.Trim(),
         });
         args.Add("userId", userId);
         return args;
@@ -246,6 +269,12 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public Guid? InterpreterPersonId { get; set; }
         public string? InterpreterPersonName { get; set; }
         public string? InterpreterName { get; set; }
+        public Guid? AgencyOrganizationId { get; set; }
+        public string? AgencyOrganizationName { get; set; }
+        public Guid? AgencyPersonId { get; set; }
+        public string? AgencyPersonName { get; set; }
+        public string? AgencyMethod { get; set; }
+        public string? AgencyReference { get; set; }
     }
 
     /// <summary>
@@ -267,6 +296,88 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                     OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.interpreter_language_id = @language)
                 """, new { language, activityId }, ct)))
             throw new ChangeRefusedException("Choose a language from the list.");
+    }
+
+    /// <summary>
+    /// A "passed to agency" activity names an agency from the organization list (a retired one
+    /// only if the activity already had it) and, optionally, someone connected to it (TIP-3).
+    /// Any other type has no agency: whatever was entered for one is dropped.
+    /// </summary>
+    private static async Task<ActivityData> CheckAgencyAsync(DbSession s, ActivityData activity, Guid? activityId, CancellationToken ct)
+    {
+        var isAgency = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT EXISTS (SELECT 1 FROM mcm.activity_type WHERE id = @TypeId AND code = 'passed_to_agency')",
+            new { activity.TypeId }, ct));
+        if (!isAgency)
+            return activity with { Agency = null };
+        if (activity.Agency is not { } agency)
+            throw new ChangeRefusedException("Choose the agency the tip was passed to.");
+        if (agency.Method is { } method && !AgencyMethods.Contains(method))
+            throw new ChangeRefusedException("Choose how it was passed on.");
+        var ok = await s.Connection.QuerySingleAsync<AgencyCheckRow>(s.Command("""
+            SELECT EXISTS (SELECT 1 FROM mcm.organization g WHERE g.id = @OrganizationId AND NOT g.retired)
+                       OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_organization_id = @OrganizationId) AS "Organization",
+                   @PersonId::uuid IS NULL
+                       OR EXISTS (SELECT 1 FROM mcm.person_organization o JOIN mcm.person p ON p.id = o.person_id
+                                   WHERE o.person_id = @PersonId AND o.organization_id = @OrganizationId AND p.merged_into IS NULL
+                                     AND (o.to_on IS NULL OR o.to_on >= mcm.local_today()))
+                       OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_person_id = @PersonId
+                                     AND a.agency_organization_id = @OrganizationId) AS "Contact"
+            """, new { agency.OrganizationId, agency.PersonId, activityId }, ct));
+        if (!ok.Organization)
+            throw new ChangeRefusedException("Choose the agency from the organization list.");
+        if (!ok.Contact)
+            throw new ChangeRefusedException("The person spoken to must be someone connected to that agency.");
+        return activity;
+    }
+
+    /// <summary>How a tip was passed to an agency (TIP-3).</summary>
+    public static readonly IReadOnlySet<string> AgencyMethods = new HashSet<string>(StringComparer.Ordinal) { "phone", "email", "online_form", "in_person" };
+
+    public async Task<IReadOnlyList<LookupData>> ListAgencyChoicesAsync(Guid? activityId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@userId, 'intake')", new { userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("You can't record activities.");
+        var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
+            SELECT g.id AS "Id", g.name AS "Name", NULL::text AS "Code"
+              FROM mcm.organization g
+             WHERE NOT g.retired
+                OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_organization_id = g.id
+                              AND mcm.can_see_activity(@userId, a.id))
+             ORDER BY lower(g.name)
+            """, new { activityId, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows];
+    }
+
+    public async Task<IReadOnlyList<LookupData>> ListAgencyContactsAsync(Guid organizationId, Guid? activityId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@userId, 'intake')", new { userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("You can't record activities.");
+        var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
+            SELECT p.id AS "Id",
+                   coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
+                       || coalesce(' (' || nullif(string_agg(DISTINCT o.title, ', '), '') || ')', '') AS "Name",
+                   NULL::text AS "Code"
+              FROM mcm.person p
+              JOIN mcm.person_organization o ON o.person_id = p.id AND o.organization_id = @organizationId
+             WHERE p.merged_into IS NULL
+               AND ((o.to_on IS NULL OR o.to_on >= mcm.local_today())
+                    OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_person_id = p.id
+                                  AND mcm.can_see_activity(@userId, a.id)))
+             GROUP BY p.id
+             ORDER BY p.family_name, p.given_name
+            """, new { organizationId, activityId, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows];
+    }
+
+    private sealed class AgencyCheckRow
+    {
+        public bool Organization { get; set; }
+        public bool Contact { get; set; }
     }
 
     /// <summary>

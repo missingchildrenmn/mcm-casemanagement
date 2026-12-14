@@ -6,6 +6,7 @@
 @inject IDataPortal<ActivityEdit> ActivityPortal
 @inject Csla.Blazor.ViewModel<ActivityEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
+@inject IDataPortal<AgencyContactList> ContactPortal
 @inject NavigationManager Navigation
 
 <PageTitle>@(Id is null ? "Add an activity" : "Edit activity") · MCM Case Manager</PageTitle>
@@ -32,6 +33,36 @@ else
             <DateTimeField Class="col-sm-7 col-md-5" Property="vm.GetPropertyInfo(() => a.OccurredAt)" />
             <NumberField Class="col-sm-5 col-md-3" Property="vm.GetPropertyInfo(() => a.DurationMinutes)" />
         </div>
+        @if (a.IsAgency)
+        {
+            @* TIP-3: who the tip was passed to, how, and their reference number. *@
+            <fieldset class="form-section agency-section">
+                <legend>Passed to</legend>
+                @if (a.SourceProtected)
+                {
+                    <div class="alert alert-warning small protected-source-reminder" role="note">
+                        This tip's source is protected. Don't name the caller to the agency unless the case worker or a Director has agreed.
+                    </div>
+                }
+                <div class="row g-3">
+                    <ChoiceField Class="col-md-6 mb-2" Property="vm.GetPropertyInfo(() => a.AgencyOrganizationId)"
+                                 Items="Choices(a.Agencies.Choices, a.AgencyOrganizationId, a.AgencyOrganizationName)" EmptyText="Choose…" />
+                    <ChoiceField Class="col-md-6 mb-2" Property="vm.GetPropertyInfo(() => a.AgencyPersonId)"
+                                 Items="Choices(contacts?.Choices ?? [], a.AgencyPersonId, a.AgencyPersonName)" EmptyText="Not recorded" />
+                    <ChoiceField Class="col-md-6 mb-2" Property="vm.GetPropertyInfo(() => a.AgencyMethod)" Items="InquiryValues.AgencyMethods"
+                                 EmptyText="Not recorded" />
+                    <TextField Class="col-md-6 mb-2" Property="vm.GetPropertyInfo(() => a.AgencyReference)" />
+                </div>
+                @if (a.Agencies.Count == 0)
+                {
+                    <p class="text-muted small">There are no organizations yet: ask the Administrator to add the agency.</p>
+                }
+                @if (!string.IsNullOrEmpty(a.AgencyOrganizationId) && contacts is { Count: 0 })
+                {
+                    <p class="form-text">Nobody is recorded at this agency yet. To name the person, add the agency to their record first.</p>
+                }
+            </fieldset>
+        }
         <TextField Property="vm.GetPropertyInfo(() => a.Participants)" Hint="Names or roles, for example “caller and her sister”." />
         <TextField Property="vm.GetPropertyInfo(() => a.Narrative)" Rows="6"
                    Hint="What happened: facts only, what was seen, said or documented." />
@@ -96,6 +127,51 @@ else
         : (vm.Model?.CaseId ?? CaseId) is { } caseId ? $"cases/{caseId}"
         : InquiryId is { } fromInquiry ? $"inquiries/{fromInquiry}" : "inquiries";
 
+    /// <summary>TIP-11: "passed to agency" chosen up front, from the tip's "Record passing it on".</summary>
+    [SupplyParameterFromQuery(Name = "kind")] public string? Kind { get; set; }
+
+    private AgencyContactList? contacts;
+    private string? contactsFor;
+
+    private static IReadOnlyList<(string Value, string Display)> Choices(IReadOnlyList<(string Value, string Display)> list, string? current, string? currentName)
+    {
+        var items = list.ToList();
+        if (!string.IsNullOrEmpty(current) && items.All(i => i.Value != current))
+            items.Insert(0, (current, (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
+        return items;
+    }
+
+    /// <summary>The person choices follow the agency chosen; a person who isn't at the new one is cleared.</summary>
+    private async Task LoadContactsAsync(bool clearIfGone)
+    {
+        var model = vm.Model;
+        if (model is null || model.AgencyOrganizationId == contactsFor)
+            return;
+        var requested = model.AgencyOrganizationId;
+        contactsFor = requested;
+        contacts = null;
+        if (Guid.TryParse(requested, out var organizationId))
+        {
+            AgencyContactList? loaded = null;
+            try
+            {
+                loaded = await ContactPortal.PortalFetchAsync(organizationId, model.IsNew ? Guid.Empty : model.Id);
+            }
+            catch (DataPortalException)
+            {
+                // The person is optional: the rest of the form still works without the choices.
+            }
+            if (contactsFor != requested)
+                return;
+            contacts = loaded;
+        }
+        var gone = string.IsNullOrEmpty(model.AgencyOrganizationId)
+            || contacts is not null && contacts.All(c => c.Id.ToString() != model.AgencyPersonId);
+        if (clearIfGone && !string.IsNullOrEmpty(model.AgencyPersonId) && gone)
+            model.AgencyPersonId = null;
+        await InvokeAsync(StateHasChanged);
+    }
+
     /// <summary>The list's entries, plus the saved one if it is no longer offered.</summary>
     private static IReadOnlyList<(string Value, string Display)> Choices(LookupList? list, string? current, string? currentName)
     {
@@ -124,12 +200,18 @@ else
         Id = null;
         CaseId = null;
         InquiryId = null;
+        Kind = null;
         return base.SetParametersAsync(parameters);
     }
 
     protected override void OnInitialized()
     {
-        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelPropertyChanged += async (_, e) =>
+        {
+            if (e.PropertyName == nameof(ActivityEdit.AgencyOrganizationId))
+                await LoadContactsAsync(clearIfGone: true);
+            await InvokeAsync(StateHasChanged);
+        };
         vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
     }
 
@@ -161,7 +243,15 @@ else
             await vm.RefreshAsync(async () => await ActivityPortal.PortalCreateForInquiryAsync(InquiryId!.Value));
 
         if (vm.Model is null)
+        {
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (Id is null && Kind == "agency" && vm.Model.AgencyTypeId is { } agencyType)
+            vm.Model.TypeId = agencyType;
+        contacts = null;
+        contactsFor = null;
+        await LoadContactsAsync(clearIfGone: false);
     }
 
     private async Task SaveAsync()

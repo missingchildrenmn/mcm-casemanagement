@@ -47,6 +47,18 @@ public static class InquiryValues
         ("other", "Other"),
     ];
 
+    /// <summary>The activity type code of a tip passed to an agency (TIP-3).</summary>
+    public const string ActivityPassedToAgency = "passed_to_agency";
+
+    /// <summary>How a tip was passed to an agency (TIP-3).</summary>
+    public static readonly IReadOnlyList<(string Value, string Display)> AgencyMethods =
+    [
+        ("phone", "Phone"),
+        ("email", "Email"),
+        ("online_form", "Online form"),
+        ("in_person", "In person"),
+    ];
+
     public static readonly IReadOnlyList<(string Value, string Display)> Verification =
     [
         ("unverified", "Unverified"),

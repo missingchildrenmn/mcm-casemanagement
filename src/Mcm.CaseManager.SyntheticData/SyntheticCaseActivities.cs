@@ -27,7 +27,7 @@ internal static class SyntheticCaseActivities
               FROM mcm.case_file c ORDER BY c.opened_at
             """, transaction: tx, cancellationToken: ct))).ToList();
         var types = (await connection.QueryAsync<Guid>(new CommandDefinition(
-            "SELECT id FROM mcm.activity_type WHERE NOT retired AND consent_service_id IS NULL ORDER BY sort_order",
+            "SELECT id FROM mcm.activity_type WHERE NOT retired AND consent_service_id IS NULL AND code IS NULL ORDER BY sort_order",
             transaction: tx, cancellationToken: ct))).ToList();
         var interpreters = (await connection.QueryAsync<(Guid Person, Guid Language)>(new CommandDefinition("""
             SELECT pl.person_id, pl.language_id FROM mcm.person_language pl

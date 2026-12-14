@@ -496,8 +496,13 @@ keeps the earlier text. Visibility follows the activity's inquiry or case (`mcm.
 
 **activity**: inquiry (of any type) or case (exactly one), type, occurred at, duration, participants
 (people and/or users), narrative, next steps, information source, interpreter used (language,
-team member or outside interpreter). For type "passed to agency" (TIP-3): organization,
-contact person (optional), method, agency reference number.
+team member or outside interpreter). For type "passed to agency" (TIP-3; the
+`activity_type` with `code = 'passed_to_agency'`, a code the application relies on while the
+Administrator may rename the type): `agency_organization_id` (required), `agency_person_id` (optional:
+someone currently connected to it, PRO-1), `agency_method` (phone, email, online form, in person),
+`agency_reference`. A trigger allows these columns only on that type, and requires the agency
+there. The tip's activity list names the agency (TIP-11), and the person spoken to counts as a
+professional contact (PRO-2).
 
 **referral** (built in stage 9): case or inquiry (exactly one), organization, contact person
 (optional: someone connected to the organization, PRO-2), referred on (a date), reason, status

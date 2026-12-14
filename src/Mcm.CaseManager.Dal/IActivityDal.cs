@@ -35,6 +35,12 @@ public interface IActivityDal
     /// are recorded only on a case (CASE-28).
     /// </summary>
     Task<IReadOnlyList<LookupData>> ListTypesAsync(bool forCase = false, CancellationToken ct = default);
+
+    /// <summary>Organizations a tip can be passed to (TIP-3): current ones, and the activity's own.</summary>
+    Task<IReadOnlyList<LookupData>> ListAgencyChoicesAsync(Guid? activityId, CancellationToken ct = default);
+
+    /// <summary>People currently connected to an organization, and the activity's own contact.</summary>
+    Task<IReadOnlyList<LookupData>> ListAgencyContactsAsync(Guid organizationId, Guid? activityId, CancellationToken ct = default);
 }
 
 public sealed record ActivityData(
@@ -52,7 +58,20 @@ public sealed record ActivityData(
     string? RecordedByName,
     long Version,
     string? TypeName = null,
-    ActivityInterpreterData? Interpreter = null);
+    ActivityInterpreterData? Interpreter = null,
+    ActivityAgencyData? Agency = null);
+
+/// <summary>
+/// A tip passed to an agency (TIP-3): the agency, the person spoken to if known (someone
+/// connected to it), how, and any reference number the agency gave.
+/// </summary>
+public sealed record ActivityAgencyData(
+    Guid OrganizationId,
+    Guid? PersonId,
+    string? Method,
+    string? Reference,
+    string? OrganizationName = null,
+    string? PersonName = null);
 
 /// <summary>
 /// An interpreter was used (ACT-4): the language, if known, and either a team member
