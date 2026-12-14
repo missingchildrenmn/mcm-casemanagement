@@ -65,6 +65,8 @@ services:
       CLAMD_CONF_MaxScanSize: 400M
       CLAMD_CONF_AlertExceedsMax: "yes"
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # New signatures once a day (the only outbound traffic).
+      FRESHCLAM_CHECKS: "1"
     volumes:
       - mcm-dev-clamav:/var/lib/clamav
 

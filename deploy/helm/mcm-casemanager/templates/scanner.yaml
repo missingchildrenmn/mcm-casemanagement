@@ -1,7 +1,7 @@
 {{- if .Values.malwareScanner.enabled }}
 # DOC-5: ClamAV's clamd checks every upload before it is stored. The app sends the file over
 # clamd's INSTREAM protocol (port 3310); files never leave the cluster. The container's own
-# freshclam downloads the signature updates (its only outbound traffic).
+# freshclam downloads the signature update once a day (its only outbound traffic).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -47,6 +47,9 @@ spec:
               value: "yes"
             - name: CLAMD_CONF_ConcurrentDatabaseReload
               value: "no"
+            # New signatures once a day (the only outbound traffic).
+            - name: FRESHCLAM_CHECKS
+              value: "1"
           ports:
             - name: clamd
               containerPort: 3310

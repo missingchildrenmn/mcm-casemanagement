@@ -11,7 +11,7 @@
 #           pgBackRest (at least every 5 minutes while anything changes: REL-1).
 #   backup  takes the scheduled base backups and checks archiving (db/backup.sh).
 #   clamav  ClamAV's clamd: checks every upload for malware before it is stored (DOC-5). Its only
-#           outbound traffic is the signature updates (freshclam); files never leave the host.
+#           outbound traffic is the daily signature update (freshclam); files never leave the host.
 #
 # Runbook: deploy/runbooks/compose.md.
 
@@ -118,6 +118,8 @@ services:
       CLAMD_CONF_MaxScanSize: 400M
       CLAMD_CONF_AlertExceedsMax: "yes"
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # New signatures once a day (the only outbound traffic).
+      FRESHCLAM_CHECKS: "1"
     volumes:
       - clamav-data:/var/lib/clamav
     networks: [scan]
