@@ -23,9 +23,10 @@ public interface ITaskDal
     /// <summary>
     /// TASK-4: gives a Director's visible open tasks of <paramref name="fromUserId"/> to
     /// <paramref name="toUserId"/>. A task whose record the new owner can't see stays where it
-    /// is. Returns how many moved and how many stayed.
+    /// is. Returns how many moved and how many stayed. Refused when the Director's visible open
+    /// tasks of that person are no longer <paramref name="expected"/> (the list they looked at).
     /// </summary>
-    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, CancellationToken ct = default);
+    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, int expected, CancellationToken ct = default);
 
     /// <summary>The name or number of a linked record, if the user may see it.</summary>
     Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default);

@@ -143,10 +143,14 @@ public sealed class TaskTests
             Assert.IsTrue((await host.GetDataPortal<TaskList>().PortalFetchAsync(Guid.Empty)).Any(t => t.Id == onCase));
 
             // To someone who can't see the case: only the unlinked task moves.
-            var first = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider);
+            // The list changed since the Director looked: refused.
+            var stale = await Assert.ThrowsAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, 3));
+            Assert.IsInstanceOfType<ConcurrencyException>(stale.BusinessException);
+            var first = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, 2);
             Assert.AreEqual(1, first.Moved);
             Assert.AreEqual(1, first.Kept);
-            var second = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, staying);
+            var second = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, staying, 1);
             Assert.AreEqual(1, second.Moved);
             Assert.AreEqual(0, second.Kept);
             Assert.AreEqual(0, (await host.GetDataPortal<TaskList>().PortalFetchAsync(leaving)).Count);
@@ -161,7 +165,7 @@ public sealed class TaskTests
             Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () => await host.GetDataPortal<TaskOwnerList>().PortalFetchAsync());
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
-                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(outsider, staying));
+                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(outsider, staying, 1));
         }
     }
 

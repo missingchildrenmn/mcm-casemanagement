@@ -71,6 +71,8 @@ public partial class TaskList : ReadOnlyListBase<TaskList, TaskInfo>
         [Inject] IAuditDal audit,
         [Inject] IChildDataPortal<TaskInfo> childPortal)
     {
+        if (kind is not (TaskListKind.MyOpen or TaskListKind.ForRecord))
+            throw new ArgumentOutOfRangeException(nameof(kind), "Everyone's tasks are fetched by owner.");
         var record = kind == TaskListKind.ForRecord ? new RecordRef(TaskValues.CheckKind(recordKind), recordId) : null;
         var rows = await dal.ListAsync(new TaskListCriteria(kind, record));
         using (LoadListMode)
@@ -79,7 +81,7 @@ public partial class TaskList : ReadOnlyListBase<TaskList, TaskInfo>
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
-        await LogAsync(audit, kind, record, rows);
+        await LogAsync(audit, kind, record, rows, null);
     }
 
     /// <summary>TASK-4: everyone's open tasks, or one owner's (<paramref name="ownerId"/>), for Directors.</summary>
@@ -100,15 +102,15 @@ public partial class TaskList : ReadOnlyListBase<TaskList, TaskInfo>
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
-        await LogAsync(audit, TaskListKind.AllOpen, null, rows);
+        await LogAsync(audit, TaskListKind.AllOpen, null, rows, ownerId == Guid.Empty ? "everyone" : $"owner {ownerId}");
     }
 
-    private static async Task LogAsync(IAuditDal audit, TaskListKind kind, RecordRef? record, IReadOnlyList<TaskListItemData> rows)
+    private static async Task LogAsync(IAuditDal audit, TaskListKind kind, RecordRef? record, IReadOnlyList<TaskListItemData> rows, string? whose)
     {
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(
                 AccessAction.Search, RecordType: "task", RecordIds: [.. rows.Select(r => r.Id)],
                 CaseId: record?.CaseId ?? (record?.Kind == RecordRef.Referral ? rows.Select(r => r.Record?.CaseId).FirstOrDefault(c => c is not null) : null),
-                Detail: record is null ? $"task list: {kind}" : $"task list: {kind} {record.Kind} {record.Id}"));
+                Detail: record is not null ? $"task list: {kind} {record.Kind} {record.Id}" : whose is not null ? $"task list: {kind} {whose}" : $"task list: {kind}"));
     }
 }

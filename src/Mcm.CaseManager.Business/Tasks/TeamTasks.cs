@@ -64,10 +64,11 @@ public partial class ReassignTasksCommand : CommandBase<ReassignTasksCommand>
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(ReassignTasksCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
 
+    /// <param name="expected">How many of their open tasks the Director was shown; refused if that changed.</param>
     [Execute]
-    private async Task Execute(Guid fromUserId, Guid toUserId, [Inject] ITaskDal dal)
+    private async Task Execute(Guid fromUserId, Guid toUserId, int expected, [Inject] ITaskDal dal)
     {
-        var (moved, kept) = await dal.ReassignOpenAsync(fromUserId, toUserId);
+        var (moved, kept) = await dal.ReassignOpenAsync(fromUserId, toUserId, expected);
         LoadProperty(MovedProperty, moved);
         LoadProperty(KeptProperty, kept);
     }

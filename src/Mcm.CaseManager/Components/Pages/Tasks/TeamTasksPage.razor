@@ -49,6 +49,10 @@ else
     else
     {
         <TaskTable Tasks="tasks" ShowRecord="true" />
+        @if (tasks.Count < (OwnerQuery is null ? owners.Sum(o => o.Open) : OwnerOpen))
+        {
+            <p class="text-muted small">Showing the first @tasks.Count, the earliest due. Choose a person to narrow the list.</p>
+        }
     }
 
     @if (OwnerQuery is { } from && tasks is { Count: > 0 } && users is not null)
@@ -69,7 +73,7 @@ else
                 </div>
                 <div class="col-auto">
                     <button type="button" class="btn btn-primary" disabled="@(busy || !Guid.TryParse(toUser, out _))" @onclick="ReassignAsync">
-                        @(busy ? "Moving…" : $"Give {tasks.Count} {(tasks.Count == 1 ? "task" : "tasks")}")
+                        @(busy ? "Moving…" : $"Give {Count(OwnerOpen)}")
                     </button>
                 </div>
             </div>
@@ -100,6 +104,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         tasks = null;
+        result = null;
         reassignError = null;
         toUser = null;
         await LoadAsync();
@@ -107,6 +112,7 @@ else
 
     private async Task LoadAsync()
     {
+        error = null;
         try
         {
             owners = await OwnerPortal.PortalFetchAsync();
@@ -133,14 +139,14 @@ else
         result = reassignError = null;
         try
         {
-            var done = await ReassignPortal.PortalExecuteAsync(from, to);
+            var done = await ReassignPortal.PortalExecuteAsync(from, to, OwnerOpen);
             var name = users?.FirstOrDefault(u => u.Id == to)?.Name ?? "them";
-            result = done.Kept == 0
-                ? $"{Count(done.Moved)} given to {name}."
-                : $"{Count(done.Moved)} given to {name}; {Count(done.Kept)} stayed, because {name} can't see their records.";
             toUser = null;
             tasks = null;
             await LoadAsync();
+            result = done.Kept == 0
+                ? $"{Count(done.Moved)} given to {name}."
+                : $"{Count(done.Moved)} given to {name}; {Count(done.Kept)} stayed, because {name} can't see their records.";
         }
         catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
@@ -153,4 +159,7 @@ else
     }
 
     private static string Count(int n) => n == 1 ? "1 task" : $"{n} tasks";
+
+    /// <summary>All of the chosen person's open tasks you can see (the list may show fewer).</summary>
+    private int OwnerOpen => owners?.FirstOrDefault(o => o.UserId == OwnerQuery)?.Open ?? 0;
 }

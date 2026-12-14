@@ -159,7 +159,7 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         return [.. rows.Select(r => new TaskOwnerData(r.UserId, r.Name, r.Open, r.Overdue))];
     }
 
-    public async Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, CancellationToken ct = default)
+    public async Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, int expected, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct)))
@@ -168,6 +168,15 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
             throw new ChangeRefusedException("Choose someone else to give the tasks to.");
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@toUserId, 'intake')", new { toUserId }, ct)))
             throw new ChangeRefusedException("A task can only be given to someone on the intake team, a case worker or a Director.");
+        // The tasks the Director looked at, locked so none come or go while they move.
+        var current = await s.Connection.ExecuteScalarAsync<int>(s.Command("""
+            SELECT count(*)::int FROM (
+                SELECT t.id FROM mcm.task t
+                 WHERE t.owner_user_id = @fromUserId AND t.status = 'open' AND mcm.can_see_task(@userId, t.id)
+                   FOR UPDATE) x
+            """, new { userId = s.UserId, fromUserId }, ct));
+        if (current != expected)
+            throw new ConcurrencyException("Their open tasks changed since you opened the list. Look at the list again, then reassign.");
         // Each task the Director can see moves if its new owner can see its record too; the rest
         // stay, so nobody is given a task they couldn't open.
         var moved = await s.Connection.ExecuteAsync(s.Command("""
