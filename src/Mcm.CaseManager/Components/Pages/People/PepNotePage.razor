@@ -105,6 +105,14 @@ else
     private DocumentList? documents;
     private bool busy;
 
+    // Blazor keeps a parameter the new route doesn't set (Back from the saved page to "new").
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        PersonId = null;
+        NoteId = null;
+        return base.SetParametersAsync(parameters);
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         vm.ModelPropertyChanged -= OnChanged;

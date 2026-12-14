@@ -54,14 +54,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              -- Screenings and references are for Directors only (TEAM-18, TEAM-22).
              AND (x.table_name NOT IN ('mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident') OR mcm.user_has_role(@userId, 'director'))
              AND (x.table_name <> 'mcm.person_milestone' OR mcm.can_see_milestones(@userId, @id))
-             -- A designation is for the Directors (PEP-6, PEP-10); an outside record for whoever may see it (PEP-14).
-             AND (x.table_name <> 'mcm.pep' OR (mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
-             AND (x.table_name <> 'mcm.pep_record' OR mcm.can_see_pep_record(@userId, x.record_id))
-             AND (x.table_name <> 'mcm.pep_note' OR mcm.can_see_pep_note(@userId, x.record_id))
-             -- A summary row is gone after a merge joins it into another: Directors only then.
-             AND (x.table_name <> 'mcm.pep_summary'
-                  OR coalesce((SELECT mcm.can_see_pep_material(@userId, s.person_id, s.visibility) FROM mcm.pep_summary s WHERE s.id = x.record_id),
-                              mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
+             -- The designation and the file's material are for the Directors (PEP-6, PEP-10): what is
+             -- shared today may have been Directors only when an earlier version was written (PEP-14).
+             AND (x.table_name NOT IN ('mcm.pep', 'mcm.pep_record', 'mcm.pep_note', 'mcm.pep_summary')
+                  OR (mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
              -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
              AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))
           """;

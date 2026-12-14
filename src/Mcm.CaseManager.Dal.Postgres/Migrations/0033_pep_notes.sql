@@ -37,7 +37,8 @@ CREATE TABLE mcm.pep_summary (
 );
 
 -- PER-6: a merge moves the merged record's summary to the kept one. When the kept record has its
--- own, the two are joined into it, and Directors only if either was.
+-- own, the two are joined into it, and Directors only if either was. Too long to join, the merge is
+-- refused (MM001, as the merge's own refusals) rather than cutting either short.
 CREATE FUNCTION mcm.pep_summary_settle()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -45,11 +46,18 @@ SET search_path = pg_catalog
 AS $$
 DECLARE
     v_kept uuid;
+    v_joined text;
 BEGIN
-    SELECT s.id INTO v_kept FROM mcm.pep_summary s WHERE s.person_id = NEW.person_id AND s.id <> NEW.id;
+    SELECT s.id, concat_ws(E'\n\n', nullif(s.summary, ''), nullif(NEW.summary, ''))
+      INTO v_kept, v_joined
+      FROM mcm.pep_summary s WHERE s.person_id = NEW.person_id AND s.id <> NEW.id;
     IF v_kept IS NOT NULL THEN
+        IF char_length(v_joined) > 10000 THEN
+            RAISE EXCEPTION 'The two PEP file summaries together are too long to keep: shorten one, then merge.'
+                USING ERRCODE = 'MM001';
+        END IF;
         UPDATE mcm.pep_summary s
-           SET summary = left(concat_ws(E'\n\n', nullif(s.summary, ''), nullif(NEW.summary, '')), 10000),
+           SET summary = v_joined,
                visibility = CASE WHEN 'directors' IN (s.visibility, NEW.visibility) THEN 'directors' ELSE 'shared' END
          WHERE s.id = v_kept;
         DELETE FROM mcm.pep_summary WHERE id = NEW.id;

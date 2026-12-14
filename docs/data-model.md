@@ -702,7 +702,7 @@ Directors who may see the file.
 
 **pep_summary** (built in 0033): PEP, text, visibility (default Directors only); one per PEP;
 updated by and at, with every edit in the change log (PEP-13). A merge (PER-6) joins the merged
-record's summary onto the kept one's, Directors only if either was. Who may read shared material
+record's summary onto the kept one's, Directors only if either was, and is refused when the two together would be too long to keep. The history of the file's material (designations, outside records, notes, summary) is for the Directors, since an item shared today may have been Directors only when an earlier version was written. Who may read shared material
 (summary and notes) is `mcm.can_see_pep_material`. Someone who may not read the summary isn't told
 that there is one.
 

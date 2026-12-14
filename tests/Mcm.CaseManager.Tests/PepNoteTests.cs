@@ -159,5 +159,13 @@ public sealed class PepNoteTests
         }
         await using (var host = HostFor(await SignInAsync(lead)))
             Assert.IsNull((await host.GetDataPortal<PepSummaryEdit>().PortalFetchAsync(pep)).Summary);
+
+        // Two summaries too long to join: the merge is refused, nothing is cut short.
+        var another = await TestData.CreatePersonAsync("Sloane", Unique("Dup"));
+        await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            await conn.ExecuteAsync("INSERT INTO mcm.pep_summary (person_id, summary) VALUES (@another, repeat('x', 9990))", new { another });
+        await using (var host = HostFor(await SignInAsync(director)))
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(pep, another, "Synthetic: same person", (Guid?)null));
     }
 }

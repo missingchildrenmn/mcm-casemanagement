@@ -69,7 +69,14 @@ else
                     </select>
                     @if (summarySaveError is not null)
                     {
-                        <div class="alert alert-warning">@summarySaveError</div>
+                        <div class="alert alert-warning">
+                            @summarySaveError
+                            @if (!string.IsNullOrEmpty(unsavedSummary))
+                            {
+                                <span> The latest summary is in the box above. Your version, not saved:</span>
+                                <div class="person-notes small mt-1 pep-summary-unsaved">@unsavedSummary</div>
+                            }
+                        </div>
                     }
                     <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="SaveSummaryAsync">@(busy ? "Saving…" : "Save")</button>
                     <button type="button" class="btn btn-link btn-sm" @onclick="() => editingSummary = false">Cancel</button>
@@ -291,6 +298,7 @@ else
     private string? summaryError;
     private bool editingSummary;
     private string? summarySaveError;
+    private string? unsavedSummary;
     private string? summaryText;
     private string summaryVisibility = PepNoteValues.DirectorsOnly;
     private string? recordsError;
@@ -375,7 +383,7 @@ else
             return;
         summaryText = summary.Summary;
         summaryVisibility = summary.Visibility ?? PepNoteValues.DirectorsOnly;
-        summarySaveError = null;
+        summarySaveError = unsavedSummary = null;
         editingSummary = true;
     }
 
@@ -384,7 +392,7 @@ else
         if (summary is null || busy)
             return;
         busy = true;
-        summarySaveError = null;
+        summarySaveError = unsavedSummary = null;
         try
         {
             summary.Summary = summaryText ?? string.Empty;
@@ -394,11 +402,15 @@ else
         }
         catch (DataPortalException ex)
         {
-            // Keep what they wrote; the summary is read again, so a second save is on top of the latest.
+            // The latest summary goes into the form, so a second save never overwrites what someone
+            // else saved unseen; what this Director wrote is kept beside it to copy from.
             summarySaveError = UiMessages.For(ex, "The summary couldn't be saved.");
+            unsavedSummary = summaryText;
             try
             {
                 summary = await SummaryPortal.PortalFetchAsync(Id);
+                summaryText = summary.Summary;
+                summaryVisibility = summary.Visibility ?? PepNoteValues.DirectorsOnly;
             }
             catch (DataPortalException)
             {
