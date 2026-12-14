@@ -145,12 +145,14 @@ public sealed class TaskTests
             // To someone who can't see the case: only the unlinked task moves.
             // The list changed since the Director looked: refused.
             var stale = await Assert.ThrowsAsync<DataPortalException>(async () =>
-                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, 3));
+                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, "an older list"));
             Assert.IsInstanceOfType<ConcurrencyException>(stale.BusinessException);
-            var first = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, 2);
+            var first = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider, row.Fingerprint);
             Assert.AreEqual(1, first.Moved);
             Assert.AreEqual(1, first.Kept);
-            var second = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, staying, 1);
+            var now = (await host.GetDataPortal<TaskOwnerList>().PortalFetchAsync()).Single(o => o.UserId == leaving);
+            Assert.AreNotEqual(row.Fingerprint, now.Fingerprint);
+            var second = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, staying, now.Fingerprint);
             Assert.AreEqual(1, second.Moved);
             Assert.AreEqual(0, second.Kept);
             Assert.AreEqual(0, (await host.GetDataPortal<TaskList>().PortalFetchAsync(leaving)).Count);
@@ -165,7 +167,7 @@ public sealed class TaskTests
             Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () => await host.GetDataPortal<TaskOwnerList>().PortalFetchAsync());
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
-                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(outsider, staying, 1));
+                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(outsider, staying, string.Empty));
         }
     }
 

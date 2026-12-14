@@ -18,6 +18,9 @@ public partial class TaskOwnerInfo : ReadOnlyBase<TaskOwnerInfo>
     public partial int Open { get; private set; }
     public partial int Overdue { get; private set; }
 
+    /// <summary>Identifies exactly these open tasks, for <see cref="ReassignTasksCommand"/>.</summary>
+    public partial string Fingerprint { get; private set; }
+
     [FetchChild]
     private void FetchChild(TaskOwnerData data)
     {
@@ -25,6 +28,7 @@ public partial class TaskOwnerInfo : ReadOnlyBase<TaskOwnerInfo>
         LoadProperty(NameProperty, data.Name);
         LoadProperty(OpenProperty, data.Open);
         LoadProperty(OverdueProperty, data.Overdue);
+        LoadProperty(FingerprintProperty, data.Fingerprint);
     }
 }
 
@@ -37,7 +41,7 @@ public partial class TaskOwnerList : ReadOnlyListBase<TaskOwnerList, TaskOwnerIn
         => BusinessRules.AddRule(typeof(TaskOwnerList), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
 
     [Fetch]
-    private async Task Fetch([Inject] ITaskDal dal, [Inject] IChildDataPortal<TaskOwnerInfo> childPortal)
+    private async Task Fetch([Inject] ITaskDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<TaskOwnerInfo> childPortal)
     {
         var rows = await dal.ListOwnersAsync();
         using (LoadListMode)
@@ -46,6 +50,8 @@ public partial class TaskOwnerList : ReadOnlyListBase<TaskOwnerList, TaskOwnerIn
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        // Counts of task records, by person: logged like a search over them.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "task", Detail: "task owners"));
     }
 }
 
@@ -64,11 +70,11 @@ public partial class ReassignTasksCommand : CommandBase<ReassignTasksCommand>
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(ReassignTasksCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
 
-    /// <param name="expected">How many of their open tasks the Director was shown; refused if that changed.</param>
+    /// <param name="fingerprint">The <see cref="TaskOwnerInfo.Fingerprint"/> of the list the Director was shown; refused if it changed.</param>
     [Execute]
-    private async Task Execute(Guid fromUserId, Guid toUserId, int expected, [Inject] ITaskDal dal)
+    private async Task Execute(Guid fromUserId, Guid toUserId, string fingerprint, [Inject] ITaskDal dal)
     {
-        var (moved, kept) = await dal.ReassignOpenAsync(fromUserId, toUserId, expected);
+        var (moved, kept) = await dal.ReassignOpenAsync(fromUserId, toUserId, fingerprint);
         LoadProperty(MovedProperty, moved);
         LoadProperty(KeptProperty, kept);
     }

@@ -24,9 +24,10 @@ public interface ITaskDal
     /// TASK-4: gives a Director's visible open tasks of <paramref name="fromUserId"/> to
     /// <paramref name="toUserId"/>. A task whose record the new owner can't see stays where it
     /// is. Returns how many moved and how many stayed. Refused when the Director's visible open
-    /// tasks of that person are no longer <paramref name="expected"/> (the list they looked at).
+    /// tasks of that person are no longer the ones they looked at (<paramref name="fingerprint"/>
+    /// from <see cref="ListOwnersAsync"/>).
     /// </summary>
-    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, int expected, CancellationToken ct = default);
+    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, string fingerprint, CancellationToken ct = default);
 
     /// <summary>The name or number of a linked record, if the user may see it.</summary>
     Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default);
@@ -132,7 +133,8 @@ public enum TaskListKind
 public sealed record TaskListCriteria(TaskListKind Kind, RecordRef? Record = null, int Limit = 200, Guid? OwnerId = null);
 
 /// <summary>TASK-4: someone with open tasks the Director can see, and how many are overdue.</summary>
-public sealed record TaskOwnerData(Guid UserId, string Name, int Open, int Overdue);
+/// <param name="Fingerprint">Identifies exactly these open tasks, so a reassign moves only what was shown.</param>
+public sealed record TaskOwnerData(Guid UserId, string Name, int Open, int Overdue, string Fingerprint);
 
 public sealed record TaskListItemData(
     Guid Id,

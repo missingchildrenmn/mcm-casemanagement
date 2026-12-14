@@ -30,6 +30,10 @@ else
             <label class="form-label" for="t-owner">Whose</label>
             <select id="t-owner" class="form-select team-tasks-owner" value="@(OwnerQuery?.ToString() ?? "")" @onchange="ChooseOwner">
                 <option value="">Everyone (@owners.Sum(o => o.Open))</option>
+                @if (OwnerQuery is { } chosen && !owners.Any(o => o.UserId == chosen))
+                {
+                    <option value="@chosen">@(users?.FirstOrDefault(u => u.Id == chosen)?.Name ?? "This person") (0)</option>
+                }
                 @foreach (var o in owners)
                 {
                     <option value="@o.UserId">@o.Name (@o.Open@(o.Overdue > 0 ? $", {o.Overdue} overdue" : ""))</option>
@@ -90,7 +94,9 @@ else
 }
 
 @code {
-    [SupplyParameterFromQuery(Name = "owner")] public Guid? OwnerQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "owner")] public Guid? OwnerParameter { get; set; }
+
+    private Guid? OwnerQuery => OwnerParameter is { } o && o != Guid.Empty ? o : null;
 
     private TaskOwnerList? owners;
     private TaskList? tasks;
@@ -139,7 +145,7 @@ else
         result = reassignError = null;
         try
         {
-            var done = await ReassignPortal.PortalExecuteAsync(from, to, OwnerOpen);
+            var done = await ReassignPortal.PortalExecuteAsync(from, to, owners?.FirstOrDefault(o => o.UserId == from)?.Fingerprint ?? string.Empty);
             var name = users?.FirstOrDefault(u => u.Id == to)?.Name ?? "them";
             toUser = null;
             tasks = null;
@@ -150,7 +156,10 @@ else
         }
         catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
-            reassignError = UiMessages.For(ex);
+            var message = UiMessages.For(ex);
+            tasks = null;
+            await LoadAsync();
+            reassignError = message;
         }
         finally
         {
