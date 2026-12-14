@@ -187,7 +187,9 @@ number, received at (the only required column, defaulting to now), channel, inqu
 first saved with), recorded at (when it was first saved; starts the 48-hour intake window for a
 tip, TIP-12), caller name and caller phone as given (text), caller person (optional link
 to a `person`, can be added later), about name and about age or date of birth as given (text,
-INQ-1; matched against case subjects, INQ-11), description (the intake member's prose), recorded by,
+INQ-1; matched against case subjects, INQ-11), police agency (optional `organization`) and police
+case number as given (text; matched against law-enforcement `external_reference` numbers after
+removing spaces, dashes and case, INQ-11), description (the intake member's prose), recorded by,
 related inquiry (INQ-9), back-entered. The caller's name and phone stay as given even when a
 person is linked, so the record shows what the caller said.
 
@@ -195,7 +197,7 @@ Type-specific details live in one-to-one detail tables, one per detail tab, so t
 stays simple and a tab's details survive a change of type:
 
 - **inquiry_help_request** (INQ-4 to INQ-6): subject person, last confirmed contact with the
-  subject, evidence status, police agency and report number, triage priority, assigned intake
+  subject, evidence status, triage priority, assigned intake
   team member, disposition, closed at, information sources.
 - **inquiry_tip** (TIP-1 to TIP-10): when the caller got the information (date/time, an
   approximate flag, and free text such as "about three weeks ago"), where (free-text location),
@@ -317,7 +319,8 @@ the tip out for them. The rule is a CSLA authorization rule on those properties 
 same filter in the data layer, so no screen can show the caller by mistake. The intake team attaches
 tips to any case through the limited case lookup (CASE-11), which reads only case number,
 subject names (matched on `person` names and other names with `pg_trgm` similarity, the same
-matching as person search; INQ-11 runs it automatically from an inquiry's "about" name), open/closed, assigned case workers and tip contacts (for `case_participant` rows
+matching as person search; INQ-11 runs it automatically from an inquiry's "about" name or police case
+number, which is matched against law-enforcement `external_reference` numbers), open/closed, assigned case workers and tip contacts (for `case_participant` rows
 with `tip_contact` set: the person's name, `person_organization` and work contact methods only,
 never the role, dates or notes of the participation; a case whose subject is a protected person
 returns only a "contact a Director" row with no number or names); that query is the only one that returns
