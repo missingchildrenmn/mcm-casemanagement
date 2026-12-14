@@ -1,0 +1,184 @@
+@page "/tasks/new"
+@page "/tasks/{Id:guid}/edit"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Tasks
+@inject IDataPortal<TaskEdit> TaskPortal
+@inject Csla.Blazor.ViewModel<TaskEdit> vm
+@inject IDataPortal<LookupList> LookupPortal
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "New task" : "Task") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(Id is null ? "New task" : "Task")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="tasks">Back to tasks</a>
+}
+else if (vm.Model is null || users is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var t = vm.Model;
+    <h1>@(t.IsNew ? "New task" : t.Title)</h1>
+    <p class="text-muted">
+        @if (t.RecordId is { } recordId)
+        {
+            <span>On @RecordLinks.KindName(t.RecordKind) <RecordLink Kind="@t.RecordKind" Id="recordId" Label="@t.RecordLabel" />.</span>
+        }
+        else
+        {
+            <span>Not linked to a record: seen only by who does it, who created it and Directors.</span>
+        }
+        @if (!t.IsNew)
+        {
+            <span> Created by @(t.CreatedByName ?? "—").</span>
+        }
+    </p>
+
+    @if (!t.IsNew && !t.IsOpen)
+    {
+        <div class="alert alert-secondary">
+            @TaskValues.Display(TaskValues.Statuses, t.Status) @(t.CompletedAt is { } at ? InquiryText.DateTime(at) : "") by @(t.CompletedByName ?? "you")
+            @if (!string.IsNullOrWhiteSpace(t.CompletionNote))
+            {
+                <span>: @t.CompletionNote</span>
+            }
+        </div>
+    }
+
+    <form class="task-form" @onsubmit="SaveAsync">
+        <TextField Property="vm.GetPropertyInfo(() => t.Title)" Hint="Say what to do, without names or case details if you can: it may appear in reminders later." />
+        <div class="row g-3">
+            <LookupField Class="col-md-5" Property="vm.GetPropertyInfo(() => t.OwnerUserId)" Items="users" CurrentName="@t.OwnerName" />
+            <DateField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => t.DueOn)" />
+            <ChoiceField Class="col-sm-6 col-md-3" Property="vm.GetPropertyInfo(() => t.Priority)" Items="TaskValues.Priorities" />
+        </div>
+        <TextField Property="vm.GetPropertyInfo(() => t.Notes)" Rows="3" />
+
+        @if (!t.IsNew)
+        {
+            <fieldset class="form-section">
+                <legend>@(t.IsOpen ? "Finish" : "Reopen")</legend>
+                @if (t.IsOpen)
+                {
+                    <label class="form-label" for="task-note">How it ended (optional)</label>
+                    <input id="task-note" class="form-control mb-2" @bind="note" />
+                    <button type="button" class="btn btn-outline-success me-2" @onclick="() => FinishAsync(done: true)" disabled="@saving">Mark done</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => FinishAsync(done: false)" disabled="@saving">No longer needed</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-primary" @onclick="ReopenAsync" disabled="@saving">Reopen task</button>
+                }
+            </fieldset>
+        }
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="@BackUrl">Cancel</a>
+            @if (!t.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    /// <summary>For a new task: the kind of record it is on (person, inquiry or case).</summary>
+    [SupplyParameterFromQuery(Name = "on")] public string? On { get; set; }
+
+    [SupplyParameterFromQuery(Name = "record")] public Guid? Record { get; set; }
+
+    private LookupList? users;
+    private string? loadError;
+    private string? saveError;
+    private string? note;
+    private bool saving;
+
+    private string BackUrl => vm.Model?.RecordId is { } recordId && RecordLinks.Href(vm.Model.RecordKind, recordId) is { Length: > 0 } href
+        ? href
+        : "tasks";
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        try
+        {
+            users = await LookupPortal.PortalFetchAsync(LookupKind.RecordUsers);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+
+        if (Id is { } id)
+            await vm.RefreshAsync(async () => await TaskPortal.PortalFetchAsync(id));
+        else if (On is { Length: > 0 } on && Record is { } record)
+            await vm.RefreshAsync(async () => await TaskPortal.PortalCreateForRecordAsync(on, record));
+        else
+            await vm.RefreshAsync(async () => await TaskPortal.PortalCreateAsync());
+
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task FinishAsync(bool done)
+    {
+        if (vm.Model is null)
+            return;
+        if (done)
+            vm.Model.Complete(note);
+        else
+            vm.Model.Cancel(note);
+        await SaveAsync();
+    }
+
+    private async Task ReopenAsync()
+    {
+        vm.Model?.Reopen();
+        await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.Model.IsSavable)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo(BackUrl);
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

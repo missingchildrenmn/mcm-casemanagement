@@ -24,7 +24,12 @@ public sealed class PeopleTests
         {
             services.AddMcmPostgres(TestDatabase.AppConnectionString);
             services.AddScoped<IUserContext, CslaUserContext>();
+            services.AddSingleton(Uploads);
+            services.AddScoped<Mcm.CaseManager.Business.Documents.DocumentFiles>();
         }));
+
+    /// <summary>Shared by every test host, as the application's singleton is.</summary>
+    internal static readonly Mcm.CaseManager.Business.Documents.DocumentUploads Uploads = new(TimeProvider.System);
 
     internal static async Task<ClaimsPrincipal> SignInAsync(Guid userId)
     {

@@ -138,6 +138,8 @@ else
         }
     </section>
 
+    <RecordTasksAndFiles Kind="@Mcm.CaseManager.Dal.RecordRef.Inquiry" Id="q.Id" />
+
     <section class="mt-4 status-panel">
         <h2 class="h5">@(q.IsClosed ? "Reopen" : "Close")</h2>
         <label class="form-label" for="status-reason">@(q.IsClosed ? "What's new" : "Why it's being closed")</label>

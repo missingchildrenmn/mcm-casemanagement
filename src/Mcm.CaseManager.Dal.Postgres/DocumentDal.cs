@@ -1,0 +1,231 @@
+using Dapper;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+/// <summary>
+/// Document metadata and links, read and changed only through <c>mcm.can_see_document</c> and
+/// the linked records' own checks. Bytes go through the <see cref="IDocumentStore"/> in the
+/// same session, so a document, its first link and its bytes are saved together.
+/// </summary>
+public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store) : IDocumentDal
+{
+    private const long DefaultMaxMegabytes = 100;
+
+    public async Task<DocumentData?> GetAsync(Guid documentId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var row = await s.Connection.QuerySingleOrDefaultAsync<DocumentRow>(s.Command("""
+            SELECT d.id AS "Id", d.file_name AS "FileName", d.content_type AS "ContentType", d.size_bytes AS "SizeBytes",
+                   d.sha256 AS "Sha256", d.description AS "Description", d.source AS "Source",
+                   d.document_date AS "DocumentDate", d.classification AS "Classification",
+                   u.display_name AS "UploadedByName", d.uploaded_at AS "UploadedAt", d.xmin::text::bigint AS "Version"
+              FROM mcm.document d
+              LEFT JOIN mcm.app_user u ON u.id = d.uploaded_by
+             WHERE d.id = @documentId AND mcm.can_see_document(@userId, d.id)
+            """, new { userId = s.UserId, documentId }, ct));
+        if (row is null)
+        {
+            await s.CommitAsync(ct);
+            return null;
+        }
+        // Only the links to records this user may see are shown.
+        var links = await s.Connection.QueryAsync<LinkRow>(s.Command($"""
+            SELECT l.person_id AS "PersonId", l.inquiry_id AS "InquiryId", l.case_id AS "CaseId",
+                   {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} AS "Label"
+              FROM mcm.document_link l
+             WHERE l.document_id = @documentId AND mcm.can_see_link(@userId, l.person_id, l.inquiry_id, l.case_id)
+             ORDER BY l.created_at
+            """, new { userId = s.UserId, documentId }, ct));
+        await s.CommitAsync(ct);
+        return new DocumentData(row.Id, row.FileName, row.ContentType, row.SizeBytes, row.Sha256, row.Description,
+            row.Source, TaskDal.Date(row.DocumentDate), row.Classification, row.UploadedByName, InquiryDal.Utc(row.UploadedAt),
+            [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId)!, l.Label ?? "—"))],
+            row.Version);
+    }
+
+    public async Task<DocumentInsertResult> InsertAsync(DocumentData document, RecordRef link, Stream content, long length, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(content);
+        await using var s = await sessions.BeginAsync(ct);
+        await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
+        var max = await GetMaxUploadBytesAsync(ct);
+        if (length > max)
+            throw new ChangeRefusedException($"This file is larger than the limit of {max / (1024 * 1024)} MB.");
+
+        var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
+            INSERT INTO mcm.document (file_name, content_type, size_bytes, description, source, document_date,
+                                      classification, uploaded_by)
+            VALUES (@FileName, @ContentType, @length, @Description, @Source, @DocumentDate::date, @Classification, @userId)
+            RETURNING id AS "Id", uploaded_at AS "UploadedAt"
+            """, Args(document, s.UserId, length), ct));
+        var (sha256, size) = await store.PutAsync(row.Id, content, length, ct);
+        var version = await s.Connection.ExecuteScalarAsync<long>(s.Command("""
+            UPDATE mcm.document SET sha256 = @sha256, size_bytes = @size WHERE id = @id
+            RETURNING xmin::text::bigint
+            """, new { id = row.Id, sha256, size }, ct));
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.document_link (document_id, person_id, inquiry_id, case_id, linked_by)
+            VALUES (@id, @PersonId, @InquiryId, @CaseId, @userId)
+            """, new { id = row.Id, link.PersonId, link.InquiryId, link.CaseId, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return new DocumentInsertResult(row.Id, sha256, size, InquiryDal.Utc(row.UploadedAt), version);
+    }
+
+    public async Task<long> UpdateAsync(DocumentData document, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        await using var s = await sessions.BeginAsync(ct);
+        var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
+            UPDATE mcm.document
+               SET description = @Description, source = @Source, document_date = @DocumentDate::date,
+                   classification = @Classification
+             WHERE id = @Id AND xmin::text::bigint = @Version AND mcm.can_edit_document(@userId, id)
+            RETURNING xmin::text::bigint
+            """, Args(document, s.UserId, document.SizeBytes), ct));
+        if (version is null)
+        {
+            var editable = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_edit_document(@userId, @Id)", new { userId = s.UserId, document.Id }, ct));
+            throw editable
+                ? new ConcurrencyException("Someone else saved this document's details after you opened them. Reload to see their changes, then make yours again.")
+                : new RecordNotFoundException("This document doesn't exist, or you can't change it.");
+        }
+        await s.CommitAsync(ct);
+        return version.Value;
+    }
+
+    public async Task AddLinkAsync(Guid documentId, RecordRef record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureEditableAsync(s, documentId, ct);
+        await TaskDal.EnsureRecordVisibleAsync(s, record, ct);
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.document_link (document_id, person_id, inquiry_id, case_id, linked_by)
+            VALUES (@documentId, @PersonId, @InquiryId, @CaseId, @userId)
+            ON CONFLICT DO NOTHING
+            """, new { documentId, record.PersonId, record.InquiryId, record.CaseId, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+    }
+
+    public async Task RemoveLinkAsync(Guid documentId, RecordRef record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureEditableAsync(s, documentId, ct);
+        await TaskDal.EnsureRecordVisibleAsync(s, record, ct);
+        // Lock the document's links so two removals can't leave it with none.
+        var links = await s.Connection.ExecuteScalarAsync<long>(s.Command(
+            "SELECT count(*) FROM (SELECT 1 FROM mcm.document_link WHERE document_id = @documentId FOR UPDATE) x",
+            new { documentId }, ct));
+        if (links <= 1)
+            throw new ChangeRefusedException("This is the document's only link. Link it to another record first.");
+        await s.Connection.ExecuteAsync(s.Command("""
+            DELETE FROM mcm.document_link
+             WHERE document_id = @documentId
+               AND person_id IS NOT DISTINCT FROM @PersonId AND inquiry_id IS NOT DISTINCT FROM @InquiryId
+               AND case_id IS NOT DISTINCT FROM @CaseId
+            """, new { documentId, record.PersonId, record.InquiryId, record.CaseId }, ct));
+        await s.CommitAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<DocumentListItemData>> ListForRecordAsync(RecordRef record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        await using var s = await sessions.BeginAsync(ct);
+        var rows = await s.Connection.QueryAsync<DocumentRow>(s.Command("""
+            SELECT d.id AS "Id", d.file_name AS "FileName", d.content_type AS "ContentType", d.size_bytes AS "SizeBytes",
+                   d.description AS "Description", d.document_date AS "DocumentDate", d.classification AS "Classification",
+                   d.uploaded_at AS "UploadedAt", u.display_name AS "UploadedByName"
+              FROM mcm.document d
+              JOIN mcm.document_link l ON l.document_id = d.id
+              LEFT JOIN mcm.app_user u ON u.id = d.uploaded_by
+             WHERE l.person_id IS NOT DISTINCT FROM @PersonId AND l.inquiry_id IS NOT DISTINCT FROM @InquiryId
+               AND l.case_id IS NOT DISTINCT FROM @CaseId
+               AND mcm.can_see_link(@userId, @PersonId, @InquiryId, @CaseId)
+             ORDER BY d.uploaded_at DESC, d.id DESC
+            """, new { userId = s.UserId, record.PersonId, record.InquiryId, record.CaseId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new DocumentListItemData(r.Id, r.FileName, r.ContentType, r.SizeBytes, r.Description,
+            TaskDal.Date(r.DocumentDate), r.Classification, InquiryDal.Utc(r.UploadedAt), r.UploadedByName))];
+    }
+
+    public async Task<bool> CopyContentToAsync(Guid documentId, Stream destination, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_see_document(@userId, @documentId)", new { userId = s.UserId, documentId }, ct)))
+            return false;
+        var found = await store.CopyToAsync(documentId, destination, ct);
+        await s.CommitAsync(ct);
+        return found;
+    }
+
+    public async Task<long> GetMaxUploadBytesAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var value = await s.Connection.ExecuteScalarAsync<string?>(s.Command(
+            "SELECT value FROM mcm.setting WHERE name = 'max_upload_mb'", null, ct));
+        await s.CommitAsync(ct);
+        var megabytes = long.TryParse(value, out var mb) && mb > 0 ? mb : DefaultMaxMegabytes;
+        return megabytes * 1024 * 1024;
+    }
+
+    private static async Task EnsureEditableAsync(DbSession s, Guid documentId, CancellationToken ct)
+    {
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_edit_document(@userId, @documentId)", new { userId = s.UserId, documentId }, ct)))
+            throw new RecordNotFoundException("This document doesn't exist, or you can't change it.");
+    }
+
+    private static DynamicParameters Args(DocumentData d, Guid? userId, long length)
+    {
+        var args = new DynamicParameters(new
+        {
+            d.Id,
+            d.FileName,
+            d.ContentType,
+            d.Description,
+            d.Source,
+            DocumentDate = d.DocumentDate?.ToDateTime(TimeOnly.MinValue),
+            d.Classification,
+            d.Version,
+        });
+        args.Add("userId", userId);
+        args.Add("length", length);
+        return args;
+    }
+
+    private sealed class InsertRow
+    {
+        public Guid Id { get; set; }
+        public DateTime UploadedAt { get; set; }
+    }
+
+    private sealed class LinkRow
+    {
+        public Guid? PersonId { get; set; }
+        public Guid? InquiryId { get; set; }
+        public Guid? CaseId { get; set; }
+        public string? Label { get; set; }
+    }
+
+    private sealed class DocumentRow
+    {
+        public Guid Id { get; set; }
+        public string FileName { get; set; } = string.Empty;
+        public string ContentType { get; set; } = string.Empty;
+        public long SizeBytes { get; set; }
+        public byte[]? Sha256 { get; set; }
+        public string? Description { get; set; }
+        public string? Source { get; set; }
+        public DateTime? DocumentDate { get; set; }
+        public string Classification { get; set; } = "standard";
+        public string? UploadedByName { get; set; }
+        public DateTime UploadedAt { get; set; }
+        public long Version { get; set; }
+    }
+}

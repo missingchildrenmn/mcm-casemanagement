@@ -13,7 +13,8 @@ namespace Mcm.CaseManager.SyntheticData;
 /// </summary>
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
-    public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0);
+    public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0,
+        int Tasks = 0, int Files = 0);
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -41,7 +42,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var addUsers = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.app_user", cancellationToken: ct)) == 0;
         var addPeople = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.person", cancellationToken: ct)) == 0;
         var addInquiries = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.inquiry", cancellationToken: ct)) == 0;
-        if (!addUsers && !addPeople && !addInquiries)
+        var addTasks = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT (SELECT count(*) FROM mcm.task) + (SELECT count(*) FROM mcm.document)", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople && !addInquiries && !addTasks)
             return new Result(0, 0, 0, 0);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
@@ -57,9 +59,12 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var (inquiries, activities) = addInquiries
             ? await SyntheticInquiries.AddAsync(connection, tx, seed + 2, ct)
             : (0, 0);
+        var (tasks, files) = addTasks
+            ? await SyntheticTasksAndFiles.AddAsync(connection, tx, seed + 3, ct)
+            : (0, 0);
 
         await tx.CommitAsync(ct);
-        return new Result(users, cases, assignments, people, inquiries, activities);
+        return new Result(users, cases, assignments, people, inquiries, activities, tasks, files);
     }
 
     private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(

@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <PackageReference Include="Csla" />
+    <PackageReference Include="MimeKit" />
+    <PackageReference Include="MsgReader" />
   </ItemGroup>
 
 </Project>

@@ -372,7 +372,7 @@ cases a user isn't assigned to. Attaching and detaching are inserts and deletes 
 log records them. Inserting a second `tip_case` row for cases that aren't related adds the pair
 to the possible-connections review (TIP-13, LINK-3).
 
-**task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
+**task** (built in stage 4: linked to a person, inquiry or case; referral and publicity links come with those stages): title, owner, due at, priority, status, linked record (person, inquiry, case,
 referral or publicity), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 
@@ -465,6 +465,11 @@ entitled to see them.
 
 ### Documents
 
+Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_chunk` and
+`document_link` (to a person, inquiry or case for now), plus the `max_upload_mb` setting
+(DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
+are decided from the file name; program and script files are refused (DOC-5 in part).
+
 **document**: id, file name, content type, size, SHA-256, description, source, date of
 the document, uploaded by, uploaded at.
 
@@ -472,8 +477,11 @@ the document, uploaded by, uploaded at.
 stream, delete), keyed by document id. Everything else about a document (metadata, SHA-256,
 links, access rules, audit) stays in the database whatever the store is.
 
-- **First implementation: PostgreSQL.** **document_content**: document, bytes (`bytea`), in its
-  own table, read and written as a stream, so listing documents never loads file bytes. One
+- **First implementation: PostgreSQL.** **document_chunk**: document, sequence, bytes (`bytea`,
+  up to 1 MB per row), in its own table, written and read a chunk at a time, so listing
+  documents never loads file bytes and a large upload never sits in memory whole. The change
+  log records each chunk without its bytes; the application's login can't update or delete
+  chunks (DOC-4). One
   backup covers records and files together, a restore brings both back consistent, an upload
   or a destruction is one transaction, and the container needs no file storage of its own
   (MNT-4).

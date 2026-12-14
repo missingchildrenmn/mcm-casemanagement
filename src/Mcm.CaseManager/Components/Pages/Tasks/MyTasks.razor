@@ -1,0 +1,46 @@
+@page "/tasks"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Tasks
+@inject IDataPortal<TaskList> TaskPortal
+
+<PageTitle>My tasks · MCM Case Manager</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0 me-auto">My tasks</h1>
+    <a class="btn btn-primary" href="tasks/new">New task</a>
+</div>
+<p class="text-muted small">Your open tasks, the earliest due first. Tasks on a person or inquiry are added from that record's page.</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (tasks is null)
+{
+    <p>Loading…</p>
+}
+else if (tasks.Count == 0)
+{
+    <p>Nothing open.</p>
+}
+else
+{
+    <TaskTable Tasks="tasks" ShowRecord="true" />
+}
+
+@code {
+    private TaskList? tasks;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            tasks = await TaskPortal.PortalFetchAsync(TaskListKind.MyOpen, string.Empty, Guid.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

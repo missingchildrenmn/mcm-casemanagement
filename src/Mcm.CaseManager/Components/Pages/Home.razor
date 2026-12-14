@@ -2,6 +2,8 @@
 @using Csla.Rules
 @using Mcm.CaseManager.Business.Cases
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Tasks
+@inject IDataPortal<TaskList> TaskPortal
 @inject IDataPortal<CaseSummaryList> CasePortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<RecentViewList> RecentPortal
@@ -9,8 +11,38 @@
 
 <PageTitle>My work · MCM Case Manager</PageTitle>
 
-@* HOME-2: my open inquiries and cases, and what I opened recently. *@
+@* HOME-2: my tasks (overdue and due soon first, TASK-2), open inquiries and cases, and what I opened recently. *@
 <h1>My work</h1>
+
+@if (canSeeInquiries)
+{
+    <section class="mb-4">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">My tasks</h2>
+            <a class="btn btn-outline-primary btn-sm" href="tasks/new">New task</a>
+        </div>
+        @if (taskError is not null)
+        {
+            <div class="alert alert-warning">@taskError</div>
+        }
+        else if (tasks is null)
+        {
+            <p>Loading…</p>
+        }
+        else if (tasks.Count == 0)
+        {
+            <p class="text-muted">Nothing open.</p>
+        }
+        else
+        {
+            <TaskTable Tasks="tasks.Take(10)" ShowRecord="true" />
+            @if (tasks.Count > 10)
+            {
+                <p class="small"><a href="tasks">All @tasks.Count open tasks</a></p>
+            }
+        }
+    </section>
+}
 
 @if (!canSeeCases && !canSeeInquiries)
 {
@@ -106,6 +138,8 @@
     private CaseSummaryList? cases;
     private InquiryList? inquiries;
     private RecentViewList? recent;
+    private TaskList? tasks;
+    private string? taskError;
     private string? inquiryError;
     private bool canSeeCases;
     private bool canSeeInquiries;
@@ -116,6 +150,14 @@
         canSeeInquiries = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(InquiryList));
         if (canSeeInquiries)
         {
+            try
+            {
+                tasks = await TaskPortal.PortalFetchAsync(TaskListKind.MyOpen, string.Empty, Guid.Empty);
+            }
+            catch (DataPortalException ex)
+            {
+                taskError = UiMessages.For(ex, UiMessages.OpenFailed);
+            }
             try
             {
                 inquiries = await InquiryPortal.PortalFetchAsync(InquiryListKind.MyOpen, Guid.Empty);

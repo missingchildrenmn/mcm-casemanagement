@@ -1,0 +1,44 @@
+@using Mcm.CaseManager.Business.Tasks
+@* Tasks, with overdue and due-soon marked (TASK-2). With ShowRecord, each links to its record. *@
+<ul class="task-list">
+    @foreach (var t in Tasks)
+    {
+        <li class="@($"task task-{t.Status}")" @key="t.Id">
+            <div class="task-head">
+                <a class="fw-semibold" href="tasks/@t.Id/edit">@t.Title</a>
+                @if (t.IsOverdue(today))
+                {
+                    <span class="badge text-bg-danger">Overdue</span>
+                }
+                else if (t.IsDueSoon(today))
+                {
+                    <span class="badge text-bg-warning">Due soon</span>
+                }
+                @if (t.Priority == "high")
+                {
+                    <span class="badge text-bg-secondary">High priority</span>
+                }
+                @if (!t.IsOpen)
+                {
+                    <span class="badge text-bg-light">@TaskValues.Display(TaskValues.Statuses, t.Status)</span>
+                }
+            </div>
+            <div class="small text-muted">
+                @(t.DueOn is { } due ? $"due {due:M/d/yyyy}" : "no due date") · @(t.OwnerName ?? "—")
+                @if (ShowRecord && t.RecordId is { } recordId)
+                {
+                    <span> · <RecordLink Kind="@t.RecordKind" Id="recordId" Label="@t.RecordLabel" /></span>
+                }
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    private readonly DateOnly today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+
+    [Parameter, EditorRequired]
+    public IEnumerable<TaskInfo> Tasks { get; set; } = [];
+
+    [Parameter] public bool ShowRecord { get; set; }
+}
