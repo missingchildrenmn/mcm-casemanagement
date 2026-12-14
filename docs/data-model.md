@@ -623,6 +623,21 @@ shows each pair, their cases (number, status, category, lead, role) and what mat
 "related cases" links one case of each person (LINK-4). The match functions run with JIT
 compilation off: the planner otherwise compiles them at a cost far above the query's.
 
+**person_merge** (built in 0030): kept person, merged person (once), reason, the possible
+connection it settled (if any), merged by, merged at (PER-6). Never changed or deleted. A Director
+who can see both records in full, neither their own, merges them from the **Merge records** page
+(from the person's page or a possible connection); `mcm.merge_people` does it in one transaction:
+every foreign key that points at `person` (found from the catalog, so later tables are covered)
+moves to the kept record, after duplicates of the kept record's own rows (language, skill, the same
+part on the same case, the same file link) are removed. The merged name becomes an "other" name of
+the kept record; a missing birth date, gender or interpreter flag is filled from the merged record
+and its notes are appended. The merged record stays with `merged_into` set, out of search and
+lists, and an old link to it leads to the kept record. Refused when both records belong to app
+users, both have a missing-person profile on the same case, or the merged one has background
+findings on a case part the kept one also has. The pair's possible connection is marked "same
+person", its alerts are read, and the kept record is checked again for matches. The kept record's
+history includes the merged record's.
+
 ### Previously encountered persons (PEPs)
 
 **pep**: person, designated by, designated at, reason, closed by, closed at,

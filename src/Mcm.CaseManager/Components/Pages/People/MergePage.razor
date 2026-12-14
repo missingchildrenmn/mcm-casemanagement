@@ -16,7 +16,13 @@
 {
     <div class="alert alert-warning">@error</div>
 }
-@if (preview is null && error is null)
+@if (A is not null && B is null)
+{
+    <p>Choose the other record of the same person.</p>
+    <PersonPicker Label="The other record" OnChosen="c => ChooseOther(c.Id)" />
+    <a class="btn btn-link px-0" href="people/@A">Cancel</a>
+}
+else if (preview is null && error is null)
 {
     <p>Loading…</p>
 }
@@ -67,7 +73,7 @@ else if (preview is not null)
         <button type="submit" class="btn btn-danger" disabled="@(busy || kept is null || string.IsNullOrWhiteSpace(reason))">
             @(busy ? "Merging…" : "Merge the records")
         </button>
-        <a class="btn btn-link" href="@(Back ?? "connections")">Cancel</a>
+        <a class="btn btn-link" href="@CancelHref">Cancel</a>
     </form>
 }
 
@@ -82,15 +88,22 @@ else if (preview is not null)
     private string? reason;
     private bool busy;
 
+    // Only a path inside the app, so the link can't lead somewhere else.
+    private string CancelHref => Back is { Length: > 0 } back && !back.Contains(':') && !back.StartsWith('/') && !back.StartsWith('\\')
+        ? back
+        : "connections";
+
     protected override async Task OnParametersSetAsync()
     {
         error = null;
         preview = null;
-        if (A is not { } a || B is not { } b)
+        if (A is null)
         {
             error = "Choose two records to merge.";
             return;
         }
+        if (A is not { } a || B is not { } b)
+            return;
         try
         {
             preview = await PreviewPortal.PortalFetchAsync(a, b);
@@ -100,6 +113,12 @@ else if (preview is not null)
         {
             error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
+    }
+
+    private void ChooseOther(Guid? other)
+    {
+        if (other is { } b && A is { } a)
+            Navigation.NavigateTo($"people/merge?a={a}&b={b}");
     }
 
     private async Task MergeAsync()

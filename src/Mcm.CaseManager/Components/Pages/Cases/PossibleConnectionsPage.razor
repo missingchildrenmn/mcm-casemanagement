@@ -108,6 +108,10 @@ else if (list is not null)
                             <div class="d-flex flex-wrap gap-2 align-items-end">
                                 <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy"
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.SamePerson)">Same person</button>
+                                @if (CanMerge(m))
+                                {
+                                    <a class="btn btn-outline-danger btn-sm merge-link" href="people/merge?a=@m.PersonA.Id&b=@m.PersonB.Id">Same person: merge the records…</a>
+                                }
                                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.NotSame)">Not the same person</button>
                                 @if (m.PersonA.Cases.Any(c => c.CanSee) && m.PersonB.Cases.Any(c => c.CanSee))
@@ -143,6 +147,10 @@ else if (list is not null)
                         <span class="fw-semibold">@MatchText.Decision(m.Status)</span>
                         by @(m.DecidedByName ?? "—")@(m.DecidedAt is { } at ? ", " + AccessText.When(at) : "")@(m.Note is null ? "" : ": " + m.Note)
                     </p>
+                    @if (m.Status == MatchDecisions.SamePerson && CanMerge(m))
+                    {
+                        <a class="btn btn-outline-danger btn-sm mt-2 merge-link" href="people/merge?a=@m.PersonA.Id&b=@m.PersonB.Id">Merge the records…</a>
+                    }
                 }
             </div>
         </article>
@@ -150,6 +158,9 @@ else if (list is not null)
 }
 
 @code {
+    // PER-6: only two records still standing and both open to the Director can be merged.
+    private static bool CanMerge(MatchCandidateInfo m) => m.PersonA.CanSee && m.PersonB.CanSee && !m.PersonA.Merged && !m.PersonB.Merged;
+
     private PossibleConnections? list;
     private string? error;
     private bool decided;

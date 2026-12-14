@@ -67,6 +67,12 @@ BEGIN
         RAISE EXCEPTION 'Both records have the same part in a case and the merged one has background findings on it.' USING ERRCODE = 'check_violation';
     END IF;
 
+    -- Only the pair's own possible connection is recorded with the merge.
+    p_candidate := (SELECT m.id FROM mcm.match_candidate m
+                     WHERE m.id = p_candidate
+                       AND least(m.person_a, m.person_b) = least(p_kept, p_merged)
+                       AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged));
+
     -- Settle collisions with the kept person's own rows.
     DELETE FROM mcm.person_language m USING mcm.person_language k
      WHERE m.person_id = p_merged AND k.person_id = p_kept AND k.language_id = m.language_id;
@@ -101,9 +107,16 @@ BEGIN
     END IF;
     -- What the kept record lacks comes from the merged one; differences are kept in the notes.
     UPDATE mcm.person
-       SET birth_date = coalesce(v_kept.birth_date, CASE WHEN v_kept.birth_year IS NULL THEN v_merged.birth_date END),
-           birth_year = CASE WHEN v_kept.birth_date IS NULL AND v_kept.birth_year IS NULL AND v_merged.birth_date IS NULL
-                             THEN v_merged.birth_year ELSE v_kept.birth_year END,
+       -- A full date of birth from the merged record replaces a bare year that agrees with it.
+       SET birth_date = CASE WHEN v_kept.birth_date IS NULL
+                              AND (v_kept.birth_year IS NULL OR v_kept.birth_year = extract(year FROM v_merged.birth_date))
+                             THEN v_merged.birth_date ELSE v_kept.birth_date END,
+           birth_year = CASE WHEN v_kept.birth_date IS NULL AND v_merged.birth_date IS NOT NULL
+                              AND (v_kept.birth_year IS NULL OR v_kept.birth_year = extract(year FROM v_merged.birth_date))
+                             THEN NULL
+                             WHEN v_kept.birth_date IS NULL AND v_kept.birth_year IS NULL
+                             THEN v_merged.birth_year
+                             ELSE v_kept.birth_year END,
            gender = coalesce(v_kept.gender, v_merged.gender),
            interpreter_needed = v_kept.interpreter_needed OR v_merged.interpreter_needed,
            notes = nullif(concat_ws(E'\n\n', nullif(btrim(v_kept.notes), ''),
