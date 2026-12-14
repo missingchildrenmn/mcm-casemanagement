@@ -68,6 +68,7 @@ public static class CaseTimelineKinds
     public const string Task = "task";
     public const string Consent = "consent";
     public const string Publicity = "publicity";
+    public const string Referral = "referral";
 }
 
 /// <param name="At">When it happened, in UTC; for <paramref name="DateOnly"/> entries the start of that day in America/Chicago (listed after that day's timed entries).</param>

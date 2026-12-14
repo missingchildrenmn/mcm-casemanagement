@@ -1,0 +1,255 @@
+@page "/cases/{CaseId:guid}/referrals/new"
+@page "/inquiries/{InquiryId:guid}/referrals/new"
+@page "/referrals/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Referrals
+@using Mcm.CaseManager.Business.Tasks
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<ReferralEdit> ReferralPortal
+@inject IDataPortal<ReferralContactList> ContactPortal
+@inject IDataPortal<TaskList> TaskPortal
+@inject Csla.Blazor.ViewModel<ReferralEdit> vm
+@inject NavigationManager Navigation
+
+@* REF-1: a referral from a case or inquiry to an organization; REF-2: its follow-up tasks. *@
+
+<PageTitle>@(Id is null ? "New referral" : "Referral") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(Id is null ? "New referral" : "Referral")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="@BackUrl">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var r = vm.Model;
+    <h1>@(r.IsNew ? "New referral" : $"Referral to {r.OrganizationName}")</h1>
+    <p class="text-muted">From @(r.CaseId is null ? "inquiry" : "case") <a href="@BackUrl">@r.ParentNumber</a>.@(r.IsNew ? "" : $" Recorded by {r.RecordedByName ?? "—"}.")</p>
+    @if (!r.CanEdit)
+    {
+        <div class="alert alert-info" role="note">You can see this referral but not change it.</div>
+    }
+
+    <form class="referral-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!r.CanEdit)">
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => r.OrganizationId)"
+                             Items="Choices(r.Organizations.Choices, r.OrganizationId, r.OrganizationName)" EmptyText="Choose…" />
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => r.ContactPersonId)"
+                             Items="Choices(contacts?.Choices ?? [], r.ContactPersonId, r.ContactName)" EmptyText="Not recorded" />
+            </div>
+            @if (r.Organizations.Count == 0)
+            {
+                <p class="text-muted small">There are no organizations yet: ask the Administrator to add one.</p>
+            }
+            @if (!string.IsNullOrEmpty(r.OrganizationId) && contacts is { Count: 0 })
+            {
+                <p class="form-text">Nobody is recorded at this organization yet. To name a contact, add the organization to their record first.</p>
+            }
+            <div class="row g-3">
+                <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => r.ReferredOn)" />
+                <ChoiceField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => r.Status)" Items="ReferralStatuses.All" />
+            </div>
+            @if (r.StatusChanged)
+            {
+                <TextField Class="mb-3" Property="vm.GetPropertyInfo(() => r.StatusNote)" Hint="Optional: kept in the status history." />
+            }
+            <TextField Property="vm.GetPropertyInfo(() => r.Reason)" Rows="3" />
+            <TextField Property="vm.GetPropertyInfo(() => r.Outcome)" Rows="3" />
+            @if (!r.IsNew)
+            {
+                <p class="form-text">Referrals are never deleted. A correction is an edit; the earlier text is kept in the audit log.</p>
+            }
+
+            @if (saveError is not null)
+            {
+                <div class="alert alert-danger" role="alert">@saveError</div>
+            }
+        </fieldset>
+        <div class="form-actions">
+            @if (r.CanEdit)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-outline-secondary" href="@BackUrl">@(r.CanEdit ? "Cancel" : "Back")</a>
+            @if (r.CanEdit && !r.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+
+    @if (!r.IsNew)
+    {
+        <section class="mt-4 referral-history">
+            <h2 class="h5">Status history</h2>
+            <ul class="list-unstyled small mb-0">
+                @foreach (var h in r.History)
+                {
+                    <li>
+                        @InquiryText.DateTime(h.ChangedAt) ·
+                        @(h.FromStatus is null ? $"Recorded as {ReferralStatuses.DisplayName(h.ToStatus).ToLowerInvariant()}"
+                            : $"{ReferralStatuses.DisplayName(h.FromStatus)} → {ReferralStatuses.DisplayName(h.ToStatus)}")
+                        by @(h.ChangedBy ?? "—")@(string.IsNullOrWhiteSpace(h.Note) ? "" : $": {h.Note}")
+                    </li>
+                }
+            </ul>
+        </section>
+
+        <section class="mt-4 referral-tasks">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Follow-up tasks</h2>
+                <a class="btn btn-outline-primary btn-sm" href="tasks/new?on=@RecordRef.Referral&record=@r.Id">Add a follow-up task</a>
+            </div>
+            @if (taskError is not null)
+            {
+                <div class="alert alert-warning">@taskError</div>
+            }
+            else if (tasks is { Count: > 0 })
+            {
+                <TaskTable Tasks="tasks" />
+            }
+            else if (tasks is not null)
+            {
+                <p class="text-muted">None.</p>
+            }
+        </section>
+
+        <RecordHistoryPanel Kind="referral" Id="r.Id" />
+    }
+}
+
+@code {
+    [Parameter] public Guid? CaseId { get; set; }
+    [Parameter] public Guid? InquiryId { get; set; }
+    [Parameter] public Guid? Id { get; set; }
+
+    private ReferralContactList? contacts;
+    private string? contactsFor;
+    private TaskList? tasks;
+    private string? loadError;
+    private string? saveError;
+    private string? taskError;
+    private bool saving;
+
+    private string BackUrl => (vm.Model?.CaseId ?? CaseId) is { } caseId ? $"cases/{caseId}"
+        : (vm.Model?.InquiryId ?? InquiryId) is { } inquiryId ? $"inquiries/{inquiryId}" : "cases";
+
+    /// <summary>The list's entries, plus the saved one if it is no longer offered.</summary>
+    private static IReadOnlyList<(string Value, string Display)> Choices(IReadOnlyList<(string Value, string Display)> list, string? current, string? currentName)
+    {
+        var items = list.ToList();
+        if (!string.IsNullOrEmpty(current) && items.All(i => i.Value != current))
+            items.Insert(0, (current, (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
+        return items;
+    }
+
+    /// <summary>The page serves three routes: a parameter a route doesn't give mustn't keep the last page's value.</summary>
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        Id = null;
+        CaseId = null;
+        InquiryId = null;
+        return base.SetParametersAsync(parameters);
+    }
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReferralEdit.OrganizationId))
+                await LoadContactsAsync(clearIfGone: true);
+            await InvokeAsync(StateHasChanged);
+        };
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = saveError = taskError = null;
+        contacts = null;
+        contactsFor = null;
+        tasks = null;
+        await vm.RefreshAsync(async () => Id is { } id ? await ReferralPortal.PortalFetchAsync(id)
+            : CaseId is { } caseId ? await ReferralPortal.PortalCreateAsync(RecordRef.Case, caseId)
+            : await ReferralPortal.PortalCreateAsync(RecordRef.Inquiry, InquiryId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        await LoadContactsAsync(clearIfGone: false);
+        if (Id is { } referralId)
+        {
+            try
+            {
+                tasks = await TaskPortal.PortalFetchAsync(TaskListKind.ForRecord, RecordRef.Referral, referralId);
+            }
+            catch (DataPortalException ex)
+            {
+                taskError = UiMessages.For(ex, "The tasks couldn't be loaded.");
+            }
+        }
+    }
+
+    /// <summary>The contact choices follow the organization chosen; a contact who isn't at the new one is cleared.</summary>
+    private async Task LoadContactsAsync(bool clearIfGone)
+    {
+        var model = vm.Model;
+        if (model is null || model.OrganizationId == contactsFor)
+            return;
+        var requested = model.OrganizationId;
+        contactsFor = requested;
+        contacts = null;
+        if (Guid.TryParse(requested, out var organizationId))
+        {
+            ReferralContactList? loaded = null;
+            try
+            {
+                loaded = await ContactPortal.PortalFetchAsync(organizationId, model.IsNew ? Guid.Empty : model.Id);
+            }
+            catch (DataPortalException)
+            {
+                // The contact is optional: the rest of the form still works without the choices.
+            }
+            // The organization changed again while this loaded: the later load fills the list.
+            if (contactsFor != requested)
+                return;
+            contacts = loaded;
+        }
+        // Only a list that loaded tells who isn't there; with no organization, nobody is.
+        var gone = string.IsNullOrEmpty(model.OrganizationId)
+            || contacts is not null && contacts.All(c => c.Id.ToString() != model.ContactPersonId);
+        if (clearIfGone && !string.IsNullOrEmpty(model.ContactPersonId) && gone)
+            model.ContactPersonId = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { CanEdit: true } || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo(BackUrl);
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

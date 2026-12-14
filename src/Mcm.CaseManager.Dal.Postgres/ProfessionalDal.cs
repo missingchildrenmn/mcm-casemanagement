@@ -50,8 +50,31 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
             SELECT {NoteColumns} FROM mcm.professional_note n JOIN mcm.app_user u ON u.id = n.written_by
              WHERE n.person_id = @personId ORDER BY n.written_at DESC
             """, new { personId, userId = s.UserId }, ct));
+        var contacts = await s.Connection.QuerySingleAsync<ContactsRow>(s.Command("""
+            WITH items AS (
+                SELECT 'case' AS kind, cp.case_id AS id,
+                       coalesce(cp.from_on, (cp.created_at AT TIME ZONE 'America/Chicago')::date) AS on_date
+                  FROM mcm.case_participant cp
+                 WHERE cp.person_id = @personId AND mcm.can_see_case(@userId, cp.case_id)
+                UNION ALL
+                SELECT 'referral', r.id, r.referred_on
+                  FROM mcm.referral r
+                 WHERE r.contact_person_id = @personId AND mcm.can_see_referral(@userId, r.id)
+                UNION ALL
+                SELECT 'activity', a.id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date
+                  FROM mcm.activity a
+                 WHERE a.interpreter_person_id = @personId AND mcm.can_see_activity(@userId, a.id))
+            SELECT (count(DISTINCT id) FILTER (WHERE kind = 'case'))::int AS "Cases",
+                   (count(*) FILTER (WHERE kind = 'referral'))::int AS "Referrals",
+                   (count(*) FILTER (WHERE kind = 'activity'))::int AS "Activities",
+                   min(on_date) AS "First", max(on_date) AS "Last"
+              FROM items
+            """, new { personId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return new PersonProfessionalData([.. connections.Select(c => c.ToData())], [.. notes.Select(n => n.ToData())], canEdit.Value);
+        return new PersonProfessionalData([.. connections.Select(c => c.ToData())], [.. notes.Select(n => n.ToData())], canEdit.Value,
+            new ProfessionalContactsData(contacts.Cases, contacts.Referrals, contacts.Activities,
+                contacts.First is { } first ? DateOnly.FromDateTime(first) : null,
+                contacts.Last is { } last ? DateOnly.FromDateTime(last) : null));
     }
 
     public async Task<PersonOrganizationData?> GetConnectionAsync(Guid id, CancellationToken ct = default)
@@ -343,5 +366,14 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
         public Guid PersonOrganizationId { get; set; }
         public string Kind { get; set; } = string.Empty;
         public string Value { get; set; } = string.Empty;
+    }
+
+    private sealed class ContactsRow
+    {
+        public int Cases { get; set; }
+        public int Referrals { get; set; }
+        public int Activities { get; set; }
+        public DateTime? First { get; set; }
+        public DateTime? Last { get; set; }
     }
 }

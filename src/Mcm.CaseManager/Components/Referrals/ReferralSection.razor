@@ -1,0 +1,81 @@
+@using Mcm.CaseManager.Business.Referrals
+@inject IDataPortal<ReferralList> ReferralPortal
+
+@* REF-1: the referrals made from a case or inquiry, newest first. *@
+
+<section class="mt-4 referrals">
+    <div class="d-flex align-items-center gap-2 mb-2">
+        <h2 class="h5 mb-0 me-auto">Referrals</h2>
+        @if (CanEdit)
+        {
+            <a class="btn btn-outline-primary btn-sm" href="@(Kind == RecordRef.Case ? "cases" : "inquiries")/@Id/referrals/new">Make a referral…</a>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    else if (referrals is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (referrals.Count == 0)
+    {
+        <p class="text-muted small mb-0">None yet.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle referral-table">
+                <thead>
+                    <tr><th>Date</th><th>To</th><th>Contact</th><th>Status</th><th>Reason</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in referrals)
+                    {
+                        <tr>
+                            <td class="text-nowrap"><a href="referrals/@r.Id">@r.ReferredOn.ToString("MMM d, yyyy")</a></td>
+                            <td>@r.OrganizationName</td>
+                            <td>@(r.ContactName ?? "—")</td>
+                            <td>@ReferralStatuses.DisplayName(r.Status)</td>
+                            <td class="small">@Short(r.Reason)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>case or inquiry.</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+
+    /// <summary>The user may add referrals (the save checks again).</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
+
+    private ReferralList? referrals;
+    private string? error;
+    private (string, Guid)? loadedFor;
+
+    private static string Short(string? text)
+        => string.IsNullOrWhiteSpace(text) ? "—" : text.Length <= 120 ? text : text[..120] + "…";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == (Kind, Id))
+            return;
+        loadedFor = (Kind, Id);
+        referrals = null;
+        error = null;
+        try
+        {
+            referrals = await ReferralPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The referrals couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+    }
+}

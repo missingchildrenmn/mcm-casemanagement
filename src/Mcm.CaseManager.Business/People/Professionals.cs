@@ -115,6 +115,15 @@ public partial class PersonProfessional : ReadOnlyBase<PersonProfessional>
     /// <summary>The user may change the person's connections.</summary>
     public partial bool CanEdit { get; private set; }
 
+    /// <summary>Contacts counted from what is recorded and visible to the user (PRO-2, PRO-4).</summary>
+    public partial int ContactCases { get; private set; }
+    public partial int ContactReferrals { get; private set; }
+    public partial int ContactActivities { get; private set; }
+    public partial DateTime? FirstContact { get; private set; }
+    public partial DateTime? LastContact { get; private set; }
+
+    public int ContactTotal => ContactCases + ContactReferrals + ContactActivities;
+
     public bool IsProfessional => Connections.Count > 0;
 
     [ObjectAuthorizationRules]
@@ -131,6 +140,11 @@ public partial class PersonProfessional : ReadOnlyBase<PersonProfessional>
         LoadProperty(ConnectionsProperty, await connectionPortal.FetchChildAsync(data.Connections));
         LoadProperty(NotesProperty, await notePortal.FetchChildAsync(data.Notes));
         LoadProperty(CanEditProperty, data.CanEdit);
+        LoadProperty(ContactCasesProperty, data.Contacts.Cases);
+        LoadProperty(ContactReferralsProperty, data.Contacts.Referrals);
+        LoadProperty(ContactActivitiesProperty, data.Contacts.Activities);
+        LoadProperty(FirstContactProperty, data.Contacts.First?.ToDateTime(TimeOnly.MinValue));
+        LoadProperty(LastContactProperty, data.Contacts.Last?.ToDateTime(TimeOnly.MinValue));
     }
 }
 
@@ -274,7 +288,7 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
         ReadProperty(VersionProperty));
 
     /// <summary>A Guid-string choice: a Guid, or empty when not required.</summary>
-    private sealed class GuidChoiceRule : BusinessRule
+    internal sealed class GuidChoiceRule : BusinessRule
     {
         private readonly bool _required;
         private readonly string _message;

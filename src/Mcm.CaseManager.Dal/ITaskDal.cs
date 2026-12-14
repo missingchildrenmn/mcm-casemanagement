@@ -42,6 +42,9 @@ public sealed record RecordRef(string Kind, Guid Id)
     /// <summary>Publicity about a case (CASE-19): its files are the copies.</summary>
     public const string Publicity = "publicity";
 
+    /// <summary>A referral (REF-2): only to list its follow-up tasks; a task itself is linked to the referral's case or inquiry.</summary>
+    public const string Referral = "referral";
+
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId)
         => personId is { } p ? new(Person, p)
          : inquiryId is { } i ? new(Inquiry, i)
@@ -83,7 +86,9 @@ public sealed record TaskData(
     string? CreatedByName,
     long Version,
     Guid? PublicityId = null,
-    string? PublicityLabel = null);
+    string? PublicityLabel = null,
+    Guid? ReferralId = null,
+    string? ReferralLabel = null);
 
 public enum TaskListKind
 {

@@ -102,5 +102,6 @@ public partial class CaseTimeline : ReadOnlyBase<CaseTimeline>
         (CaseTimelineKinds.Task, "task"),
         (CaseTimelineKinds.Consent, "consent"),
         (CaseTimelineKinds.Publicity, "publicity"),
+        (CaseTimelineKinds.Referral, "referral"),
     ];
 }

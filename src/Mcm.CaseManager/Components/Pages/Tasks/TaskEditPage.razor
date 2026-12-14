@@ -33,6 +33,11 @@ else
                 @* CASE-30 *@
                 <span class="d-block">Take down <a href="publicity/@publicityId">@(t.PublicityLabel ?? "the publicity")</a>: marking this task done records its end date.</span>
             }
+            @if (t.ReferralId is { } referralId)
+            {
+                @* REF-2 *@
+                <span class="d-block">Follow-up on <a href="referrals/@referralId">@(t.ReferralLabel ?? "a referral")</a>.</span>
+            }
         }
         else
         {
@@ -118,7 +123,8 @@ else
     private string? note;
     private bool saving;
 
-    private string BackUrl => vm.Model?.RecordId is { } recordId && RecordLinks.Href(vm.Model.RecordKind, recordId) is { Length: > 0 } href
+    private string BackUrl => vm.Model?.ReferralId is { } referralId ? $"referrals/{referralId}"
+        : vm.Model?.RecordId is { } recordId && RecordLinks.Href(vm.Model.RecordKind, recordId) is { Length: > 0 } href
         ? href
         : "tasks";
 

@@ -51,6 +51,25 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
                 }
             </ul>
 
+            @* PRO-2, PRO-4: counted from what is recorded, over what this user may see. *@
+            <p class="small contact-count mb-0">
+                @if (data.ContactTotal == 0)
+                {
+                    <span>No recorded contacts that you can see.</span>
+                }
+                else
+                {
+                    <span>
+                        Contacts you can see: @Plural(data.ContactCases, "case", "cases"), @Plural(data.ContactReferrals, "referral", "referrals"),
+                        @Plural(data.ContactActivities, "activity interpreted", "activities interpreted")
+                        @if (data.FirstContact is { } first && data.LastContact is { } last)
+                        {
+                            <span> · @first.ToString("M/d/yyyy")@(first == last ? "" : $"–{last:M/d/yyyy}")</span>
+                        }
+                    </span>
+                }
+            </p>
+
             <h3 class="h6 mt-3">General notes</h3>
             <p class="text-muted small">
                 What is useful to know when working with them, shared with everyone who uses the directory.
@@ -99,6 +118,8 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
 }
 
 @code {
+    private static string Plural(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
     [Parameter, EditorRequired] public Guid PersonId { get; set; }
 
     private PersonProfessional? data;

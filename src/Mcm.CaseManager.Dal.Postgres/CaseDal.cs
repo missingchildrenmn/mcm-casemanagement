@@ -397,6 +397,19 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                        nullif(x.where_ran, ''), NULL, x.id, 12
                   FROM mcm.publicity x JOIN mcm.publicity_type t ON t.id = x.type_id
                  WHERE x.case_id = @caseId AND x.ended_on IS NOT NULL
+                UNION ALL
+                SELECT x.referred_on::timestamp AT TIME ZONE 'America/Chicago', true, 'referral', 'Referred to ' || g.name,
+                       left(x.reason, 200), x.recorded_by, x.id, 13
+                  FROM mcm.referral x JOIN mcm.organization g ON g.id = x.organization_id
+                 WHERE x.case_id = @caseId
+                UNION ALL
+                SELECT h.changed_at, false, 'referral',
+                       'Referral to ' || g.name || ' ' || CASE h.to_status WHEN 'sent' THEN 'sent again' ELSE h.to_status END,
+                       left(h.note, 200), h.changed_by, x.id, 14
+                  FROM mcm.referral_status_history h
+                  JOIN mcm.referral x ON x.id = h.referral_id
+                  JOIN mcm.organization g ON g.id = x.organization_id
+                 WHERE x.case_id = @caseId AND h.from_status IS NOT NULL
             )
             SELECT e.at AS "At", e.date_only AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
                    u.display_name AS "Who", e.link_id AS "LinkId"

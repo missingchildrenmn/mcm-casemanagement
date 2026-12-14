@@ -13,6 +13,11 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
              WHEN {@case} IS NOT NULL THEN (SELECT c.number FROM mcm.case_file c WHERE c.id = {@case}) END
         """;
 
+    /// <summary>"Referral to (organization)", for a follow-up task (REF-2).</summary>
+    internal static string ReferralLabelSql(string referral) => $"""
+        (SELECT 'Referral to ' || g.name FROM mcm.referral r JOIN mcm.organization g ON g.id = r.organization_id WHERE r.id = {referral})
+        """;
+
     private static readonly string ListColumns = $"""
         t.id AS "Id", t.title AS "Title", t.owner_user_id AS "OwnerUserId", o.display_name AS "OwnerName",
         t.due_on AS "DueOn", t.priority AS "Priority", t.status AS "Status",
@@ -27,7 +32,8 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
             SELECT {ListColumns}, t.notes AS "Notes", t.completed_at AS "CompletedAt",
                    cu.display_name AS "CompletedByName", t.completion_note AS "CompletionNote",
                    cr.display_name AS "CreatedByName", t.xmin::text::bigint AS "Version",
-                   t.publicity_id AS "PublicityId", mcm.team_record_label('publicity', t.publicity_id) AS "PublicityLabel"
+                   t.publicity_id AS "PublicityId", mcm.team_record_label('publicity', t.publicity_id) AS "PublicityLabel",
+                   t.referral_id AS "ReferralId", {ReferralLabelSql("t.referral_id")} AS "ReferralLabel"
               FROM mcm.task t
               JOIN mcm.app_user o ON o.id = t.owner_user_id
               LEFT JOIN mcm.app_user cu ON cu.id = t.completed_by
@@ -44,12 +50,19 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         await using var s = await sessions.BeginAsync(ct);
         await EnsureRecordVisibleAsync(s, task.Record, ct);
         await EnsureOwnerAsync(s, task.OwnerUserId, task.Record, ct);
+        // A follow-up task names a referral the user may see, on the task's own case or inquiry (REF-2).
+        if (task.ReferralId is { } referralId && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.referral r
+                                WHERE r.id = @referralId AND mcm.can_see_referral(@userId, r.id)
+                                  AND r.case_id IS NOT DISTINCT FROM @CaseId AND r.inquiry_id IS NOT DISTINCT FROM @InquiryId)
+                """, new { referralId, userId = s.UserId, task.Record?.CaseId, task.Record?.InquiryId }, ct)))
+            throw new RecordNotFoundException("That referral doesn't exist, or you can't see it.");
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.task (title, notes, owner_user_id, due_on, priority, status, person_id, inquiry_id, case_id,
-                                  created_by_user, completed_at, completed_by, completion_note)
+                                  created_by_user, completed_at, completed_by, completion_note, referral_id)
             VALUES (@Title, @Notes, @OwnerUserId, @DueOn::date, @Priority, @Status, @PersonId, @InquiryId, @CaseId,
                     @userId, CASE WHEN @Status <> 'open' THEN now() END, CASE WHEN @Status <> 'open' THEN @userId END,
-                    @CompletionNote)
+                    @CompletionNote, @ReferralId)
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
             """, Args(task, s.UserId), ct));
         await s.CommitAsync(ct);
@@ -105,7 +118,7 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
                 "t.due_on NULLS LAST, CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, t.created_at"),
             TaskListKind.ForRecord => ("""
                 (t.person_id = @recordId AND @kind = 'person' OR t.inquiry_id = @recordId AND @kind = 'inquiry'
-                 OR t.case_id = @recordId AND @kind = 'case')
+                 OR t.case_id = @recordId AND @kind = 'case' OR t.referral_id = @recordId AND @kind = 'referral')
                 """, "t.status <> 'open', t.due_on NULLS LAST, t.created_at"),
             _ => throw new ArgumentOutOfRangeException(nameof(criteria)),
         };
@@ -190,6 +203,7 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
             t.Record?.CaseId,
             t.CompletionNote,
             t.Version,
+            t.ReferralId,
         });
         args.Add("userId", userId);
         return args;
@@ -222,10 +236,12 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         public long Version { get; set; }
         public Guid? PublicityId { get; set; }
         public string? PublicityLabel { get; set; }
+        public Guid? ReferralId { get; set; }
+        public string? ReferralLabel { get; set; }
 
         public TaskData ToData() => new(Id, Title, Notes, OwnerUserId, OwnerName, Date(DueOn), Priority, Status,
             RecordRef.From(PersonId, InquiryId, CaseId), RecordLabel,
             CompletedAt is { } at ? InquiryDal.Utc(at) : null, CompletedByName, CompletionNote, CreatedByName, Version,
-            PublicityId, PublicityLabel);
+            PublicityId, PublicityLabel, ReferralId, ReferralLabel);
     }
 }

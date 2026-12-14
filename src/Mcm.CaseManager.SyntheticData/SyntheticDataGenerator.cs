@@ -14,7 +14,7 @@ namespace Mcm.CaseManager.SyntheticData;
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
     public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0,
-        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0, int CaseTags = 0, int Professionals = 0, int CaseActivities = 0);
+        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0, int CaseTags = 0, int Professionals = 0, int CaseActivities = 0, int Referrals = 0);
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -52,7 +52,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var addCaseTags = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.case_tag", cancellationToken: ct)) == 0;
         var addProfessionals = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.organization", cancellationToken: ct)) == 0;
         var addCaseActivities = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.activity WHERE case_id IS NOT NULL", cancellationToken: ct)) == 0;
-        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants && !addCaseTags && !addProfessionals && !addCaseActivities)
+        var addReferrals = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.referral", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants && !addCaseTags && !addProfessionals && !addCaseActivities && !addReferrals)
             return new Result(0, 0, 0, 0);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
@@ -85,10 +86,12 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var professionals = addProfessionals ? await SyntheticProfessionals.AddAsync(connection, tx, seed + 9, ct) : 0;
         // After the team (interpreters) and the cases.
         var caseActivities = addCaseActivities ? await SyntheticCaseActivities.AddAsync(connection, tx, seed + 10, ct) : 0;
+        // After the professionals (organizations and their people) and the cases.
+        var referrals = addReferrals ? await SyntheticReferrals.AddAsync(connection, tx, seed + 11, ct) : 0;
 
         await tx.CommitAsync(ct);
         return new Result(users, cases, assignments, people, inquiries, activities, tasks, files, tags, team, trainings, screenings, references,
-            incidents, milestones, participants, caseTags, professionals, caseActivities);
+            incidents, milestones, participants, caseTags, professionals, caseActivities, referrals);
     }
 
     private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(

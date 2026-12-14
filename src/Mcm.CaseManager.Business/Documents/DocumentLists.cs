@@ -118,7 +118,7 @@ public partial class DocumentLinkCommand : CommandBase<DocumentLinkCommand>
     [Execute]
     private async Task Execute(Guid documentId, string recordKind, Guid recordId, bool add, [Inject] IDocumentDal dal)
     {
-        var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
+        var record = new RecordRef(TaskValues.CheckLinkKind(recordKind), recordId);
         if (add)
             await dal.AddLinkAsync(documentId, record);
         else

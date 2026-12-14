@@ -184,6 +184,8 @@ else
         }
     </section>
 
+    @* Whoever may see an inquiry may add to it (mcm.can_edit_inquiry), so the button always shows. *@
+    <ReferralSection Kind="@Mcm.CaseManager.Dal.RecordRef.Inquiry" Id="q.Id" />
     <RecordTasksAndFiles Kind="@Mcm.CaseManager.Dal.RecordRef.Inquiry" Id="q.Id" />
     <RecordHistoryPanel Kind="inquiry" Id="q.Id" />
 

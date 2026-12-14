@@ -53,6 +53,11 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
 
     public partial string? PublicityLabel { get; private set; }
 
+    /// <summary>For a follow-up task (REF-2): the referral, on the task's case or inquiry.</summary>
+    public partial Guid? ReferralId { get; private set; }
+
+    public partial string? ReferralLabel { get; private set; }
+
     public partial DateTimeOffset? CompletedAt { get; private set; }
 
     public partial string? CompletedByName { get; private set; }
@@ -108,12 +113,29 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         await BusinessRules.CheckRulesAsync();
     }
 
-    /// <summary>A new task on a record the user may see (person, inquiry or case).</summary>
+    /// <summary>
+    /// A new task on a record the user may see (person, inquiry or case); or a follow-up task on
+    /// a referral (REF-2), which is linked to the referral's case or inquiry.
+    /// </summary>
     [Create]
     private async Task CreateForRecord(string recordKind, Guid recordId, [Inject] IUserContext user, [Inject] ITaskDal dal,
-            [Inject] IAuditDal audit)
+            [Inject] IReferralDal referrals, [Inject] IAuditDal audit)
     {
-        var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
+        Guid? referralId = null;
+        string? referralLabel = null;
+        if (TaskValues.CheckKind(recordKind) == RecordRef.Referral)
+        {
+            var referral = await referrals.GetAsync(recordId)
+                ?? throw new RecordNotFoundException("That referral doesn't exist, or you can't see it.");
+            referralId = referral.Id;
+            referralLabel = $"Referral to {referral.OrganizationName}";
+            // The screen names the referral.
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "referral", RecordIds: [referral.Id],
+                CaseId: referral.CaseId, Detail: "new task"));
+            recordKind = referral.CaseId is not null ? RecordRef.Case : RecordRef.Inquiry;
+            recordId = referral.CaseId ?? referral.InquiryId!.Value;
+        }
+        var record = new RecordRef(recordKind, recordId);
         var label = await dal.GetRecordLabelAsync(record)
             ?? throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
         // The new-task screen shows the record's name or number.
@@ -125,6 +147,8 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         LoadProperty(RecordLabelProperty, label);
         LoadProperty(PublicityIdProperty, null);
         LoadProperty(PublicityLabelProperty, null);
+        LoadProperty(ReferralIdProperty, referralId);
+        LoadProperty(ReferralLabelProperty, referralLabel);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -158,6 +182,8 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         LoadProperty(RecordLabelProperty, data.RecordLabel);
         LoadProperty(PublicityIdProperty, data.PublicityId);
         LoadProperty(PublicityLabelProperty, data.PublicityLabel);
+        LoadProperty(ReferralIdProperty, data.ReferralId);
+        LoadProperty(ReferralLabelProperty, data.ReferralLabel);
         LoadProperty(CompletedAtProperty, data.CompletedAt);
         LoadProperty(CompletedByNameProperty, data.CompletedByName);
         LoadProperty(CompletionNoteProperty, data.CompletionNote);
@@ -185,7 +211,8 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         ReadProperty(DueOnProperty) is { } due ? DateOnly.FromDateTime(due) : null,
         ReadProperty(PriorityProperty), ReadProperty(StatusProperty),
         ReadProperty(RecordKindProperty) is { } kind && ReadProperty(RecordIdProperty) is { } recordId ? new RecordRef(kind, recordId) : null,
-        null, null, null, HelpRequestEdit.Clean(ReadProperty(CompletionNoteProperty)), null, ReadProperty(VersionProperty));
+        null, null, null, HelpRequestEdit.Clean(ReadProperty(CompletionNoteProperty)), null, ReadProperty(VersionProperty),
+        ReferralId: ReadProperty(ReferralIdProperty));
 }
 
 /// <summary>The fixed value lists for tasks, as stored, with display names.</summary>
@@ -210,8 +237,15 @@ public static class TaskValues
         (StatusCancelled, "Cancelled"),
     ];
 
-    /// <summary>Accepts only the record kinds a task or document can be linked to.</summary>
+    /// <summary>Accepts only the record kinds a task can be on: a person, inquiry or case, or a referral for its follow-up tasks.</summary>
     public static string CheckKind(string kind) => kind switch
+    {
+        RecordRef.Person or RecordRef.Inquiry or RecordRef.Case or RecordRef.Referral => kind,
+        _ => throw new ArgumentException("A person, inquiry, case or referral is needed.", nameof(kind)),
+    };
+
+    /// <summary>Accepts only the record kinds a task or file is linked to: a person, inquiry or case.</summary>
+    public static string CheckLinkKind(string kind) => kind switch
     {
         RecordRef.Person or RecordRef.Inquiry or RecordRef.Case => kind,
         _ => throw new ArgumentException("A person, inquiry or case is needed.", nameof(kind)),
