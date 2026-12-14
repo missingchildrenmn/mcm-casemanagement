@@ -48,7 +48,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<DetailRow>(s.Command("""
             SELECT c.id AS "Id", c.number AS "Number", c.status AS "Status", c.opened_at AS "OpenedAt",
-                   c.closed_at AS "ClosedAt", oc.name AS "OpeningCategory", cc.name AS "CurrentCategory",
+                   c.closed_at AS "ClosedAt", oc.name AS "OpeningCategory", cc.name AS "CurrentCategory", c.current_category_id AS "CurrentCategoryId",
                    xc.name AS "ClosingCategory", c.missing_since AS "MissingSince", c.reported_on AS "ReportedOn",
                    c.located_on AS "LocatedOn", c.closure_reason AS "ClosureReason",
                    -- The source inquiry only for those who may see it (TEAM-10, TEAM-11).
@@ -89,7 +89,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             """, new { caseId }, ct));
         await s.CommitAsync(ct);
         return new CaseDetailData(row.Id, row.Number, row.Status, row.OpenedAt, row.ClosedAt, row.OpeningCategory,
-            row.CurrentCategory, row.ClosingCategory, TaskDal.Date(row.MissingSince), TaskDal.Date(row.ReportedOn),
+            row.CurrentCategory, row.CurrentCategoryId, row.ClosingCategory, TaskDal.Date(row.MissingSince), TaskDal.Date(row.ReportedOn),
             TaskDal.Date(row.LocatedOn), row.ClosureReason, row.InquiryId, row.InquiryNumber, row.CanEdit, row.IsDirector,
             row.Version,
             [.. assignments.Select(a => new CaseAssignmentData(a.Id, a.UserId, a.UserName, a.Access, a.IsLead, a.AssignedAt, a.AssignedBy, a.EndedAt))],
@@ -316,6 +316,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         public DateTime? ClosedAt { get; set; }
         public string OpeningCategory { get; set; } = string.Empty;
         public string CurrentCategory { get; set; } = string.Empty;
+        public Guid CurrentCategoryId { get; set; }
         public string? ClosingCategory { get; set; }
         public DateTime? MissingSince { get; set; }
         public DateTime? ReportedOn { get; set; }

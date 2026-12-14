@@ -21,6 +21,10 @@
                                 <a class="ms-1" href="admin/users/@userId">Open</a>
                             </AuthorizeView>
                         }
+                        @if (a.RecordType == "case" && a.RecordId is { } caseId && a.RecordLabel is not null)
+                        {
+                            <a class="ms-1" href="cases/@caseId">Open the case</a>
+                        }
                         @if (a.Kind is Mcm.CaseManager.Dal.AlertKinds.AccessLockout or Mcm.CaseManager.Dal.AlertKinds.SecondFactorLockout)
                         {
                             <a class="ms-1" href="admin/audit">Audit search</a>

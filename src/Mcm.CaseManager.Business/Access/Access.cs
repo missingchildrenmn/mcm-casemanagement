@@ -693,6 +693,9 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
         AlertKinds.AccessChange => $"Access changed: {RecordLabel ?? "a user"} (new user, account, roles, permissions or status).",
         AlertKinds.AccessLockout => "An account was locked out after 5 wrong access codes in an hour.",
         AlertKinds.SecondFactorReset => $"Second step reset: {RecordLabel ?? "a user"} sets up a new passkey or authenticator app at their next sign-in.",
+        AlertKinds.ClosureRequest => RecordLabel is null
+            ? "A case worker asked to close a case you can't open now."
+            : $"Closure requested for case {RecordLabel}: approve or decline it on the case.",
         AlertKinds.SecondFactorLockout => $"Second-factor codes locked: {RecordLabel ?? "a user"} (5 wrong authenticator-app codes in an hour).",
         _ => "Alert.",
     };

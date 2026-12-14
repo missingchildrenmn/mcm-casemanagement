@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAccessDal, AccessDal>();
         services.AddScoped<IIntakeDal, IntakeDal>();
         services.AddScoped<ICaseParticipantDal, CaseParticipantDal>();
+        services.AddScoped<ICaseStatusDal, CaseStatusDal>();
         services.AddScoped<ISecondFactorDal, SecondFactorDal>();
         return services;
     }

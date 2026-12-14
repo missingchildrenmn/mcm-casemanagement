@@ -435,6 +435,18 @@ updates to these rows, so the change log keeps their history.
 **case_closure_request**: case, requested by, requested at, reason, decision (approved,
 declined), decided by, decided at. Used while the closure-approval setting is on (CASE-7).
 
+Built in stage 8c (migration `0018_case_categories_tags_closure.sql`): `case_category_change`,
+`case_tag` and `case_closure_request` (with the closing category and a decision note; one waiting
+request per case). Every closure has a request row: while the `closure_needs_approval` setting
+is off, or when a Director who may manage the case closes it, the row is approved at once. A
+waiting request alerts the Directors (`closure_request`, linked to the case). The request's tag
+checklist (CASE-23) removes the unticked tags when the request is made. Reopening needs a reason
+and is done by a Director or by a member of the intake team with edit access to the case (case
+workers hold the intake role; an intake-only member can't reach a closed case until the case
+lookup of stage 9). Reopening clears the closing category and reason; the status history and the
+request rows keep them. Tag browsing lists the most-used tags first (cases carrying the tag or
+one under it now).
+
 **case_participant**: case, person, role on the case (subject, reporting party,
 parent/guardian, relative, friend, law-enforcement contact, other), from/to dates, notes, tip
 contact (yes/no; defaults to yes for the law-enforcement contact role, CASE-31).

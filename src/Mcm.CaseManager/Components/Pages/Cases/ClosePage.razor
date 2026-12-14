@@ -1,0 +1,138 @@
+@page "/cases/{CaseId:guid}/close"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<CaseClosureEdit> ClosurePortal
+@inject IDataPortal<CategoryChoiceList> CategoryPortal
+@inject Csla.Blazor.ViewModel<CaseClosureEdit> vm
+@inject NavigationManager Navigation
+
+@* CASE-7, CASE-13, CASE-23: closing a case, or asking a Director to. *@
+
+<PageTitle>Close the case · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Close the case</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="cases/@CaseId">Back to the case</a>
+}
+else if (vm.Model is null || categories is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.ClosesNow ? "Close" : "Ask to close") case @m.CaseNumber</h1>
+    @if (!m.ClosesNow)
+    {
+        <p class="small">A Director approves or declines the request; the case stays open until then.</p>
+    }
+    <form class="closure-form" @onsubmit="SaveAsync">
+        <TextField Property="vm.GetPropertyInfo(() => m.Reason)" Rows="3" />
+
+        @{ var category = vm.GetPropertyInfo(() => m.ClosingCategoryId); }
+        <div class="mb-3">
+            <label class="form-label" for="closing-category">Closing category</label>
+            <select id="closing-category" class="@(string.IsNullOrEmpty(category.ErrorText) ? "form-select" : "form-select is-invalid")"
+                    value="@(m.ClosingCategoryId ?? Guid.Empty)"
+                    @onchange="e => m.ClosingCategoryId = Guid.TryParse(e.Value as string, out var g) && g != Guid.Empty ? g : null">
+                <option value="@Guid.Empty">Choose…</option>
+                @foreach (var c in categories)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </select>
+            @if (categories.Find(m.ClosingCategoryId)?.Definition is { } definition)
+            {
+                <div class="form-text">@definition</div>
+            }
+            <div class="form-text">It starts as the case's current category; it can differ (CASE-13).</div>
+            <FieldMessages Property="category" />
+        </div>
+
+        <fieldset class="mb-3 closure-tags">
+            <legend class="h6">Review the tags (CASE-23)</legend>
+            @if (m.Tags.Count == 0)
+            {
+                <p class="text-muted small">The case has no tags.</p>
+            }
+            else
+            {
+                <p class="small text-muted">Untick a tag to remove it before the case closes.</p>
+                @foreach (var t in m.Tags)
+                {
+                    var id = "keep-" + t.TagId.ToString("N")[..8];
+                    <div class="form-check" @key="t.TagId">
+                        <input id="@id" class="form-check-input" type="checkbox" checked="@m.Keeps(t.TagId)"
+                               @onchange="e => m.SetKeep(t.TagId, e.Value is true)" />
+                        <label class="form-check-label" for="@id">Keep <strong>@t.Path</strong></label>
+                    </div>
+                }
+            }
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">
+                @(busy ? "Saving…" : m.ClosesNow ? "Close the case" : "Send the request")
+            </button>
+            <a class="btn btn-link" href="cases/@CaseId">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid CaseId { get; set; }
+
+    private CategoryChoiceList? categories;
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = null;
+        try
+        {
+            categories = await CategoryPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await ClosurePortal.PortalCreateAsync(CaseId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                Navigation.NavigateTo($"cases/{CaseId}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

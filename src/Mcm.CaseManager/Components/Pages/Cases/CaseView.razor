@@ -7,6 +7,12 @@
 @inject IDataPortal<EndAssignmentCommand> EndPortal
 @inject IDataPortal<SetLeadCommand> LeadPortal
 @inject IDataPortal<SetAssignmentAccessCommand> AccessPortal
+@inject IDataPortal<CategoryChoiceList> CategoryPortal
+@inject IDataPortal<ChangeCategoryCommand> CategoryChangePortal
+@inject IDataPortal<AddCaseTagCommand> AddTagPortal
+@inject IDataPortal<RemoveCaseTagCommand> RemoveTagPortal
+@inject IDataPortal<DecideClosureCommand> DecidePortal
+@inject IDataPortal<ReopenCaseCommand> ReopenPortal
 @inject Csla.Blazor.ViewModel<CaseEdit> vm
 
 @* CASE-3, CASE-7, CASE-8, CASE-26: the case record, its assignments and status history. *@
@@ -56,11 +62,15 @@ else
             @m.CurrentCategory
             @if (m.OpeningCategory != m.CurrentCategory)
             {
-                <span class="text-muted small">(opened as @m.OpeningCategory)</span>
+                <span class="text-muted small">&nbsp;(opened as @m.OpeningCategory)</span>
             }
             @if (m.ClosingCategory is not null)
             {
-                <span class="text-muted small">· closed as @m.ClosingCategory</span>
+                <span class="text-muted small">&nbsp;· closed as @m.ClosingCategory</span>
+            }
+            @if (m.CanEdit && m.IsOpen && !changingCategory)
+            {
+                <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="StartCategoryChangeAsync">Change…</button>
             }
         </dd>
         <dt>Lead contact</dt>
@@ -71,6 +81,65 @@ else
             <dd>@m.ClosureReason</dd>
         }
     </dl>
+
+    @if (changingCategory)
+    {
+        <div class="card card-body mb-3 category-change">
+            <h2 class="h6">Change the category (CASE-14)</h2>
+            @if (categories is null)
+            {
+                <p>Loading…</p>
+            }
+            else
+            {
+                <label class="form-label" for="new-category">New category</label>
+                <select id="new-category" class="form-select mb-1" @bind="newCategoryId">
+                    <option value="@Guid.Empty">Choose…</option>
+                    @foreach (var c in categories.Where(c => c.Id != m.CurrentCategoryId))
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </select>
+                @if (categories.Find(newCategoryId)?.Definition is { } definition)
+                {
+                    <div class="form-text mb-2">@definition</div>
+                }
+                <label class="form-label mt-2" for="category-reason">Reason</label>
+                <textarea id="category-reason" class="form-control mb-2" rows="2" @bind="categoryReason" @bind:event="oninput"></textarea>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(busy || newCategoryId == Guid.Empty || string.IsNullOrWhiteSpace(categoryReason))"
+                            @onclick="ChangeCategoryAsync">Change it</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => changingCategory = false">Cancel</button>
+                </div>
+            }
+            @if (statusError is not null)
+            {
+                <div class="alert alert-danger mt-2" role="alert">@statusError</div>
+            }
+        </div>
+    }
+
+    @if (m.ClosureRequests.Pending is { } pending)
+    {
+        <div class="alert alert-info closure-pending" role="status">
+            <p class="mb-1">
+                <strong>Closure requested</strong> by @(pending.RequestedBy ?? "—") on @AccessText.When(pending.RequestedAt):
+                @pending.Reason (closing category: @pending.ClosingCategory)
+            </p>
+            @if (m.CanDecideClosure)
+            {
+                <label class="form-label small mb-1" for="decision-note">Note (needed to decline)</label>
+                <input id="decision-note" class="form-control form-control-sm mb-2" @bind="decisionNote" @bind:event="oninput" />
+                <button type="button" class="btn btn-success btn-sm" disabled="@busy" @onclick="() => DecideAsync(pending.Id, true)">Approve and close</button>
+                <button type="button" class="btn btn-outline-danger btn-sm ms-1" disabled="@(busy || string.IsNullOrWhiteSpace(decisionNote))"
+                        @onclick="() => DecideAsync(pending.Id, false)">Decline</button>
+            }
+            else
+            {
+                <p class="mb-0 small">A Director approves or declines it.</p>
+            }
+        </div>
+    }
 
     <section class="mt-3 case-dates">
         <h2 class="h5">Key dates</h2>
@@ -197,6 +266,45 @@ else
                     </li>
                 }
             </ul>
+        }
+    </section>
+
+    <section class="mt-4 case-tags">
+        <h2 class="h5">Tags</h2>
+        @if (m.CanEdit)
+        {
+            <TagPicker Selected="currentTagIds" SelectedChanged="TagsChangedAsync" />
+        }
+        else if (!m.Tags.Current.Any())
+        {
+            <p class="text-muted">None.</p>
+        }
+        else
+        {
+            <div class="tag-chips">
+                @foreach (var t in m.Tags.Current)
+                {
+                    <span class="tag-chip" title="@t.Definition">@t.Path</span>
+                }
+            </div>
+        }
+        @if (m.Tags.Count > 0)
+        {
+            <details class="mt-2 tag-history">
+                <summary class="small">Tag history</summary>
+                <ul class="list-unstyled small mt-1">
+                    @foreach (var t in m.Tags.OrderByDescending(t => t.RemovedAt ?? t.AddedAt))
+                    {
+                        <li>
+                            @t.Path: added @AccessText.When(t.AddedAt) by @(t.AddedBy ?? "—")
+                            @if (t.RemovedAt is { } removed)
+                            {
+                                <span>, removed @AccessText.When(removed) by @(t.RemovedBy ?? "—")</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            </details>
         }
     </section>
 
@@ -337,11 +445,38 @@ else
     </section>
 
     <section class="mt-4 status-history">
-        <h2 class="h5">Status history</h2>
-        <ul class="list-unstyled small">
-            @foreach (var h in m.StatusHistory)
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">Status history</h2>
+            @if (m.IsOpen && m.CanEdit && m.ClosureRequests.Pending is null)
             {
-                <li>@AccessText.When(h.ChangedAt): @(h.FromStatus is null ? "opened" : h.ToStatus == "closed" ? "closed" : "reopened") by @(h.ChangedBy ?? "—")@(h.Reason is null ? "" : $": {h.Reason}")</li>
+                <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/close">
+                    @(!m.ClosureNeedsApproval || m.CanDecideClosure ? "Close the case…" : "Request closure…")
+                </a>
+            }
+            @if (m.CanReopen && !reopening)
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => reopening = true">Reopen…</button>
+            }
+        </div>
+        @if (reopening)
+        {
+            <div class="card card-body my-2 reopen-form">
+                <label class="form-label" for="reopen-reason">Why reopen it?</label>
+                <textarea id="reopen-reason" class="form-control mb-2" rows="2" @bind="reopenReason" @bind:event="oninput"></textarea>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reopenReason))" @onclick="ReopenAsync">Reopen</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => reopening = false">Cancel</button>
+                </div>
+            </div>
+        }
+        @if (statusError is not null && !changingCategory)
+        {
+            <div class="alert alert-danger my-2" role="alert">@statusError</div>
+        }
+        <ul class="list-unstyled small">
+            @foreach (var (at, text) in StatusLines(m))
+            {
+                <li>@AccessText.When(at): @text</li>
             }
         </ul>
     </section>
@@ -366,6 +501,16 @@ else
     private bool saving;
     private bool busy;
 
+    /// <summary>Status changes, category changes and declined closure requests, in time order.</summary>
+    private static IEnumerable<(DateTime At, string Text)> StatusLines(CaseEdit m)
+        => m.StatusHistory.Select(h => (h.ChangedAt,
+                $"{(h.FromStatus is null ? "opened" : h.ToStatus == "closed" ? "closed" : "reopened")} by {h.ChangedBy ?? "—"}{(h.Reason is null ? "" : $": {h.Reason}")}"))
+            .Concat(m.CategoryChanges.Select(x => (x.ChangedAt,
+                $"category changed from {x.FromCategory} to {x.ToCategory} by {x.ChangedBy ?? "—"}: {x.Reason}")))
+            .Concat(m.ClosureRequests.Where(r => r.Decision == ClosureDecisions.Declined).Select(r => (r.DecidedAt ?? r.RequestedAt,
+                $"closure requested by {r.RequestedBy ?? "—"}, declined by {r.DecidedBy ?? "—"}: {r.DecisionNote}")))
+            .OrderBy(x => x.Item1);
+
     private static string DateText(DateTime? value) => value is { } d ? d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "—";
 
     private Guid shownId;
@@ -383,6 +528,9 @@ else
             assignError = null;
             datesError = null;
             datesSaved = false;
+            changingCategory = false;
+            reopening = false;
+            statusError = null;
         }
         vm.ModelPropertyChanged -= OnModelChanged;
         vm.ModelPropertyChanged += OnModelChanged;
@@ -405,6 +553,8 @@ else
         await vm.RefreshAsync(async () => await CasePortal.PortalFetchAsync(Id));
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        else
+            currentTagIds = [.. vm.Model.Tags.Current.Select(t => t.TagId)];
     }
 
     private async Task SaveDatesAsync()
@@ -432,6 +582,89 @@ else
     }
 
     private bool showAssign;
+    private bool changingCategory;
+    private CategoryChoiceList? categories;
+    private Guid newCategoryId;
+    private string categoryReason = string.Empty;
+    private string decisionNote = string.Empty;
+    private bool reopening;
+    private string reopenReason = string.Empty;
+    private string? statusError;
+
+    private IReadOnlyList<Guid> currentTagIds = [];
+
+    private async Task StartCategoryChangeAsync()
+    {
+        changingCategory = true;
+        statusError = null;
+        newCategoryId = Guid.Empty;
+        categoryReason = string.Empty;
+        try
+        {
+            categories ??= await CategoryPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            statusError = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task ChangeCategoryAsync()
+    {
+        if (await RunStatusAsync(() => CategoryChangePortal.PortalExecuteAsync(Id, newCategoryId, categoryReason)))
+            changingCategory = false;
+    }
+
+    private async Task TagsChangedAsync(IReadOnlyList<Guid> chosen)
+    {
+        var before = currentTagIds;
+        foreach (var added in chosen.Except(before).ToList())
+            await RunStatusAsync(() => AddTagPortal.PortalExecuteAsync(Id, added));
+        foreach (var removed in before.Except(chosen).ToList())
+            await RunStatusAsync(() => RemoveTagPortal.PortalExecuteAsync(Id, removed));
+    }
+
+    private async Task DecideAsync(Guid requestId, bool approve)
+    {
+        if (await RunStatusAsync(() => DecidePortal.PortalExecuteAsync(Id, requestId, approve, decisionNote)))
+            decisionNote = string.Empty;
+    }
+
+    private async Task ReopenAsync()
+    {
+        if (await RunStatusAsync(() => ReopenPortal.PortalExecuteAsync(Id, reopenReason)))
+        {
+            reopening = false;
+            reopenReason = string.Empty;
+        }
+    }
+
+    /// <summary>Runs a status, category or tag change, then shows the case as stored.</summary>
+    private async Task<bool> RunStatusAsync<T>(Func<Task<T>> change)
+    {
+        if (vm.Model is { IsDirty: true })
+        {
+            statusError = "Save or undo your date changes first.";
+            return false;
+        }
+        busy = true;
+        statusError = null;
+        try
+        {
+            await change();
+            return true;
+        }
+        catch (DataPortalException ex)
+        {
+            statusError = UiMessages.For(ex);
+            return false;
+        }
+        finally
+        {
+            busy = false;
+            await ReloadAsync();
+        }
+    }
 
     private async Task ToggleAssignAsync()
     {

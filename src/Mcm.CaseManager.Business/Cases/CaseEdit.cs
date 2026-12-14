@@ -49,6 +49,18 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     public partial CaseStatusHistoryList StatusHistory { get; private set; }
     public partial CaseParticipantList Participants { get; private set; }
     public partial ExternalReferenceList References { get; private set; }
+    public partial Guid CurrentCategoryId { get; private set; }
+    public partial CaseTagList Tags { get; private set; }
+    public partial CategoryChangeList CategoryChanges { get; private set; }
+    public partial ClosureRequestList ClosureRequests { get; private set; }
+
+    /// <summary>Whether closing needs a Director's approval (the setting, CASE-7).</summary>
+    public partial bool ClosureNeedsApproval { get; private set; }
+
+    /// <summary>Whether the user may decide closure requests and close the case directly: a Director who manages it.</summary>
+    public partial bool CanDecideClosure { get; private set; }
+
+    public partial bool CanReopen { get; private set; }
 
     public bool IsOpen => Status == "open";
 
@@ -74,7 +86,9 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     private async Task Fetch(Guid id, [Inject] ICaseDal dal, [Inject] ICaseParticipantDal participantDal, [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<CaseAssignmentList> assignmentsPortal,
         [Inject] IChildDataPortal<CaseStatusHistoryList> historyPortal, [Inject] IChildDataPortal<CaseParticipantList> participantsPortal,
-        [Inject] IChildDataPortal<ExternalReferenceList> referencesPortal)
+        [Inject] IChildDataPortal<ExternalReferenceList> referencesPortal, [Inject] ICaseStatusDal statusDal,
+        [Inject] IChildDataPortal<CaseTagList> tagsPortal, [Inject] IChildDataPortal<CategoryChangeList> changesPortal,
+        [Inject] IChildDataPortal<ClosureRequestList> requestsPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(id);
@@ -91,6 +105,13 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         var participants = await participantDal.ListAsync(id);
         LoadProperty(ParticipantsProperty, await participantsPortal.FetchChildAsync(participants));
         LoadProperty(ReferencesProperty, await referencesPortal.FetchChildAsync(await participantDal.ListReferencesAsync(id)));
+        var status = await statusDal.GetAsync(id) ?? throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+        LoadProperty(TagsProperty, await tagsPortal.FetchChildAsync(status.Tags));
+        LoadProperty(CategoryChangesProperty, await changesPortal.FetchChildAsync(status.CategoryChanges));
+        LoadProperty(ClosureRequestsProperty, await requestsPortal.FetchChildAsync(status.ClosureRequests));
+        LoadProperty(ClosureNeedsApprovalProperty, status.ClosureNeedsApproval);
+        LoadProperty(CanDecideClosureProperty, status.CanDecide);
+        LoadProperty(CanReopenProperty, status.CanReopen);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
         // The participants' names show too: it shows in each person's access report.
         if (participants.Count > 0)
@@ -118,6 +139,7 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         LoadProperty(ClosedAtProperty, data.ClosedAt);
         LoadProperty(OpeningCategoryProperty, data.OpeningCategory);
         LoadProperty(CurrentCategoryProperty, data.CurrentCategory);
+        LoadProperty(CurrentCategoryIdProperty, data.CurrentCategoryId);
         LoadProperty(ClosingCategoryProperty, data.ClosingCategory);
         LoadProperty(ClosureReasonProperty, data.ClosureReason);
         LoadProperty(InquiryIdProperty, data.InquiryId);

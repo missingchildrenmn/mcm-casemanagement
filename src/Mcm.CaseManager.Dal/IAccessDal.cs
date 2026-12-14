@@ -210,6 +210,7 @@ public static class AlertKinds
     public const string AccessLockout = "access_lockout";
     public const string SecondFactorLockout = "second_factor_lockout";
     public const string SecondFactorReset = "second_factor_reset";
+    public const string ClosureRequest = "closure_request";
 }
 
 public sealed record AlertData(
