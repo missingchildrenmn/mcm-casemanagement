@@ -21,6 +21,7 @@ namespace Mcm.CaseManager.Security;
 /// account's permanent id and what the provider reported. /sign-in/complete then looks the
 /// account up; a known account of an active user is signed in to the app's own cookie, and an
 /// unknown one sees only the request-for-access page (ADM-5). Roles never come from a provider.
+/// A known account gives its second factor (SecondFactor, SEC-1) before the app's cookie is issued.
 /// Each provider is turned on by its settings (Authentication:Microsoft:ClientId, ...); see
 /// deploy/runbooks for registering the apps.
 /// </summary>
@@ -220,8 +221,11 @@ public static class ExternalSignIn
             .Select(s => (s!.Name, s.DisplayName ?? s.Name))];
     }
 
-    /// <summary>Signs a user in to the app's own cookie and records it (AUD-10).</summary>
-    public static async Task SignInUserAsync(HttpContext http, NpgsqlDataSource dataSource, UserAccessData user, string provider, Guid loginId)
+    /// <summary>
+    /// Signs a user in to the app's own cookie and records it, with how the second factor was
+    /// given (AUD-10, SEC-1). Call only after the second factor, or for an account that skips it.
+    /// </summary>
+    public static async Task SignInUserAsync(HttpContext http, NpgsqlDataSource dataSource, UserAccessData user, string provider, Guid loginId, string secondFactor)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(user);
@@ -241,7 +245,7 @@ public static class ExternalSignIn
         await dal.Users.RecordSignInAsync(user.Id, http.RequestAborted);
         await dal.Audit.WriteAccessAsync(new AccessLogEntry(
             AccessAction.SignIn,
-            Detail: $"{SignInProviders.DisplayName(provider)}; {DeviceDescription.From(http.Request.Headers.UserAgent)}"),
+            Detail: $"{SignInProviders.DisplayName(provider)}; {secondFactor}; {DeviceDescription.From(http.Request.Headers.UserAgent)}"),
             http.RequestAborted);
     }
 
@@ -261,7 +265,7 @@ public static class ExternalSignIn
 
         // After the provider: a known account of an active user is signed in; an unknown account
         // goes to the request-for-access page and sees nothing else (ADM-5).
-        app.MapGet("/sign-in/complete", async (HttpContext http, McmEnvironment environment, NpgsqlDataSource dataSource) =>
+        app.MapGet("/sign-in/complete", async (HttpContext http, McmEnvironment environment, NpgsqlDataSource dataSource, SecondFactorOptions secondFactor) =>
             {
                 var account = await GetAccountAsync(http, environment);
                 if (account is null)
@@ -274,7 +278,14 @@ public static class ExternalSignIn
                     var user = await system.Users.GetAccessAsync(match.UserId, http.RequestAborted);
                     if (user is { IsActive: true })
                     {
-                        await SignInUserAsync(http, dataSource, user, account.Provider, match.LoginId);
+                        // SEC-1: the app's own second factor first, except for MCM's Microsoft 365 accounts.
+                        var factors = PostgresDal.ForUser(dataSource, user.Id, null).SecondFactor;
+                        if (await SecondFactor.IsRequiredAsync(account, secondFactor, factors, http.RequestAborted))
+                            return Results.LocalRedirect(SecondFactor.PagePath);
+                        // Signed in without a second factor: its setup closes, so a sign-in with another
+                        // of the user's accounts can't set one up later (only after the Administrator's reset).
+                        await factors.CloseSetupAsync(user.Id, http.RequestAborted);
+                        await SignInUserAsync(http, dataSource, user, account.Provider, match.LoginId, "MCM Microsoft 365");
                         return Results.LocalRedirect("/");
                     }
                     await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.SignInRefused, UserId: match.UserId,

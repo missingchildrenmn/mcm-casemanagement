@@ -37,6 +37,9 @@ public static class AccessAction
 
     /// <summary>A wrong access code (ADM-6).</summary>
     public const string AccessCodeWrong = "access-code-wrong";
+
+    /// <summary>A wrong authenticator-app code at sign-in (SEC-1).</summary>
+    public const string SecondFactorWrong = "second-factor-wrong";
 }
 
 /// <summary>

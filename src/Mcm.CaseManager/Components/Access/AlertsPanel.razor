@@ -21,7 +21,7 @@
                                 <a class="ms-1" href="admin/users/@userId">Open</a>
                             </AuthorizeView>
                         }
-                        @if (a.Kind == Mcm.CaseManager.Dal.AlertKinds.AccessLockout)
+                        @if (a.Kind is Mcm.CaseManager.Dal.AlertKinds.AccessLockout or Mcm.CaseManager.Dal.AlertKinds.SecondFactorLockout)
                         {
                             <a class="ms-1" href="admin/audit">Audit search</a>
                         }

@@ -39,6 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMemberDal, MemberDal>();
         services.AddScoped<ISettingsDal, SettingsDal>();
         services.AddScoped<IAccessDal, AccessDal>();
+        services.AddScoped<ISecondFactorDal, SecondFactorDal>();
         return services;
     }
 }

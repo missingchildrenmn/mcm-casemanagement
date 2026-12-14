@@ -14,6 +14,8 @@
     <PackageReference Include="Csla.AspNetCore" />
     <PackageReference Include="Csla.Blazor" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Fido2" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
   </ItemGroup>
 
 </Project>

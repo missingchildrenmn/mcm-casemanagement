@@ -451,7 +451,8 @@ referral or publicity), completed at, completed by, completion note. A task link
 visible only to those who can see the case.
 
 **alert** (built in stage 7 with the kinds `access_change`, for Directors, ADM-10, and
-`access_lockout`, for Administrators, ADM-6; later stages add kinds and the emails): user, kind
+`second_factor_reset`, for Directors, ADM-10, and `access_lockout` and `second_factor_lockout`,
+for Administrators, ADM-6 and SEC-1; later stages add kinds and the emails): user, kind
 (for example new tip), linked record, raised at, read at, emailed at.
 Carries no text of its own; the screen builds the message from the linked record, checking
 that the user may still see it (HOME-4, TIP-6). `mcm.raise_alert(role, kind, record type, record id)`
@@ -631,9 +632,19 @@ the lockout (ADM-6; the fifth alerts the Administrators), and are written to the
 (`access-code-wrong`), as are requests (`access-request`) and sign-ins by accounts without access
 or of disabled users (`sign-in-refused`), for the sign-in history (AUD-10).
 
-**user_credential**: user, kind (passkey, authenticator app), credential id and public key (for
-a passkey) or protected secret (for an authenticator app), name ("phone", "laptop"), created
-at, last used (SEC-1).
+**user_credential**: user, kind (passkey, authenticator app), credential id, public key and
+signature counter (for a passkey) or protected secret and last time step used (for an
+authenticator app; the secret is encrypted with ASP.NET Core data protection and left out of the
+change log), name ("phone", "laptop"), created at, last used (SEC-1). A user registers their
+first one at their first sign-in after approval, while **app_user.second_factor_setup_open** is
+true; a setup, or a sign-in that skipped the step (MCM's Microsoft 365), closes it, and only the
+Administrator's reset (which removes them all and alerts the Directors, `second_factor_reset`)
+opens it again, so whoever holds one of the user's provider accounts can't add their own.
+Wrong authenticator-app codes are rows of **second_factor_failure** (user, at): five in an hour
+lock codes out for that user and alert the Administrators (`second_factor_lockout`), and each is
+written to the access log (`second-factor-wrong`). The sign-in's access-log detail says how the
+second step was given (passkey, authenticator app, or "MCM Microsoft 365" for an account that
+skips it). The setting `second_factor_skip_mcm_tenant` (on by default) is SEC-1's exception.
 
 **setting**: name, value (for example `case_closure_requires_director`, session timeout).
 

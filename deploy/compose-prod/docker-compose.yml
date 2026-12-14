@@ -75,6 +75,7 @@ services:
       # Sign-in providers (deploy/runbooks/sign-in-providers.md); empty turns one off.
       Authentication__Microsoft__ClientId: ${MCM_MICROSOFT_CLIENT_ID:-}
       Authentication__Microsoft__ClientSecret: ${MCM_MICROSOFT_CLIENT_SECRET:-}
+      Authentication__Microsoft__McmTenantId: ${MCM_MICROSOFT_MCM_TENANT_ID:-}
       Authentication__Google__ClientId: ${MCM_GOOGLE_CLIENT_ID:-}
       Authentication__Google__ClientSecret: ${MCM_GOOGLE_CLIENT_SECRET:-}
       Authentication__Apple__ClientId: ${MCM_APPLE_CLIENT_ID:-}

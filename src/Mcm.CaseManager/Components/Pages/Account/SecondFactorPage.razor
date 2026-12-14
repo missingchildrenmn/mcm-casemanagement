@@ -1,0 +1,146 @@
+@page "/sign-in/second-factor"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Mcm.CaseManager.Dal
+@using Mcm.CaseManager.Dal.Postgres
+@using Mcm.CaseManager.Security
+@using Npgsql
+@inject McmEnvironment Environment
+@inject NpgsqlDataSource DataSource
+@inject SecondFactorOptions Options
+@inject NavigationManager Navigation
+
+@* SEC-1: after the provider sign-in, a passkey or an authenticator-app code; set one up the
+   first time. The app's own cookie is issued only after this step. *@
+
+<PageTitle>Confirm it's you · MCM Case Manager</PageTitle>
+
+@if (status is not null)
+{
+    var pending = status.Pending;
+    <h1>@(status.NeedsSetup ? "Set up your second step" : "Confirm it's you")</h1>
+    <p class="text-muted small">
+        Signed in with @SignInProviders.DisplayName(pending.Account.Provider) as @pending.User.DisplayName.
+    </p>
+
+    @if (Message is { } text)
+    {
+        <p class="alert alert-warning" role="alert">@text</p>
+    }
+
+    @* The passkey buttons' requests carry this token. *@
+    <div id="second-factor-token" hidden><AntiforgeryToken /></div>
+
+    @if (status.NeedsSetup)
+    {
+        <p>
+            Every time you sign in, the app asks for a second step after your Microsoft, Google or Apple
+            account, so a stolen password alone can't open MCM's records. Choose one of these. You'll use
+            it each time you sign in.
+        </p>
+
+        <section class="card mb-3 second-factor-choice">
+            <div class="card-body">
+                <h2 class="h5">A passkey</h2>
+                <p>Face ID, a fingerprint, Windows Hello, or a security key, on this device.</p>
+                <div class="mb-2">
+                    <label class="form-label" for="passkey-name">Name it, so you can tell it apart later</label>
+                    <input id="passkey-name" class="form-control" maxlength="100" value="Passkey" />
+                </div>
+                <button type="button" class="btn btn-primary" data-passkey="register">Set up a passkey</button>
+            </div>
+        </section>
+
+        <section class="card mb-3 second-factor-choice">
+            <div class="card-body">
+                <h2 class="h5">An authenticator app</h2>
+                <p>A six-digit code from an app on your phone, such as Microsoft Authenticator or Google Authenticator.</p>
+                <form method="post" action="sign-in/second-factor/authenticator/start">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Set up an authenticator app</button>
+                </form>
+            </div>
+        </section>
+    }
+    else if (status.SetupClosed)
+    {
+        <p class="alert alert-info" role="status">
+            You don't have a second step yet, and only MCM's Administrator can let you set one up. Ask them to
+            open it for you (Users → your name → "Reset second step"), then sign in again.
+        </p>
+    }
+    else
+    {
+        @if (status.HasPasskey)
+        {
+            <section class="mb-4">
+                <button type="button" class="btn btn-primary" data-passkey="verify">Use your passkey</button>
+            </section>
+        }
+        @if (status.HasAuthenticatorApp)
+        {
+            <section class="mb-4">
+                @if (status.CodesLocked)
+                {
+                    <p class="alert alert-warning" role="alert">Too many wrong codes. Try again in an hour@(status.HasPasskey ? ", or use your passkey" : "").</p>
+                }
+                else
+                {
+                    <form method="post" action="sign-in/second-factor/code" class="second-factor-code">
+                        <AntiforgeryToken />
+                        <label class="form-label" for="sf-code">Code from your authenticator app</label>
+                        <div class="d-flex gap-2 align-items-start">
+                            <input id="sf-code" name="code" class="form-control" inputmode="numeric" autocomplete="one-time-code"
+                                   pattern="[0-9 ]*" maxlength="8" required style="max-width: 10rem" />
+                            <button type="submit" class="btn btn-primary">Confirm</button>
+                        </div>
+                    </form>
+                }
+            </section>
+        }
+        <p class="small">Lost your phone or passkey? Ask MCM's Administrator to reset your second step; you'll set up a new one the next time you sign in.</p>
+    }
+
+    <p id="passkey-message" class="alert alert-warning" role="alert" hidden></p>
+
+    <form method="post" action="sign-in/forget-account" class="mt-4">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-link px-0">Use another account</button>
+    </form>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? failed { get; set; }
+
+    private SecondFactorStatus? status;
+
+    private string? Message => failed switch
+    {
+        "code" => "That code didn't work. Check the time on your phone, and use the newest code.",
+        "used" => "That code was already used. Wait for the next one.",
+        "locked" => null, // shown next to the code box
+        "expired" => "That took too long. Start again.",
+        null or "" => null,
+        _ => "That didn't work. Try again.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var current = await SecondFactor.GetStatusAsync(HttpContext, Environment, DataSource);
+        if (current is null)
+        {
+            Navigation.NavigateTo("/sign-in");
+            return;
+        }
+        if (!await SecondFactor.IsRequiredAsync(current.Pending.Account, Options, PostgresDal.ForUser(DataSource, current.Pending.User.Id, null).SecondFactor))
+        {
+            Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
+            return;
+        }
+        status = current;
+    }
+}

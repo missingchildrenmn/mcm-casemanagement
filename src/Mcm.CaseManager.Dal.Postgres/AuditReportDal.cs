@@ -115,7 +115,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         SELECT 'access' AS "Log", a.id AS "Id", a.at AS "At", a.user_id AS "UserId", u.display_name AS "UserName",
                a.action AS "What", a.record_type AS "Subject", coalesce(a.record_ids, '{}') AS "RecordIds",
                a.case_id AS "CaseId",
-               CASE WHEN @isDirector OR a.action IN ('sign-in', 'sign-out', 'session-timeout', 'sign-in-refused', 'access-request', 'access-code-wrong') THEN a.detail END AS "Detail"
+               CASE WHEN @isDirector OR a.action IN ('sign-in', 'sign-out', 'session-timeout', 'sign-in-refused', 'access-request', 'access-code-wrong', 'second-factor-wrong') THEN a.detail END AS "Detail"
           FROM audit.access_log a
           LEFT JOIN mcm.app_user u ON u.id = a.user_id
         """;

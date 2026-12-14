@@ -5,7 +5,7 @@ cases, activities, referrals, tips, documents and follow-up tasks, for a small a
 team. No AI features. Hosted on a Kubernetes cluster with PostgreSQL; people sign in with a
 Microsoft, Google or Apple account, and roles come from the app's own database.
 
-**Status:** proof of concept, stages 1 to 6 (through deployment and backups); see [docs/plan.md](docs/plan.md) section 5.
+**Status:** proof of concept, stages 1 to 7 (through deployment, backups, sign-in with Microsoft, Google and Apple accounts, and the app's own second step); see [docs/plan.md](docs/plan.md) section 5.
 
 | Document | Contents |
 |---|---|
