@@ -156,6 +156,7 @@ public partial class ActivityList : ReadOnlyListBase<ActivityList, ActivityInfo>
         string kind,
         Guid caseId,
         [Inject] IActivityDal dal,
+        [Inject] ICaseDal cases,
         [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<ActivityInfo> childPortal)
@@ -163,6 +164,13 @@ public partial class ActivityList : ReadOnlyListBase<ActivityList, ActivityInfo>
         if (kind != RecordRef.Case)
             throw new ArgumentOutOfRangeException(nameof(kind));
         await using var session = await sessions.BeginAsync();
+        if (await cases.GetVisibleAsync(caseId) is null)
+        {
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
+                Detail: "activities"));
+            await session.CommitAsync();
+            throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+        }
         var rows = await dal.ListForCaseAsync(caseId);
         using (LoadListMode)
         {

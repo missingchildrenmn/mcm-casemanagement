@@ -105,6 +105,28 @@ else
         return items;
     }
 
+    /// <summary>The interpreter choices only feed an optional part of the form: without them, the rest still works.</summary>
+    private async Task<LookupList?> OptionalListAsync(LookupKind kind)
+    {
+        try
+        {
+            return await LookupPortal.PortalFetchAsync(kind);
+        }
+        catch (DataPortalException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The page serves three routes: a parameter a route doesn't give mustn't keep the last page's value.</summary>
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        Id = null;
+        CaseId = null;
+        InquiryId = null;
+        return base.SetParametersAsync(parameters);
+    }
+
     protected override void OnInitialized()
     {
         vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
@@ -124,8 +146,8 @@ else
                 onCase = vm.Model?.CaseId is not null;
             }
             types = await LookupPortal.PortalFetchAsync(onCase ? LookupKind.CaseActivityTypes : LookupKind.ActivityTypes);
-            languages = await LookupPortal.PortalFetchAsync(LookupKind.Languages);
-            interpreters = await LookupPortal.PortalFetchAsync(LookupKind.Interpreters);
+            languages = await OptionalListAsync(LookupKind.Languages);
+            interpreters = await OptionalListAsync(LookupKind.Interpreters);
         }
         catch (DataPortalException ex)
         {

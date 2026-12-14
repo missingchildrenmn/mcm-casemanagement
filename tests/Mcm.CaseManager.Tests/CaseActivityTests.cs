@@ -70,5 +70,10 @@ public sealed class CaseActivityTests
         await using var readerHost = HostFor(await SignInAsync(reader));
         await Assert.ThrowsExactlyAsync<DataPortalException>(() => readerHost.GetDataPortal<ActivityEdit>().PortalCreateForCaseAsync(RecordRef.Case, caseId));
         Assert.HasCount(1, await readerHost.GetDataPortal<ActivityList>().PortalFetchForCaseAsync(RecordRef.Case, caseId));
+
+        // Someone not on the case gets nothing.
+        var outsiderUser = await TestData.CreateUserAsync("case_worker");
+        await using var outsiderHost = HostFor(await SignInAsync(outsiderUser));
+        await Assert.ThrowsExactlyAsync<DataPortalException>(() => outsiderHost.GetDataPortal<ActivityList>().PortalFetchForCaseAsync(RecordRef.Case, caseId));
     }
 }

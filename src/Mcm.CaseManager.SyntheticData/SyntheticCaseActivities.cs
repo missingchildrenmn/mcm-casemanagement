@@ -45,8 +45,12 @@ internal static class SyntheticCaseActivities
                 var interpreted = interpreters.Count > 0 && (i + j) % 3 == 0;
                 var (person, language) = interpreted ? interpreters[(i + j) % interpreters.Count] : (Guid.Empty, Guid.Empty);
                 var at = DateTime.SpecifyKind(opened, DateTimeKind.Utc).AddDays(1 + j * random.Int(2, 6)).AddHours(random.Int(0, 6));
+                // Never in the future, and never before the case was opened.
+                var openedUtc = DateTime.SpecifyKind(opened, DateTimeKind.Utc);
                 if (at > DateTime.UtcNow)
-                    at = DateTime.UtcNow.AddHours(-1 - j);
+                    at = new DateTime(Math.Max(openedUtc.AddMinutes(1 + j).Ticks, DateTime.UtcNow.AddHours(-1 - j).Ticks), DateTimeKind.Utc);
+                if (at > DateTime.UtcNow)
+                    continue;
                 count += await connection.ExecuteAsync(new CommandDefinition("""
                     INSERT INTO mcm.activity (case_id, type_id, occurred_at, duration_minutes, narrative, recorded_by,
                                               interpreter_used, interpreter_language_id, interpreter_person_id)

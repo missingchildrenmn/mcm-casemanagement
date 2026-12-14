@@ -253,12 +253,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         if (interpreter is null)
             return;
         if (interpreter.PersonId is { } person && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
-                SELECT mcm.is_team_person(@person)
+                SELECT (mcm.is_team_person(@person)
+                        AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = @person AND p.merged_into IS NULL))
                     OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.interpreter_person_id = @person)
                 """, new { person, activityId }, ct)))
             throw new ChangeRefusedException("Choose a team member from the list, or name an outside interpreter.");
-        if (interpreter.LanguageId is { } language && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.language WHERE id = @language)", new { language }, ct)))
+        if (interpreter.LanguageId is { } language && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.language WHERE id = @language AND NOT retired)
+                    OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.interpreter_language_id = @language)
+                """, new { language, activityId }, ct)))
             throw new ChangeRefusedException("Choose a language from the list.");
     }
 

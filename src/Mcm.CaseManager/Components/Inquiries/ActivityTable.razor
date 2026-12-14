@@ -16,7 +16,10 @@
                     <span>· <a href="inquiries/@inquiryId">@a.ParentNumber</a></span>
                 }
                 <span class="text-muted">· @(a.RecordedByName ?? "—")</span>
-                <a class="ms-auto small" href="activities/@a.Id/edit">Edit</a>
+                @if (CanEdit)
+                {
+                    <a class="ms-auto small" href="activities/@a.Id/edit">Edit</a>
+                }
             </div>
             <div class="activity-text">@(ShowParent ? InquiryText.Excerpt(a.Narrative) : InquiryText.OrDash(a.Narrative))</div>
             @if (!ShowParent && !string.IsNullOrWhiteSpace(a.NextSteps))
@@ -32,4 +35,7 @@
     public IEnumerable<ActivityInfo> Activities { get; set; } = [];
 
     [Parameter] public bool ShowParent { get; set; }
+
+    /// <summary>The user may change these activities; otherwise there is no Edit link.</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
 }
