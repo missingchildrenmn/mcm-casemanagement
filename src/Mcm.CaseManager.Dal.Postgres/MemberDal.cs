@@ -180,9 +180,11 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
         // screenings, references, case assignments and incidents (TEAM-30).
         var rows = await s.Connection.QueryAsync<TimelineRow>(s.Command("""
             WITH entries AS (
-                SELECT a.started_on AS on_date, 'position' AS kind, 'Started as ' || t.name AS what, a.notes AS detail, 1 AS ord
+                -- A position's notes are the Directors' (TEAM-30): not on the member's own view.
+                SELECT a.started_on AS on_date, 'position' AS kind, 'Started as ' || t.name AS what,
+                       CASE WHEN @full THEN a.notes END AS detail, 1 AS ord
                   FROM mcm.person_affiliation a JOIN mcm.affiliation_type t ON t.id = a.affiliation_type_id
-                 WHERE a.person_id = @personId AND a.started_on IS NOT NULL
+                 WHERE a.person_id = @personId AND a.started_on IS NOT NULL AND a.started_on <= mcm.local_today()
                 UNION ALL
                 SELECT a.ended_on, 'position', 'Ended as ' || t.name, NULL, 9
                   FROM mcm.person_affiliation a JOIN mcm.affiliation_type t ON t.id = a.affiliation_type_id
@@ -310,7 +312,7 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.CheckViolation)
         {
-            throw new ChangeRefusedException("Check the entry: it needs a description, and a resolved one needs its resolution date, not before it happened.");
+            throw new ChangeRefusedException("Check the entry: it needs a description and a date; a resolved one needs its resolution date; and no date (resolved, told, acknowledged) can be before it happened, or acknowledged before told.");
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
         {
