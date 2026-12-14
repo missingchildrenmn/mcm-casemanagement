@@ -23,7 +23,8 @@ public static class FullExportEndpoints
         return app;
     }
 
-    private static async Task ExportAsync(HttpContext http, IFullExportDal dal, IAuditDal audit, IUserContext userContext)
+    private static async Task ExportAsync(HttpContext http, IFullExportDal dal, IAuditDal audit, IUserContext userContext,
+        ILoggerFactory loggers)
     {
         // The data layer must act as the user who made this request.
         if (userContext.UserId is not { } userId || userId != McmPrincipalFactory.GetUserId(http.User))
@@ -52,10 +53,21 @@ public static class FullExportEndpoints
         http.Features.Get<IHttpBodyControlFeature>()?.AllowSynchronousIO = true;
         http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
 
-        using var zip = new ZipArchive(http.Response.Body, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(), http.RequestAborted);
-        await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
-            await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
+        var zip = new ZipArchive(http.Response.Body, ZipArchiveMode.Create, leaveOpen: true);
+        try
+        {
+            var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(), http.RequestAborted);
+            await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
+                await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
+        }
+        catch (Exception ex)
+        {
+            // Never finish the zip: a cut-off download must not look like a complete export.
+            loggers.CreateLogger(typeof(FullExportEndpoints)).LogWarning("The full export failed ({Error}); the download was cut off.", ex.GetType().Name);
+            http.Abort();
+            return;
+        }
+        zip.Dispose();
     }
 
     private static string Readme(FullExportManifest manifest, string? by)
@@ -70,9 +82,11 @@ public static class FullExportEndpoints
         text.AppendLine("times are UTC, lists are {a,b}). data/_columns.csv says what each column is. Rows refer to each");
         text.AppendLine("other by id (uuid).");
         text.AppendLine();
-        text.AppendLine("files/<document id>/<file name> holds every uploaded file exactly as it was uploaded; mcm.document.csv");
-        text.AppendLine("has each file's details and data/mcm.document_link.csv what it belongs to.");
-        text.AppendLine(CultureInfo.InvariantCulture, $"{manifest.Files} files{(manifest.MissingFiles > 0 ? $"; {manifest.MissingFiles} documents had no stored file" : "")}.");
+        text.AppendLine("files/<document id>/<file name> holds every uploaded file exactly as it was uploaded;");
+        text.AppendLine("data/mcm.document.csv has each file's details and data/mcm.document_link.csv what it belongs to.");
+        text.AppendLine(CultureInfo.InvariantCulture, $"{manifest.Files} files.");
+        if (manifest.MissingFiles.Count > 0)
+            text.AppendLine("Documents with no stored file (no entry under files/): " + string.Join(", ", manifest.MissingFiles));
         text.AppendLine();
         text.AppendLine("Left out on purpose: " + string.Join(", ", FullExportValues.Excluded)
             + " (sign-in secrets and keys, access codes, and the table that stores file bytes, which are under files/).");

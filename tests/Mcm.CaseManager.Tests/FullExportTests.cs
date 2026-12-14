@@ -95,6 +95,21 @@ public sealed class FullExportTests
         }
         StringAssert.Contains(await DalFor(involved).RefusalAsync(), "Ask another Director");
 
+        // Their own PEP file (PEP-10) is hidden from them too.
+        var pepDirector = await TestData.CreateUserAsync("director", "export");
+        var self = await TestData.CreatePersonAsync("Remy", "Self" + Guid.NewGuid().ToString("N")[..6]);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @self WHERE id = @pepDirector", new { self, pepDirector }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@self, 'Synthetic', @involved)", new { self, involved }));
+            await s.CommitAsync();
+        }
+        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "Ask another Director");
+
+        Assert.AreEqual("_CON.txt", FullExportDal.SafeName("CON.txt"));
+        Assert.AreEqual("a_b.pdf", FullExportDal.SafeName("x/y\\a:b.pdf"));
+
         // The page's check, through the business layer.
         await using var host = HostFor(await SignInAsync(involved));
         StringAssert.Contains((await host.GetDataPortal<FullExportAccess>().PortalFetchAsync()).Refusal, "Ask another Director");

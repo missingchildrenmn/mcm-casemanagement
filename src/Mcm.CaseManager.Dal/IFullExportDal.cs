@@ -30,6 +30,6 @@ public static class FullExportValues
 
 /// <param name="Tables">Tables exported, as schema.table.</param>
 /// <param name="Files">Files exported.</param>
-/// <param name="MissingFiles">Documents with no stored bytes.</param>
+/// <param name="MissingFiles">Documents with no stored bytes (no entry in files/).</param>
 public sealed record FullExportManifest(
-    IReadOnlyList<string> Tables, int Files, int MissingFiles, DateTimeOffset SnapshotAt);
+    IReadOnlyList<string> Tables, int Files, IReadOnlyList<Guid> MissingFiles, DateTimeOffset SnapshotAt);

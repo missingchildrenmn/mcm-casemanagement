@@ -1027,10 +1027,13 @@ the server's disk: every table of the `mcm` and `audit` schemas the application 
 the columns, every stored file as `files/<document id>/<file name>`, and a README. It is read in
 one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out on purpose:
 `data_protection_key`, `user_credential`, `access_code` (secrets of no use elsewhere) and
-`document_chunk` (the files are exported as files). Only a Director with the Export permission
-who may see every case and inquiry may make one, checked in SQL (`FullExportDal`): a Director who
-takes part in a case (TEAM-11) is refused and asked to find another Director. Every export is
-logged before anything is sent, and a refused one as access denied.
+`document_chunk` (the files are exported as files); a table the application can't read fails the
+export instead of leaving a hole. Only a Director with the Export permission who may see every
+record may make one, checked in SQL (`FullExportDal`) with the app's own visibility functions over
+every case, inquiry, person, document, team record and PEP file: a Director who takes part in a
+case or has a file of their own (TEAM-11, PEP-10) is refused and asked to find another Director.
+Every export is logged before anything is sent, and a refused one as access denied; a failure part
+way cuts the download off rather than finishing the zip.
 
 ### Reports
 
