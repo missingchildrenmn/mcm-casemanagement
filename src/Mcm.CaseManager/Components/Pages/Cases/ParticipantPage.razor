@@ -1,0 +1,178 @@
+@page "/cases/{CaseId:guid}/participants/new"
+@page "/cases/{CaseId:guid}/participants/{ParticipantId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Components.People
+@inject IDataPortal<CaseParticipantEdit> ParticipantPortal
+@inject IDataPortal<RemoveCaseParticipantCommand> RemovePortal
+@inject Csla.Blazor.ViewModel<CaseParticipantEdit> vm
+@inject NavigationManager Navigation
+
+@* CASE-4, CASE-18, CASE-31: a person's part in a case. *@
+
+<PageTitle>Case participant · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Case participant</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="cases/@CaseId">Back to the case</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Add someone to the case" : m.PersonName)</h1>
+    <form class="participant-form" @onsubmit="SaveAsync">
+        @if (m.IsNew)
+        {
+            <PersonPicker Label="Person" SelectedId="m.PersonId" SelectedName="@m.PersonName"
+                          Hint="Search people; add a new person in a new tab if they aren't there yet."
+                          OnChosen="Choose" />
+            <FieldMessages Property="vm.GetPropertyInfo(() => m.PersonId)" />
+        }
+        else
+        {
+            <p><a href="people/@m.PersonId">Open their person record</a></p>
+        }
+        <ChoiceField Property="vm.GetPropertyInfo(() => m.Role)" Items="Roles" EmptyText="Choose…" />
+        <div class="d-flex flex-wrap gap-3">
+            <DateField Property="vm.GetPropertyInfo(() => m.FromOn)" />
+            <DateField Property="vm.GetPropertyInfo(() => m.ToOn)" />
+        </div>
+        <CheckField Property="vm.GetPropertyInfo(() => m.IsTipContact)"
+                    Hint="Usually the detective or officer handling the case; on by default for a law-enforcement contact." />
+        <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="3" />
+
+        @if (m.Role == ParticipantRoles.Subject && !m.IsNew)
+        {
+            <fieldset class="mb-3 age-group">
+                <legend class="h6">Adult or minor</legend>
+                @if (m.WorkedOutAgeGroup is { } group)
+                {
+                    <p class="mb-0">@AgeGroupRules.DisplayName(group), worked out from their birth date and the day they went missing.</p>
+                }
+                else
+                {
+                    <p class="small text-muted">Their age can't be worked out (no birth date, or only a birth year). Set it by hand, with the reason.</p>
+                    <ChoiceField Property="vm.GetPropertyInfo(() => m.AgeGroup)" Items="AgeGroupChoices" EmptyText="Not known" />
+                    @if (!string.IsNullOrEmpty(m.AgeGroup))
+                    {
+                        <TextField Property="vm.GetPropertyInfo(() => m.AgeGroupReason)" />
+                    }
+                }
+            </fieldset>
+        }
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            <a class="btn btn-link" href="cases/@CaseId">Cancel</a>
+            @if (!m.IsNew)
+            {
+                <button type="button" class="btn btn-outline-danger ms-auto" disabled="@busy" @onclick="() => confirmRemove = true">Take off the case…</button>
+            }
+        </div>
+        @if (confirmRemove)
+        {
+            <div class="alert alert-warning mt-3" role="alert">
+                <p class="mb-2">Take @m.PersonName off this case as @ParticipantRoles.DisplayName(savedRole).ToLowerInvariant()? The case's history keeps a record of it.</p>
+                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="RemoveAsync">Take off the case</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => confirmRemove = false">Cancel</button>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    [Parameter] public Guid CaseId { get; set; }
+    [Parameter] public Guid? ParticipantId { get; set; }
+
+    private static readonly IReadOnlyList<(string Value, string Display)> Roles =
+        [.. ParticipantRoles.All.Select(r => (r, ParticipantRoles.DisplayName(r)))];
+
+    private static readonly IReadOnlyList<(string Value, string Display)> AgeGroupChoices =
+        [(AgeGroups.Adult, "Adult"), (AgeGroups.Minor, "Minor")];
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool confirmRemove;
+
+    /// <summary>The role as saved: removing takes off that row, whatever the form now says.</summary>
+    private string savedRole = string.Empty;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = null;
+        await vm.RefreshAsync(async () => ParticipantId is { } id
+            ? await ParticipantPortal.PortalFetchAsync(CaseId, id)
+            : await ParticipantPortal.PortalCreateAsync(CaseId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        else
+            savedRole = vm.Model.Role;
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private void Choose((Guid? Id, string? Name) person)
+    {
+        if (vm.Model is null)
+            return;
+        vm.Model.PersonId = person.Id;
+        vm.Model.PersonName = person.Name;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                Navigation.NavigateTo($"cases/{CaseId}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await RemovePortal.PortalExecuteAsync(CaseId, vm.Model.Id);
+            Navigation.NavigateTo($"cases/{CaseId}");
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+            confirmRemove = false;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

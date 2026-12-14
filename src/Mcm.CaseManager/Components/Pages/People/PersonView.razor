@@ -9,6 +9,8 @@
 @inject IDataPortal<ScreeningRecordsEdit> ScreeningPortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<ActivityList> ActivityPortal
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<PersonCases> CasesPortal
 
 <PageTitle>Person · MCM Case Manager</PageTitle>
 
@@ -220,6 +222,33 @@ else
         }
     </section>
 
+    @* HOME-1, HOME-3: the cases they are part of; others only counted, with nothing about them. *@
+    @if (cases is not null && (cases.Cases.Count > 0 || cases.OtherCount > 0))
+    {
+        <section class="mt-4 person-cases">
+            <h2 class="h5">Cases</h2>
+            @if (cases.Cases.Count > 0)
+            {
+                <ul class="list-unstyled">
+                    @foreach (var c in cases.Cases)
+                    {
+                        <li @key="c.CaseId">
+                            <a href="cases/@c.CaseId">@c.Number</a>
+                            <span class="badge @(c.Status == "open" ? "text-bg-success" : "text-bg-secondary") ms-1">@(c.Status == "open" ? "Open" : "Closed")</span>
+                            <span class="text-muted small"> · @c.Roles@(c.LeadName is null ? "" : $" · lead {c.LeadName}")</span>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (cases.OtherCount > 0)
+            {
+                <p class="other-cases text-muted">
+                    Linked to @cases.OtherCount other @(cases.OtherCount == 1 ? "case" : "cases") you can't see; ask a Director.
+                </p>
+            }
+        </section>
+    }
+
     @if (activities is { Count: > 0 })
     {
         <section class="mt-4">
@@ -251,6 +280,7 @@ else
     private bool isDirector;
     private InquiryList? inquiries;
     private ActivityList? activities;
+    private PersonCases? cases;
     private string? error;
     private string? historyError;
 
@@ -265,6 +295,7 @@ else
         teamError = null;
         inquiries = null;
         activities = null;
+        cases = null;
         error = null;
         historyError = null;
         try
@@ -325,6 +356,7 @@ else
         {
             inquiries = await InquiryPortal.PortalFetchAsync(InquiryListKind.ForPerson, Id);
             activities = await ActivityPortal.PortalFetchAsync(Id, true);
+            cases = await CasesPortal.PortalFetchAsync(Id);
         }
         catch (DataPortalException ex)
         {

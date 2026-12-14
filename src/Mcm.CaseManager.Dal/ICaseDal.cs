@@ -105,4 +105,5 @@ public sealed record AssignmentCandidateData(
     Guid? PersonId,
     IReadOnlyList<string> Skills,
     IReadOnlyList<string> Languages,
-    bool IsAssigned);
+    bool IsAssigned,
+    IReadOnlyList<string> CaseRoles);

@@ -1,0 +1,125 @@
+@page "/cases/{CaseId:guid}/references/new"
+@page "/cases/{CaseId:guid}/references/{ReferenceId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<ExternalReferenceEdit> ReferencePortal
+@inject IDataPortal<RemoveExternalReferenceCommand> RemovePortal
+@inject Csla.Blazor.ViewModel<ExternalReferenceEdit> vm
+@inject NavigationManager Navigation
+
+@* CASE-6: a number another agency uses for the case. *@
+
+<PageTitle>External reference · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>External reference</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="cases/@CaseId">Back to the case</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Add an external reference" : "External reference")</h1>
+    <form class="reference-form" @onsubmit="SaveAsync">
+        <ChoiceField Property="vm.GetPropertyInfo(() => m.Kind)" Items="Kinds" />
+        <TextField Property="vm.GetPropertyInfo(() => m.Agency)" Hint="For a law-enforcement report: the police department or sheriff's office." />
+        <TextField Property="vm.GetPropertyInfo(() => m.ReferenceNumber)" />
+        <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            <a class="btn btn-link" href="cases/@CaseId">Cancel</a>
+            @if (!m.IsNew)
+            {
+                <button type="button" class="btn btn-outline-danger ms-auto" disabled="@busy" @onclick="() => confirmRemove = true">Remove…</button>
+            }
+        </div>
+        @if (confirmRemove)
+        {
+            <div class="alert alert-warning mt-3" role="alert">
+                <p class="mb-2">Remove this reference from the case? The case's history keeps a record of it.</p>
+                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="RemoveAsync">Remove</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => confirmRemove = false">Cancel</button>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    [Parameter] public Guid CaseId { get; set; }
+    [Parameter] public Guid? ReferenceId { get; set; }
+
+    private static readonly IReadOnlyList<(string Value, string Display)> Kinds =
+        [.. ExternalReferenceKinds.All.Select(k => (k, ExternalReferenceKinds.DisplayName(k)))];
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool confirmRemove;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = null;
+        await vm.RefreshAsync(async () => ReferenceId is { } id
+            ? await ReferencePortal.PortalFetchAsync(CaseId, id)
+            : await ReferencePortal.PortalCreateAsync(CaseId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                Navigation.NavigateTo($"cases/{CaseId}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await RemovePortal.PortalExecuteAsync(CaseId, vm.Model.Id);
+            Navigation.NavigateTo($"cases/{CaseId}");
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+            confirmRemove = false;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

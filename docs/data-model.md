@@ -123,9 +123,11 @@ legal documents behind the signer's authority, are documents linked to it (CASE-
 expiry. **consent_service** lists the services it covers (one row per service). Most services
 need no consent; see `publicity`.
 
-**missing_person_profile**: person (one per subject), height, weight, build, hair, eyes,
-distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
-circumstances. Photos are documents linked to the person.
+**missing_person_profile**: case and person (one per subject of a case, since last seen and the
+circumstances belong to one disappearance), height, weight, build, hair, eyes, distinguishing
+features, medical or risk notes, last seen at (date/time), last seen location, circumstances. A
+second case about the same person starts from the description on their latest profile in a case
+the user may see. Photos are documents linked to the person.
 
 ### Affiliations and the team directory
 
@@ -362,6 +364,25 @@ Adult or minor (CASE-18) is not stored on the case: it is worked out for each su
 `person.date_of_birth` (or approximate birth year) and `case.missing_since`. A subject's
 `case_participant` row has an optional manual override (adult/minor, reason, set by, set at)
 for when neither is known.
+
+Built in stage 8b (migration `0017_case_participants.sql`): `case_participant` (one row per person
+and role; removing a participant deletes the row, and the change log keeps it), `missing_person_profile`
+and `external_reference` (with a generated `match_key`: the number in lower case without spaces or
+dashes, for INQ-11). Accepting an intake adds the help request's subject as the subject, a linked
+caller as the reporting party, and the police case number as the law-enforcement reference. Adult or
+minor is worked out as of `missing_since`, or the day the case opened when that isn't known; with
+only a birth year, someone born 18 years before that day can't be told and is set by hand. A
+hand-set value is kept only while the age can't be worked out. `mcm.can_see_case` and
+`mcm.can_edit_case` now leave out a participant's own case unless they are assigned to it, Directors
+included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case (TEAM-7;
+relationships with participants follow PER-7 in stage 11). A person's page lists the cases they are
+part of that the user may see and counts the others ("linked to 1 other case; ask a Director",
+HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is one per case
+and subject and follows the case's access (TEAM-8 lets those assigned see a team member's case);
+its changes show in the case's History panel. Adding a participant needs the user to see the
+person's client side; adding someone who uses the app needs a Director, and is refused if it would
+leave no Director who can see the case (TEAM-11). A participation that has ended still counts for
+TEAM-11.
 
 **publicity**: case, type (admin list: poster or flyer, alert, social media post, press
 release, shared public information, other), where it ran, started at, ended at (set when it is taken down), approved by,

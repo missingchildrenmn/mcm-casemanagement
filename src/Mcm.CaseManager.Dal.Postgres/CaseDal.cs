@@ -55,7 +55,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                    CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.id END AS "InquiryId",
                    CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.number END AS "InquiryNumber",
                    mcm.can_edit_case(@userId, c.id) AS "CanEdit",
-                   mcm.user_has_role(@userId, 'director') AS "IsDirector",
+                   mcm.user_has_role(@userId, 'director') AND NOT mcm.is_case_participant(@userId, c.id) AS "IsDirector",
                    c.xmin::text::bigint AS "Version"
               FROM mcm.case_file c
               JOIN mcm.case_category oc ON oc.id = c.opening_category_id
@@ -121,6 +121,10 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
     {
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_see_case(@userId, @caseId) AND NOT mcm.is_case_participant(@userId, @caseId)",
+                new { userId = s.UserId, caseId }, ct)))
+            throw new RecordNotFoundException("That case doesn't exist, or you can't manage its assignments.");
         var rows = await s.Connection.QueryAsync<CandidateRow>(s.Command("""
             SELECT u.id AS "UserId", u.display_name AS "Name", u.person_id AS "PersonId",
                    coalesce((SELECT array_agg(k.name ORDER BY k.name) FROM mcm.person_skill ps
@@ -128,13 +132,16 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                    coalesce((SELECT array_agg(l.name ORDER BY pl.is_primary DESC, l.name) FROM mcm.person_language pl
                                JOIN mcm.language l ON l.id = pl.language_id WHERE pl.person_id = u.person_id), '{}') AS "Languages",
                    EXISTS (SELECT 1 FROM mcm.case_assignment a
-                            WHERE a.case_id = @caseId AND a.user_id = u.id AND a.ended_at IS NULL) AS "IsAssigned"
+                            WHERE a.case_id = @caseId AND a.user_id = u.id AND a.ended_at IS NULL) AS "IsAssigned",
+                   -- TEAM-7: they take part in this case themselves.
+                   coalesce((SELECT array_agg(cp.role ORDER BY cp.role) FROM mcm.case_participant cp
+                              WHERE cp.case_id = @caseId AND cp.person_id = u.person_id), '{}') AS "CaseRoles"
               FROM mcm.app_user u
              WHERE u.status = 'active' AND mcm.user_has_role(u.id, 'case_worker')
              ORDER BY u.display_name
             """, new { caseId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned))];
+        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned, r.CaseRoles))];
     }
 
     public async Task<Guid> AssignAsync(Guid caseId, Guid userId, string access, bool makeLead, CancellationToken ct = default)
@@ -262,8 +269,9 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
     /// <summary>Locks the case row for the rest of the transaction, so assignment changes happen one at a time.</summary>
     private static async Task<string> LockCaseAsync(DbSession s, Guid caseId, CancellationToken ct)
         => await s.Connection.QuerySingleOrDefaultAsync<string>(s.Command(
-               "SELECT status FROM mcm.case_file WHERE id = @caseId FOR UPDATE", new { caseId }, ct))
-           ?? throw new RecordNotFoundException("That case doesn't exist.");
+               "SELECT status FROM mcm.case_file WHERE id = @caseId AND mcm.can_see_case(@userId, id) AND NOT mcm.is_case_participant(@userId, id) FOR UPDATE",
+               new { caseId, userId = s.UserId }, ct))
+           ?? throw new RecordNotFoundException("That case doesn't exist, or you can't manage its assignments.");
 
     private static Task<bool> HasLeadAsync(DbSession s, Guid caseId, CancellationToken ct)
         => s.Connection.ExecuteScalarAsync<bool>(s.Command(
@@ -349,6 +357,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         public string[] Skills { get; set; } = [];
         public string[] Languages { get; set; } = [];
         public bool IsAssigned { get; set; }
+        public string[] CaseRoles { get; set; } = [];
     }
 
     private sealed class ActiveRow

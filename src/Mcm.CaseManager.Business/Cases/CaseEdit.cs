@@ -47,8 +47,13 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
 
     public partial CaseAssignmentList Assignments { get; private set; }
     public partial CaseStatusHistoryList StatusHistory { get; private set; }
+    public partial CaseParticipantList Participants { get; private set; }
+    public partial ExternalReferenceList References { get; private set; }
 
     public bool IsOpen => Status == "open";
+
+    /// <summary>Whether a subject is an adult, for the consent notice (CASE-21).</summary>
+    public bool HasAdultSubject => Participants.Subjects.Any(p => p.AgeGroup == AgeGroups.Adult);
 
     protected override void AddBusinessRules()
     {
@@ -66,8 +71,10 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     }
 
     [Fetch]
-    private async Task Fetch(Guid id, [Inject] ICaseDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
-        [Inject] IChildDataPortal<CaseAssignmentList> assignmentsPortal, [Inject] IChildDataPortal<CaseStatusHistoryList> historyPortal)
+    private async Task Fetch(Guid id, [Inject] ICaseDal dal, [Inject] ICaseParticipantDal participantDal, [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<CaseAssignmentList> assignmentsPortal,
+        [Inject] IChildDataPortal<CaseStatusHistoryList> historyPortal, [Inject] IChildDataPortal<CaseParticipantList> participantsPortal,
+        [Inject] IChildDataPortal<ExternalReferenceList> referencesPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(id);
@@ -81,7 +88,14 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         Load(data);
         LoadProperty(AssignmentsProperty, await assignmentsPortal.FetchChildAsync(data.Assignments));
         LoadProperty(StatusHistoryProperty, await historyPortal.FetchChildAsync(data.StatusHistory));
+        var participants = await participantDal.ListAsync(id);
+        LoadProperty(ParticipantsProperty, await participantsPortal.FetchChildAsync(participants));
+        LoadProperty(ReferencesProperty, await referencesPortal.FetchChildAsync(await participantDal.ListReferencesAsync(id)));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
+        // The participants' names show too: it shows in each person's access report.
+        if (participants.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person",
+                RecordIds: [.. participants.Select(p => p.PersonId).Distinct()], CaseId: id, Detail: "case participants"));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
