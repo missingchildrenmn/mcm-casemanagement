@@ -121,8 +121,19 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
     public void ApplyStandardExpiry(int? validityMonths)
     {
         var filledByUs = ExpiresOn is null || (_autoExpiry is { } auto && ExpiresOn == auto);
-        if (!filledByUs || CompletedOn is not { } done || validityMonths is not { } months)
+        if (!filledByUs)
             return;
+        if (CompletedOn is not { } done || validityMonths is not { } months)
+        {
+            // Nothing to work it out from any more (no completion date, or a training that
+            // doesn't expire): take back what was filled in.
+            if (_autoExpiry is not null)
+            {
+                ExpiresOn = null;
+                _autoExpiry = null;
+            }
+            return;
+        }
         var expiry = done.Date.AddMonths(months);
         ExpiresOn = expiry;
         _autoExpiry = expiry;

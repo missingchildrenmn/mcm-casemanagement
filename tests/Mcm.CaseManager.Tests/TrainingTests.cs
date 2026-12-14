@@ -391,6 +391,36 @@ public sealed class TrainingTests
         row.CompletedOn = new DateTime(2024, 2, 1);
         row.ApplyStandardExpiry(24);
         Assert.AreEqual(new DateTime(2026, 6, 30), row.ExpiresOn, "an expiry typed by hand stays");
+
+        var other = await host.GetChildDataPortal<PersonTrainingEdit>().CreateChildAsync();
+        other.CompletedOn = new DateTime(2026, 1, 10);
+        other.SetType(Guid.NewGuid(), "Mandated reporter", "certification", 24);
+        Assert.AreEqual(new DateTime(2028, 1, 10), other.ExpiresOn);
+        other.SetType(Guid.NewGuid(), "Volunteer orientation", "training", null);
+        Assert.IsNull(other.ExpiresOn, "a training that doesn't expire takes back the filled-in date");
+    }
+
+    /// <summary>The directory, like the report, counts only the newest record of a training.</summary>
+    [TestMethod]
+    public async Task TheDirectoryIgnoresARecordSinceRenewedAndLapsed()
+    {
+        var family = Unique("Lapsed");
+        var person = await TestData.CreatePersonAsync("Nimue", family);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.person_affiliation (person_id, affiliation_type_id) SELECT @person, id FROM mcm.affiliation_type WHERE name = 'Volunteer';
+                INSERT INTO mcm.person_training (person_id, training_type_id, completed_on)
+                SELECT @person, id, current_date - 1500 FROM mcm.training_type WHERE name = 'CPR and first aid';
+                """, new { person }));
+            await s.CommitAsync();
+        }
+        var today = DateTime.UtcNow.Date;
+        await AddTrainingAsync(person, "CPR and first aid", today.AddDays(-800), today.AddDays(-30));
+        var reporter = await TestData.CreateUserAsync("reporter");
+        await using var host = HostFor(await SignInAsync(reporter));
+        var row = (await host.GetDataPortal<TeamDirectory>().PortalFetchAsync(Guid.Empty, false, Guid.Empty, family, Guid.Empty)).Single();
+        Assert.IsNull(row.Trainings);
     }
 
     [TestMethod]

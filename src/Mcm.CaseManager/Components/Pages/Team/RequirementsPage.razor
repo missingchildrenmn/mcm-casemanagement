@@ -73,7 +73,6 @@ else
         {
             trainings = await TrainingPortal.PortalFetchAsync();
             positions = await RequirementsPortal.PortalFetchAsync();
-            edits.Clear();
         }
         catch (DataPortalException ex)
         {
@@ -106,8 +105,11 @@ else
         try
         {
             await CommandPortal.PortalExecuteAsync(p.AffiliationTypeId, string.Join(",", Selected(p)));
+            // Other positions' unsaved ticks stay as they are.
+            edits.Remove(p.AffiliationTypeId);
             await LoadAsync();
-            saved = p.AffiliationTypeId;
+            if (error is null)
+                saved = p.AffiliationTypeId;
         }
         catch (DataPortalException ex)
         {

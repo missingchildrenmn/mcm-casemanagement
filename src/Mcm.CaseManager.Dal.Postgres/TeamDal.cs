@@ -164,7 +164,7 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                                 WHERE u.id = @userId AND u.status = 'active')
                 """, new { userId = s.UserId }, ct)))
             throw new ChangeRefusedException("You can't see the team directory.");
-        var rows = await s.Connection.QueryAsync<TeamMemberData>(s.Command("""
+        var rows = await s.Connection.QueryAsync<TeamMemberData>(s.Command($"""
             WITH current_team AS (
                 SELECT a.person_id, t.name, t.sort_order
                   FROM mcm.person_affiliation a
@@ -172,6 +172,14 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                  WHERE t.is_team
                    AND (a.started_on IS NULL OR a.started_on <= @today)
                    AND (a.ended_on IS NULL OR a.ended_on >= @today)
+            ),
+            -- Only the newest record of each training counts, as in the compliance report, and
+            -- only while it hasn't expired; retired trainings aren't shown.
+            latest_training AS ({TrainingDal.LatestSql}),
+            current_training AS (
+                SELECT l.person_id, l.training_type_id
+                  FROM latest_training l JOIN mcm.training_type t ON t.id = l.training_type_id AND NOT t.retired
+                 WHERE l.expires_on IS NULL OR l.expires_on >= @today
             )
             SELECT p.id AS "PersonId", concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) AS "Name",
                    (SELECT string_agg(DISTINCT c.name, ', ') FROM current_team c WHERE c.person_id = p.id) AS "Positions",
@@ -183,10 +191,8 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                       FROM mcm.contact_method cm
                      WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email')) AS "Contacts",
                    (SELECT string_agg(t.name, ', ' ORDER BY t.sort_order, t.name)
-                      FROM mcm.training_type t
-                     WHERE EXISTS (SELECT 1 FROM mcm.person_training pt
-                                    WHERE pt.person_id = p.id AND pt.training_type_id = t.id
-                                      AND (pt.expires_on IS NULL OR pt.expires_on >= @today))) AS "Trainings"
+                      FROM current_training ct JOIN mcm.training_type t ON t.id = ct.training_type_id
+                     WHERE ct.person_id = p.id) AS "Trainings"
               FROM mcm.person p
              WHERE p.merged_into IS NULL
                AND EXISTS (SELECT 1 FROM current_team c WHERE c.person_id = p.id)
@@ -195,9 +201,7 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                          WHERE pl.person_id = p.id AND pl.language_id = @language AND (NOT @interpreters OR pl.can_interpret)))
                AND (@skill::uuid IS NULL OR EXISTS (SELECT 1 FROM mcm.person_skill ps WHERE ps.person_id = p.id AND ps.skill_id = @skill))
                AND (@training::uuid IS NULL OR EXISTS (
-                        SELECT 1 FROM mcm.person_training pt
-                         WHERE pt.person_id = p.id AND pt.training_type_id = @training
-                           AND (pt.expires_on IS NULL OR pt.expires_on >= @today)))
+                        SELECT 1 FROM current_training ct WHERE ct.person_id = p.id AND ct.training_type_id = @training))
                AND (@name::text IS NULL OR mcm.search_text(p.given_name || ' ' || p.family_name) LIKE '%' || replace(replace(replace(mcm.search_text(@name), '\', '\\'), '%', '\%'), '_', '\_') || '%')
              ORDER BY p.family_name, p.given_name
             """, new

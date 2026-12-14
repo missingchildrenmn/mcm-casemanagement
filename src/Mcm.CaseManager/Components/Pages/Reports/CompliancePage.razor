@@ -61,7 +61,8 @@ else
             <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
             @if (canExport)
             {
-                <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="ExportAsync">Export</button>
+                <button type="button" class="btn btn-outline-primary" disabled="@(busy || report is null)" @onclick="ExportAsync"
+                        title="Exports the report as shown">Export</button>
             }
         </div>
     </form>
@@ -146,8 +147,11 @@ else
         await RunAsync();
     }
 
-    private Task<ComplianceReport> FetchAsync(bool forExport)
-        => ReportPortal.PortalFetchAsync(positionId, name?.Trim() ?? string.Empty, status, compliance, forExport);
+    /// <summary>The filters behind the report on screen, so an export matches it.</summary>
+    private (Guid Position, string Name, string Status, string Compliance) shown;
+
+    private Task<ComplianceReport> FetchAsync((Guid Position, string Name, string Status, string Compliance) f, bool forExport)
+        => ReportPortal.PortalFetchAsync(f.Position, f.Name, f.Status, f.Compliance, forExport);
 
     private async Task RunAsync()
     {
@@ -157,7 +161,9 @@ else
         error = null;
         try
         {
-            report = await FetchAsync(forExport: false);
+            var filters = (positionId, name?.Trim() ?? string.Empty, status, compliance);
+            report = await FetchAsync(filters, forExport: false);
+            shown = filters;
         }
         catch (DataPortalException ex)
         {
@@ -177,7 +183,7 @@ else
         error = null;
         try
         {
-            var exported = await FetchAsync(forExport: true);
+            var exported = await FetchAsync(shown, forExport: true);
             await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
             var file = $"training-compliance-{Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow):yyyy-MM-dd}.csv";
             await module.InvokeVoidAsync("saveText", file, "text/csv;charset=utf-8", "﻿" + exported.ToCsv());

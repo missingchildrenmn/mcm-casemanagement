@@ -268,9 +268,11 @@ else
         }
         try
         {
-            // Only Directors and the person themselves may see these; for anyone else the
-            // data layer says there is nothing to show.
-            trainings = await TrainingPortal.PortalFetchAsync(Id);
+            // Trainings belong to team members. Only Directors and the person themselves may
+            // see them; for anyone else the data layer says there is nothing to show, so a
+            // non-Director asks only in case this is their own record.
+            if (team?.IsTeamMember == true || !isDirector)
+                trainings = await TrainingPortal.PortalFetchAsync(Id);
         }
         catch (DataPortalException ex) when (ex.BusinessException is RecordNotFoundException)
         {

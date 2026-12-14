@@ -16,7 +16,7 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
     private const string Refusal = "Only a Director can change someone's trainings, and not their own.";
 
     /// <summary>The newest record of each training a person holds (the one that counts): the latest completion.</summary>
-    private const string LatestSql = """
+    internal const string LatestSql = """
         SELECT DISTINCT ON (pt.person_id, pt.training_type_id) pt.*
           FROM mcm.person_training pt
          ORDER BY pt.person_id, pt.training_type_id, pt.completed_on DESC, pt.created_at DESC, pt.id DESC
@@ -221,7 +221,7 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
             SELECT l.person_id, concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), t.name, l.expires_on,
                    mcm.training_status(l.expires_on)
               FROM latest l
-              JOIN mcm.training_type t ON t.id = l.training_type_id
+              JOIN mcm.training_type t ON t.id = l.training_type_id AND NOT t.retired
               JOIN mcm.person p ON p.id = l.person_id AND p.merged_into IS NULL
              WHERE l.expires_on IS NOT NULL
                AND mcm.training_status(l.expires_on) IN ('expiring', 'expired')
@@ -231,7 +231,11 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
                                      WHERE a.person_id = l.person_id
                                        AND (a.started_on IS NULL OR a.started_on <= mcm.local_today())
                                        AND (a.ended_on IS NULL OR a.ended_on >= mcm.local_today()))))
-             ORDER BY l.expires_on, p.family_name, p.given_name
+             -- Still renewable first, soonest first; then the expired, most recent first.
+             ORDER BY mcm.training_status(l.expires_on) = 'expired',
+                      CASE WHEN mcm.training_status(l.expires_on) = 'expired' THEN mcm.local_today() - l.expires_on
+                           ELSE l.expires_on - mcm.local_today() END,
+                      p.family_name, p.given_name
              LIMIT 200
             """, new { userId = s.UserId }, ct));
         await s.CommitAsync(ct);
