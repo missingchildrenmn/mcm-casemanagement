@@ -259,7 +259,6 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             to = to?.UtcDateTime,
             limit = AuditLimits.AccessReport,
             isDirector = true,
-
             userId = s.UserId,
         }, ct));
         await s.CommitAsync(ct);

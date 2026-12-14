@@ -322,7 +322,8 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             return null;
         }
 
-        // Dates without a time sort at the start of their day in America/Chicago.
+        // Entries go by day in America/Chicago; on each day, dates without a time (a form's
+        // signing date, publicity dates) come after that day's timed entries.
         var rows = await s.Connection.QueryAsync<TimelineRow>(s.Command("""
             WITH entries AS (
                 SELECT c.opened_at AS at, false AS date_only, 'case' AS kind, 'Case opened' AS title,

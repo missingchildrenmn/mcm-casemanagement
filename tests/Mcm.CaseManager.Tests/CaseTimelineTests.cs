@@ -59,7 +59,8 @@ public sealed class CaseTimelineTests
         Assert.IsTrue(publicity.DateOnly);
         Assert.AreEqual(new DateOnly(2026, 3, 5), McmTime.LocalDate(publicity.At));
         Assert.AreEqual(p.Id, publicity.LinkId);
-        CollectionAssert.AreEqual(entries.Select(e => e.At).ToList(), entries.Select(e => e.At).Order().ToList());
+        var days = entries.Select(e => McmTime.LocalDate(e.At)).ToList();
+        CollectionAssert.AreEqual(days, days.Order().ToList());
 
         await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
         Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(

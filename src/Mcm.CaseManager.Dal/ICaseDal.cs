@@ -70,7 +70,7 @@ public static class CaseTimelineKinds
     public const string Publicity = "publicity";
 }
 
-/// <param name="At">When it happened, in UTC; for <paramref name="DateOnly"/> entries the start of that day in America/Chicago.</param>
+/// <param name="At">When it happened, in UTC; for <paramref name="DateOnly"/> entries the start of that day in America/Chicago (listed after that day's timed entries).</param>
 /// <param name="DateOnly">The record holds a date without a time (a form's signing date, publicity dates).</param>
 /// <param name="LinkId">The record to open, by <paramref name="Kind"/>; null when there is nothing to open.</param>
 public sealed record CaseTimelineData(
