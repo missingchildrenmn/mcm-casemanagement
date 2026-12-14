@@ -19,7 +19,8 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
             await s.CommitAsync(ct);
             return null;
         }
-        var args = new { me = s.UserId, from = from.UtcDateTime, to = to.UtcDateTime, limit = AccessReviewLimits.Changes };
+        // One more change than is listed, to tell whether any were left out.
+        var args = new { me = s.UserId, from = from.UtcDateTime, to = to.UtcDateTime, limit = AccessReviewLimits.Changes + 1 };
 
         var users = (await s.Connection.QueryAsync<UserRow>(s.Command("""
             SELECT u.id AS "Id", u.display_name AS "Name", u.status = 'active' AS "IsActive",
@@ -43,7 +44,7 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
              ORDER BY c.number
             """, args, ct))).ToLookup(a => a.UserId);
 
-        var changes = await s.Connection.QueryAsync<ChangeRow>(s.Command("""
+        var changes = (await s.Connection.QueryAsync<ChangeRow>(s.Command("""
             SELECT x.at AS "At", coalesce(b.display_name, CASE WHEN x.user_id IS NULL THEN x.db_login END) AS "ByName",
                    x.subject AS "UserId", coalesce(u.display_name, '(unknown user)') AS "UserName",
                    x.kind AS "Kind", x.value AS "Value"
@@ -69,9 +70,11 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
                              WHEN 'mcm.user_credential' THEN coalesce(c.new_values ->> 'kind', c.old_values ->> 'kind')
                          END AS value
                     FROM audit.change_log c
-                   WHERE c.at >= @from AND c.at < @to
-                     AND (   (c.table_name IN ('mcm.app_user_role', 'mcm.user_login', 'mcm.user_credential')
-                              AND c.operation IN ('insert', 'delete'))
+                   -- table_name first: the (table_name, record_id) index keeps this to the four
+                   -- tables' entries rather than the whole change log.
+                   WHERE c.table_name IN ('mcm.app_user', 'mcm.app_user_role', 'mcm.user_login', 'mcm.user_credential')
+                     AND c.at >= @from AND c.at < @to
+                     AND (   (c.table_name <> 'mcm.app_user' AND c.operation IN ('insert', 'delete'))
                           OR (c.table_name = 'mcm.app_user'
                               AND (c.operation = 'insert'
                                    OR (c.operation = 'update'
@@ -82,7 +85,10 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
               LEFT JOIN mcm.app_user b ON b.id = x.user_id
               LEFT JOIN mcm.app_user u ON u.id = x.subject
              ORDER BY x.at, x.id
-            """, args, ct));
+            """, args, ct))).ToList();
+        var truncated = changes.Count > AccessReviewLimits.Changes;
+        if (truncated)
+            changes.RemoveAt(0);
         await s.CommitAsync(ct);
 
         return new AccessReviewData(
@@ -94,7 +100,8 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
                     [.. mine.Where(a => a.Visible).Select(a => new AccessReviewAssignmentData(a.CaseId, a.CaseNumber, a.CaseOpen, a.IsLead, a.CanEdit))],
                     mine.Count(a => !a.Visible));
             })],
-            [.. changes.Select(c => new AccessChangeData(InquiryDal.Utc(c.At), c.ByName, c.UserId, c.UserName, c.Kind, c.Value))]);
+            [.. changes.Select(c => new AccessChangeData(InquiryDal.Utc(c.At), c.ByName, c.UserId, c.UserName, c.Kind, c.Value))],
+            truncated);
     }
 
     // A class, not a positional record: Dapper can't match text[] columns to constructor parameters.

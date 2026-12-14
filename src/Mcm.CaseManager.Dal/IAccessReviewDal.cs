@@ -20,7 +20,8 @@ public static class AccessReviewLimits
     public const int Changes = 2000;
 }
 
-public sealed record AccessReviewData(IReadOnlyList<AccessReviewUserData> Users, IReadOnlyList<AccessChangeData> Changes);
+/// <param name="ChangesTruncated">The period had more than <see cref="AccessReviewLimits.Changes"/> changes; the oldest are left out.</param>
+public sealed record AccessReviewData(IReadOnlyList<AccessReviewUserData> Users, IReadOnlyList<AccessChangeData> Changes, bool ChangesTruncated);
 
 /// <param name="Providers">The user's sign-in accounts, by provider (microsoft, google, apple, development).</param>
 /// <param name="HasSecondFactor">At least one passkey or authenticator app is registered.</param>
@@ -36,9 +37,12 @@ public sealed record AccessReviewAssignmentData(Guid CaseId, string CaseNumber, 
 
 /// <summary>One access change from the change log.</summary>
 /// <param name="Kind">
-/// role-added, role-removed, account-added, account-removed, user-added, disabled, enabled or
-/// second-step-reset.
+/// role-added, role-removed, account-added, account-removed, second-step-added,
+/// second-step-removed, user-added, disabled, enabled or second-step-reset.
 /// </param>
-/// <param name="Value">The role or the provider, for the kinds that have one.</param>
+/// <param name="Value">
+/// The role (role-*), the provider (account-*) or the kind of second step, passkey or
+/// authenticator_app (second-step-added, second-step-removed); null for the other kinds.
+/// </param>
 public sealed record AccessChangeData(
     DateTimeOffset At, string? ByName, Guid UserId, string UserName, string Kind, string? Value);

@@ -49,14 +49,17 @@ public partial class AccessReview : ReadOnlyBase<AccessReview>
         LoadProperty(ToProperty, to.Date);
         LoadProperty(UsersProperty, await usersPortal.FetchChildAsync(data.Users));
         LoadProperty(ChangesProperty, await changesPortal.FetchChildAsync(data.Changes));
-        LoadProperty(ChangesTruncatedProperty, data.Changes.Count >= AccessReviewLimits.Changes);
+        LoadProperty(ChangesTruncatedProperty, data.ChangesTruncated);
         var cases = data.Users.SelectMany(u => u.Assignments).Select(a => a.CaseId).Distinct().ToArray();
         await audit.WriteAccessAsync(new AccessLogEntry(forExport ? AccessAction.Export : AccessAction.Report, RecordType: "case",
             RecordIds: cases, Detail: $"access review {start:yyyy-MM-dd} to {end:yyyy-MM-dd}"));
         await session.CommitAsync();
     }
 
-    /// <summary>The users table as CSV (RFC 4180), one line per user.</summary>
+    /// <summary>
+    /// The review as CSV (RFC 4180): a line per user, then, after an empty line, a line per access
+    /// change in the period, so the saved file is the whole review.
+    /// </summary>
     public string ToCsv()
     {
         var csv = new StringBuilder("User,Status,Roles and permissions,Sign-in accounts,Second step,Last sign-in,Sign-ins in period,Cases,To review\r\n");
@@ -70,6 +73,14 @@ public partial class AccessReview : ReadOnlyBase<AccessReview>
             ];
             csv.AppendJoin(',', fields.Select(Reports.Csv.Field)).Append("\r\n");
         }
+        csv.Append("\r\nWhen,Whose access,What,Changed by\r\n");
+        foreach (var c in Changes)
+        {
+            string[] fields = [McmTime.ToLocal(c.At).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), c.UserName, c.What, c.By];
+            csv.AppendJoin(',', fields.Select(Reports.Csv.Field)).Append("\r\n");
+        }
+        if (ChangesTruncated)
+            csv.Append(Reports.Csv.Field($"Only the newest {AccessReviewLimits.Changes} changes are listed.")).Append("\r\n");
         return csv.ToString();
     }
 }
@@ -197,15 +208,15 @@ public partial class AccessChangeInfo : ReadOnlyBase<AccessChangeInfo>
     {
         var role = RoleChoices.All.FirstOrDefault(r => r.Value == value).Display ?? value;
         var provider = value is null ? null : AccessReviewUserInfo.ProviderName(value);
-        var step = value switch { "passkey" => "passkey", "authenticator_app" => "authenticator app", _ => "second step" };
+        var step = value switch { "passkey" => "a passkey", "authenticator_app" => "an authenticator app", _ => "a second step" };
         return kind switch
         {
             "role-added" => $"Given {role}",
             "role-removed" => $"{role} removed",
             "account-added" => $"{provider} sign-in account added",
             "account-removed" => $"{provider} sign-in account removed",
-            "second-step-added" => $"Added a {step}",
-            "second-step-removed" => $"Removed a {step}",
+            "second-step-added" => $"Added {step}",
+            "second-step-removed" => $"Removed {step}",
             "user-added" => "User added",
             "disabled" => "Disabled",
             "enabled" => "Enabled again",

@@ -61,6 +61,9 @@ public sealed class AccessReviewTests
         var csv = review.ToCsv();
         StringAssert.StartsWith(csv, "User,Status,Roles and permissions,");
         StringAssert.Contains(csv, "\"Case worker, Export permission\"");
+        StringAssert.Contains(csv, "\r\nWhen,Whose access,What,Changed by\r\n");
+        StringAssert.Contains(csv, $"\"Given Export permission\",\"{adminName}\"");
+        Assert.AreEqual("Added an authenticator app", AccessChangeInfo.Describe("second-step-added", "authenticator_app"));
 
         // Logged as a report naming the cases it listed.
         await using var conn = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString);
