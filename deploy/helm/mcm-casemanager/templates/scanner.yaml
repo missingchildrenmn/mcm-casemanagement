@@ -2,26 +2,6 @@
 # DOC-5: ClamAV's clamd checks every upload before it is stored. The app sends the file over
 # clamd's INSTREAM protocol (port 3310); files never leave the cluster. The container's own
 # freshclam downloads the signature updates (its only outbound traffic).
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "mcm.scanner" . }}
-  labels:
-    {{- include "mcm.labels" . | nindent 4 }}
-data:
-  # Same settings as deploy/clamav/clamd.conf (Compose). The limits sit just above the app's
-  # 100 MB upload limit.
-  clamd.conf: |
-    LogTime yes
-    LogFile /dev/stdout
-    LocalSocket /tmp/clamd.sock
-    TCPSocket 3310
-    User clamav
-    StreamMaxLength 105M
-    MaxFileSize 105M
-    MaxScanSize 400M
-    AlertExceedsMax yes
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,8 +21,7 @@ spec:
       labels:
         {{- include "mcm.labels" . | nindent 8 }}
         {{- include "mcm.scannerSelector" . | nindent 8 }}
-      annotations:
-        checksum/config: {{ .Values.malwareScanner | toJson | sha256sum }}
+
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -54,6 +33,20 @@ spec:
       containers:
         - name: clamav
           image: {{ .Values.malwareScanner.image }}
+          # clamd settings, as in deploy/compose-prod (the image writes CLAMD_CONF_<name> into
+          # clamd.conf): limits just above the 100 MB upload limit; anything clamd can't check
+          # completely is refused as unchecked; one signature set in memory during a reload.
+          env:
+            - name: CLAMD_CONF_StreamMaxLength
+              value: 105M
+            - name: CLAMD_CONF_MaxFileSize
+              value: 105M
+            - name: CLAMD_CONF_MaxScanSize
+              value: 400M
+            - name: CLAMD_CONF_AlertExceedsMax
+              value: "yes"
+            - name: CLAMD_CONF_ConcurrentDatabaseReload
+              value: "no"
           ports:
             - name: clamd
               containerPort: 3310
@@ -76,16 +69,9 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           volumeMounts:
-            - name: config
-              mountPath: /etc/clamav/clamd.conf
-              subPath: clamd.conf
-              readOnly: true
             - name: signatures
               mountPath: /var/lib/clamav
       volumes:
-        - name: config
-          configMap:
-            name: {{ include "mcm.scanner" . }}
         - name: signatures
           {{- if .Values.malwareScanner.persistence.enabled }}
           persistentVolumeClaim:

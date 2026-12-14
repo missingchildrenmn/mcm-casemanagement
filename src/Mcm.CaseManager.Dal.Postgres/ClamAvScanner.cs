@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text;
 using Mcm.CaseManager.Dal;
+using Microsoft.Extensions.Logging;
 
 namespace Mcm.CaseManager.Dal.Postgres;
 
@@ -23,7 +24,7 @@ public sealed class MalwareScanOptions
 /// DOC-5: sends the file to ClamAV's clamd with its INSTREAM command (the file is streamed over the
 /// connection; nothing is written to the scanner's disk) and reads the verdict.
 /// </summary>
-public sealed class ClamAvScanner(MalwareScanOptions options) : IMalwareScanner
+public sealed partial class ClamAvScanner(MalwareScanOptions options, ILogger<ClamAvScanner>? logger = null) : IMalwareScanner
 {
     private const int ChunkSize = 64 * 1024;
 
@@ -32,6 +33,24 @@ public sealed class ClamAvScanner(MalwareScanOptions options) : IMalwareScanner
     public async Task ScanAsync(Stream content, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(content);
+        try
+        {
+            Interpret(await SendAsync(content, ct));
+        }
+        catch (MalwareScanFailedException ex)
+        {
+            // The reason holds no file content: a connection error or clamd's own answer.
+            if (logger is not null)
+                LogScanFailed(logger, ex.Reason, ex.InnerException);
+            throw;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An upload was refused because the malware scan failed: {Reason}")]
+    private static partial void LogScanFailed(ILogger logger, string reason, Exception? exception);
+
+    private async Task<string> SendAsync(Stream content, CancellationToken ct)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
         string reply;
@@ -57,13 +76,43 @@ public sealed class ClamAvScanner(MalwareScanOptions options) : IMalwareScanner
         }
         catch (Exception ex) when (ex is SocketException or IOException)
         {
-            // clamd closes the connection when a file is over its StreamMaxLength.
+            // clamd closes the connection when a file is over its StreamMaxLength (it should never
+            // be: its limit is set above the upload limit).
             throw new MalwareScanFailedException("clamd unreachable or closed the connection", ex);
         }
-        Interpret(reply);
+        return reply;
     }
 
-    /// <summary>Whether clamd answers PING, for the readiness check.</summary>
+    private int refreshing;
+
+    /// <summary>
+    /// Whether clamd answered the last PING (null until the first one finishes), for the
+    /// readiness check. The check never waits on the scanner: an unreachable one can take
+    /// seconds to fail (name lookup included), and a readiness probe that times out takes the
+    /// whole site out of service, not just uploads. Call <see cref="RefreshAnswering"/> to
+    /// start the next PING.
+    /// </summary>
+    public bool? Answering { get; private set; }
+
+    /// <summary>Starts a PING in the background, unless one is already running.</summary>
+    public void RefreshAnswering()
+    {
+        if (Interlocked.CompareExchange(ref refreshing, 1, 0) != 0)
+            return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                Answering = await PingAsync();
+            }
+            finally
+            {
+                Volatile.Write(ref refreshing, 0);
+            }
+        });
+    }
+
+    /// <summary>Whether clamd answers PING within 5 seconds.</summary>
     public async Task<bool> PingAsync(CancellationToken ct = default)
     {
         try
@@ -83,8 +132,10 @@ public sealed class ClamAvScanner(MalwareScanOptions options) : IMalwareScanner
     }
 
     /// <summary>
-    /// "stream: OK" is clean; "stream: &lt;name&gt; FOUND" is malware; anything else (such as
-    /// "INSTREAM size limit exceeded. ERROR") is a failure.
+    /// "stream: OK" is clean; "stream: &lt;name&gt; FOUND" is malware, except
+    /// "Heuristics.Limits.Exceeded.*" (clamd couldn't check the whole file: too large or too deeply
+    /// packed), which is refused as unchecked; anything else (such as "INSTREAM size limit
+    /// exceeded. ERROR") is a failure.
     /// </summary>
     public static void Interpret(string reply)
     {
@@ -92,7 +143,14 @@ public sealed class ClamAvScanner(MalwareScanOptions options) : IMalwareScanner
         if (text == "stream: OK")
             return;
         if (text.StartsWith("stream: ", StringComparison.Ordinal) && text.EndsWith(" FOUND", StringComparison.Ordinal))
-            throw new MalwareFoundException(text["stream: ".Length..^" FOUND".Length]);
+        {
+            var name = text["stream: ".Length..^" FOUND".Length];
+            if (name.StartsWith("Heuristics.Limits.Exceeded", StringComparison.Ordinal))
+                throw new MalwareScanFailedException("clamd limit reached: " + name, message: MalwareScanFailedException.TooLargeToCheck);
+            throw new MalwareFoundException(name);
+        }
+        if (text.Contains("size limit exceeded", StringComparison.OrdinalIgnoreCase))
+            throw new MalwareScanFailedException("clamd answered: " + text, message: MalwareScanFailedException.TooLargeToCheck);
         throw new MalwareScanFailedException("clamd answered: " + (text.Length > 200 ? text[..200] : text));
     }
 

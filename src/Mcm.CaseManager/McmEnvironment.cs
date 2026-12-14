@@ -44,14 +44,22 @@ public sealed class DatabaseHealthCheck(NpgsqlDataSource dataSource) : IHealthCh
 
 /// <summary>
 /// DOC-5: whether clamd answers. Degraded rather than unhealthy when it doesn't: the app works,
-/// but uploads are refused until the scanner is back.
+/// but uploads are refused until the scanner is back. Reports the result of the previous check
+/// and starts the next one, so it never waits on the scanner (see ClamAvScanner.Answering).
 /// </summary>
 public sealed class MalwareScannerHealthCheck(Mcm.CaseManager.Dal.IMalwareScanner scanner) : IHealthCheck
 {
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-        => scanner is not Mcm.CaseManager.Dal.Postgres.ClamAvScanner clamAv
-            ? HealthCheckResult.Healthy("Malware scanning is off")
-            : await clamAv.PingAsync(cancellationToken)
-                ? HealthCheckResult.Healthy()
-                : HealthCheckResult.Degraded("The malware scanner doesn't answer: uploads are refused until it does");
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        if (scanner is not Mcm.CaseManager.Dal.Postgres.ClamAvScanner clamAv)
+            return Task.FromResult(HealthCheckResult.Healthy("Malware scanning is off"));
+        var answering = clamAv.Answering;
+        clamAv.RefreshAnswering();
+        return Task.FromResult(answering switch
+        {
+            true => HealthCheckResult.Healthy(),
+            false => HealthCheckResult.Degraded("The malware scanner doesn't answer: uploads are refused until it does"),
+            null => HealthCheckResult.Degraded("The malware scanner hasn't been checked yet"),
+        });
+    }
 }

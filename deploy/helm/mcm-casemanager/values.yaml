@@ -29,7 +29,7 @@ app:
 malwareScanner:
   enabled: true
   image: clamav/clamav:1.5
-  # clamd keeps its signatures in memory: about 1.5 GB while it reloads them.
+  # clamd keeps its signatures in memory (about 1.5 GB; reloads replace them one set at a time).
   resources:
     requests:
       cpu: 100m

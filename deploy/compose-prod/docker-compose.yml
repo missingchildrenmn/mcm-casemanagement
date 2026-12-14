@@ -108,8 +108,17 @@ services:
   clamav:
     image: clamav/clamav:1.5
     restart: unless-stopped
+    # clamd settings (the image writes CLAMD_CONF_<name> into clamd.conf). The limits sit just
+    # above the 100 MB upload limit; anything clamd can't check completely (huge archives) is
+    # refused as unchecked. Reloading signatures one set at a time keeps memory near 1.5 GB
+    # (scans wait for the reload, a minute at most).
+    environment:
+      CLAMD_CONF_StreamMaxLength: 105M
+      CLAMD_CONF_MaxFileSize: 105M
+      CLAMD_CONF_MaxScanSize: 400M
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
     volumes:
-      - ../clamav/clamd.conf:/etc/clamav/clamd.conf:ro
       - clamav-data:/var/lib/clamav
     networks: [scan]
 

@@ -68,14 +68,17 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store,
         // first, so no transaction is held open while it comes in.
         await using var buffered = content.CanSeek ? null : await BufferAsync(content, length, ct);
         var source = buffered ?? content;
-        // DOC-5: checked before the transaction starts, so nothing about a refused file is stored.
+        // The user must be able to add a file to the record before it is scanned, so a refusal
+        // is never recorded against a record they can't see. Checked again below, in the
+        // transaction that stores the file.
+        await using (var pre = await sessions.BeginAsync(ct))
+            await EnsureCanAddFileAsync(pre, link, ct);
+        // DOC-5: checked before the transaction starts, so nothing about a refused file is stored
+        // and no transaction is held open during the scan.
         await CheckFileAsync(source, ct);
 
         await using var s = await sessions.BeginAsync(ct);
-        if (link.IsTeam)
-            await EnsureCanAddTeamFileAsync(s, link, ct);
-        else
-            await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
+        await EnsureCanAddFileAsync(s, link, ct);
 
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.document (file_name, content_type, size_bytes, description, source, document_date,
@@ -269,6 +272,9 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store,
             source.Position = start;
         }
     }
+
+    private static Task EnsureCanAddFileAsync(DbSession s, RecordRef link, CancellationToken ct)
+        => link.IsTeam ? EnsureCanAddTeamFileAsync(s, link, ct) : TaskDal.EnsureRecordVisibleAsync(s, link, ct);
 
     private static DynamicParameters ScanArgs(DynamicParameters args, bool scanned)
     {
