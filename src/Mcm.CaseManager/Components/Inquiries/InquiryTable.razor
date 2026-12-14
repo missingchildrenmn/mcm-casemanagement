@@ -1,0 +1,50 @@
+@using Mcm.CaseManager.Business.Inquiries
+@* A list of inquiries. With ShowRole, says whether the person was the caller or the subject. *@
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col">Inquiry</th>
+                <th scope="col">Received</th>
+                <th scope="col">Type</th>
+                @if (ShowRole)
+                {
+                    <th scope="col">As</th>
+                }
+                <th scope="col">Caller</th>
+                <th scope="col">About</th>
+                <th scope="col">Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var i in Items)
+            {
+                <tr @key="i.Id">
+                    <td class="text-nowrap"><a class="fw-semibold" href="inquiries/@i.Id">@i.Number</a></td>
+                    <td class="text-nowrap">@InquiryText.DateTime(i.ReceivedAt)</td>
+                    <td>
+                        @i.TypeName
+                        @if (i.TypeCode == InquiryValues.TypeHelpRequest && i.Priority is "urgent" or "high")
+                        {
+                            <span class="badge @(i.Priority == "urgent" ? "text-bg-danger" : "text-bg-warning") ms-1">@InquiryValues.Display(InquiryValues.Priorities, i.Priority)</span>
+                        }
+                    </td>
+                    @if (ShowRole)
+                    {
+                        <td>@(i.PersonRole ?? "—")</td>
+                    }
+                    <td>@InquiryText.OrDash(i.CallerName)</td>
+                    <td>@InquiryText.OrDash(i.AboutName)</td>
+                    <td>@(i.Status == InquiryValues.StatusClosed ? "Closed" : "Open")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IEnumerable<InquiryInfo> Items { get; set; } = [];
+
+    [Parameter] public bool ShowRole { get; set; }
+}

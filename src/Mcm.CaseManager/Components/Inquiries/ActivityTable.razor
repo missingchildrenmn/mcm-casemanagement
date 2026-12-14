@@ -1,0 +1,35 @@
+@using Mcm.CaseManager.Business.Inquiries
+@* Activities, newest first. With ShowParent, each links to its inquiry (a person's history). *@
+<ul class="activity-list">
+    @foreach (var a in Activities)
+    {
+        <li class="activity" @key="a.Id">
+            <div class="activity-head">
+                <span class="fw-semibold">@a.TypeName</span>
+                <span class="text-muted">@InquiryText.DateTime(a.OccurredAt)</span>
+                @if (a.DurationMinutes is not null)
+                {
+                    <span class="text-muted">· @InquiryText.Duration(a.DurationMinutes)</span>
+                }
+                @if (ShowParent && a.InquiryId is { } inquiryId)
+                {
+                    <span>· <a href="inquiries/@inquiryId">@a.ParentNumber</a></span>
+                }
+                <span class="text-muted">· @(a.RecordedByName ?? "—")</span>
+                <a class="ms-auto small" href="activities/@a.Id/edit">Edit</a>
+            </div>
+            <div class="activity-text">@(ShowParent ? InquiryText.Excerpt(a.Narrative) : InquiryText.OrDash(a.Narrative))</div>
+            @if (!ShowParent && !string.IsNullOrWhiteSpace(a.NextSteps))
+            {
+                <div class="activity-text"><span class="text-muted">Next steps:</span> @a.NextSteps</div>
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired]
+    public IEnumerable<ActivityInfo> Activities { get; set; } = [];
+
+    [Parameter] public bool ShowParent { get; set; }
+}
