@@ -107,7 +107,7 @@ public sealed record CaseParticipantData(
     Guid Id, Guid CaseId, Guid PersonId, string PersonName, DateOnly? BirthDate, int? BirthYear,
     string Role, DateOnly? FromOn, DateOnly? ToOn, string? Notes, bool IsTipContact,
     string? AgeGroup, string? AgeGroupReason, string? AgeGroupSetBy, DateTimeOffset? AgeGroupSetAt, long Version,
-    DateOnly AgeOnDate);
+    DateOnly AgeOnDate, bool DoNotDisclose = false);
 
 public sealed record CaseParticipantUpdate(
     Guid Id, Guid CaseId, Guid PersonId, string Role, DateOnly? FromOn, DateOnly? ToOn, string? Notes,

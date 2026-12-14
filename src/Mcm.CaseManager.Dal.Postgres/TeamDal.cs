@@ -192,7 +192,8 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                      WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email')) AS "Contacts",
                    (SELECT string_agg(t.name, ', ' ORDER BY t.sort_order, t.name)
                       FROM current_training ct JOIN mcm.training_type t ON t.id = ct.training_type_id
-                     WHERE ct.person_id = p.id) AS "Trainings"
+                     WHERE ct.person_id = p.id) AS "Trainings",
+                   mcm.shows_do_not_disclose(@userId, p.id) AS "DoNotDisclose"
               FROM mcm.person p
              WHERE p.merged_into IS NULL
                AND EXISTS (SELECT 1 FROM current_team c WHERE c.person_id = p.id)
@@ -213,6 +214,7 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
             name = string.IsNullOrWhiteSpace(criteria.Name) ? null : criteria.Name.Trim(),
             // "Current" is judged by the date in Minnesota, as everywhere else.
             today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue),
+            userId = s.UserId,
         }, ct));
         await s.CommitAsync(ct);
         return [.. rows];

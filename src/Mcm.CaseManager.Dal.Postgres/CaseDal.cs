@@ -138,13 +138,31 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                             WHERE a.case_id = @caseId AND a.user_id = u.id AND a.ended_at IS NULL) AS "IsAssigned",
                    -- TEAM-7: they take part in this case themselves.
                    coalesce((SELECT array_agg(cp.role ORDER BY cp.role) FROM mcm.case_participant cp
-                              WHERE cp.case_id = @caseId AND cp.person_id = u.person_id), '{}') AS "CaseRoles"
+                              WHERE cp.case_id = @caseId AND cp.person_id = u.person_id), '{}') AS "CaseRoles",
+                   -- TEAM-7: they have a recorded relationship (PER-7) with someone who takes part.
+                   coalesce((SELECT array_agg(x.label ORDER BY x.label) FROM (
+                              SELECT CASE WHEN mcm.can_see_client_data(@userId, u.person_id) AND mcm.can_see_client_data(@userId, o.id)
+                                          THEN mcm.relationship_label(r.kind, r.person_a_id = u.person_id) || ' '
+                                               || coalesce(nullif(concat_ws(' ', nullif(o.given_name, ''), nullif(o.family_name, '')), ''), '(no name)')
+                                          ELSE '' END AS label
+                                FROM mcm.person_relationship r
+                                JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = u.person_id THEN r.person_b_id ELSE r.person_a_id END
+                               WHERE u.person_id IN (r.person_a_id, r.person_b_id)
+                                 AND EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.case_id = @caseId AND cp.person_id = o.id)) x),
+                            '{}') AS "Relationships",
+                   coalesce((SELECT array_agg(DISTINCT o.id)
+                               FROM mcm.person_relationship r
+                               JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = u.person_id THEN r.person_b_id ELSE r.person_a_id END
+                              WHERE u.person_id IN (r.person_a_id, r.person_b_id)
+                                AND mcm.can_see_client_data(@userId, u.person_id) AND mcm.can_see_client_data(@userId, o.id)
+                                AND EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.case_id = @caseId AND cp.person_id = o.id)),
+                            '{}') AS "RelatedPersonIds"
               FROM mcm.app_user u
              WHERE u.status = 'active' AND mcm.user_has_role(u.id, 'case_worker')
              ORDER BY u.display_name
-            """, new { caseId }, ct));
+            """, new { caseId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned, r.CaseRoles))];
+        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned, r.CaseRoles, r.Relationships, r.RelatedPersonIds))];
     }
 
     public async Task<Guid> AssignAsync(Guid caseId, Guid userId, string access, bool makeLead, CancellationToken ct = default)
@@ -361,7 +379,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                   JOIN LATERAL (SELECT l.created_at, l.linked_by FROM mcm.document_link l
                                  WHERE l.document_id = d.id
                                    AND (l.case_id = @caseId
-                                        OR (l.team_kind IN ('consent', 'publicity')
+                                        OR (l.team_kind IN ('consent', 'publicity', 'finding')
                                             AND mcm.case_record_case(l.team_kind, l.team_record_id) = @caseId))
                                  ORDER BY l.created_at LIMIT 1) l ON true
                  WHERE mcm.can_see_document(@userId, d.id)
@@ -410,6 +428,15 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                   JOIN mcm.referral x ON x.id = h.referral_id
                   JOIN mcm.organization g ON g.id = x.organization_id
                  WHERE x.case_id = @caseId AND h.from_status IS NOT NULL
+                UNION ALL
+                SELECT f.checked_on::timestamp AT TIME ZONE 'America/Chicago', true, 'finding',
+                       'Background finding: ' || CASE f.record_type WHEN 'criminal_case' THEN 'criminal case' WHEN 'arrest' THEN 'arrest'
+                                                     WHEN 'warrant' THEN 'warrant' WHEN 'protection_order' THEN 'protection order'
+                                                     WHEN 'registry_entry' THEN 'registry entry' ELSE 'other record' END,
+                       CASE f.match_confidence WHEN 'confirmed' THEN 'Confirmed match' WHEN 'likely' THEN 'Possible match: likely, not confirmed' ELSE 'Possible match only' END,
+                       f.checked_by, f.id, 15
+                  FROM mcm.background_finding f
+                 WHERE f.case_id = @caseId
             )
             SELECT e.at AS "At", e.date_only AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
                    u.display_name AS "Who", e.link_id AS "LinkId"
@@ -484,6 +511,8 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         public string[] Languages { get; set; } = [];
         public bool IsAssigned { get; set; }
         public string[] CaseRoles { get; set; } = [];
+        public string[] Relationships { get; set; } = [];
+        public Guid[] RelatedPersonIds { get; set; } = [];
     }
 
     private sealed class ActiveRow

@@ -1,0 +1,246 @@
+@page "/reports/professionals"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<ProfessionalContactReport> ReportPortal
+
+@* PRO-3: the professional contact report. It names people and lists case numbers, so it is a
+   Directors' report, not a de-identified one; every run is logged. *@
+
+<PageTitle>Professional contact report · MCM Case Manager</PageTitle>
+
+<h1>Professional contact report</h1>
+<p class="text-muted">
+    Contacts are counted from what is recorded: cases a professional takes part in, referrals they were the contact for,
+    activities they interpreted at, and tips passed to them. An organization's are referrals and tips to it and the cases of
+    its people while they were connected to it. Only cases you can see count.
+</p>
+
+<form class="row g-2 align-items-end mb-3 pro-report-filters" @onsubmit="RunAsync">
+    <div class="col-6 col-md-2">
+        <label class="form-label" for="p-from">From</label>
+        <input id="p-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label" for="p-to">To</label>
+        <input id="p-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-12 col-md-2">
+        <label class="form-label" for="p-type">Professional type</label>
+        <select id="p-type" class="form-select" @bind="typeId">
+            <option value="">Any</option>
+            @foreach (var (value, display) in types)
+            {
+                <option value="@value">@display</option>
+            }
+        </select>
+    </div>
+    <div class="col-12 col-md-2">
+        <label class="form-label" for="p-kind">Kind of organization</label>
+        <select id="p-kind" class="form-select" @bind="orgKind">
+            <option value="">Any</option>
+            @foreach (var (value, label) in OrganizationKinds.All)
+            {
+                <option value="@value">@label</option>
+            }
+        </select>
+    </div>
+    <div class="col-12 col-md-2">
+        <label class="form-label" for="p-org">Organization</label>
+        <select id="p-org" class="form-select" @bind="orgId">
+            <option value="">Any</option>
+            @foreach (var (value, display) in organizations)
+            {
+                <option value="@value">@display</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+@if (report is null)
+{
+    @if (error is null)
+    {
+        <p>Loading…</p>
+    }
+}
+else
+{
+    <p class="small text-muted pro-report-caption">@caption</p>
+
+    <h2 class="h5">Professionals</h2>
+    @Table(Lines(ProfessionalReportRowKinds.Professional), "Professional", "Connections", "pro-report-people", l => $"people/{l.Id}")
+
+    <h2 class="h5">Organizations</h2>
+    @Table(Lines(ProfessionalReportRowKinds.Organization), "Organization", "Kind", "pro-report-organizations", null)
+
+    <h2 class="h5">Totals by professional type</h2>
+    @Totals(Lines(ProfessionalReportRowKinds.ProfessionalType), "Type", "Professionals", "pro-report-types")
+
+    <h2 class="h5">Totals by kind of organization</h2>
+    @Totals(Lines(ProfessionalReportRowKinds.OrganizationKind), "Kind", "Organizations", "pro-report-kinds")
+}
+
+@code {
+    private ProfessionalContactReport? report;
+    private DateTime from;
+    private DateTime to;
+    private string typeId = "";
+    private string orgKind = "";
+    private string orgId = "";
+    private string? error;
+    private bool busy;
+    // Kept when a run fails, so a chosen filter never hides behind an empty list.
+    private IReadOnlyList<(string Value, string Display)> types = [];
+    private IReadOnlyList<(string Value, string Display)> organizations = [];
+    // What the report on screen was run with.
+    private string caption = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        from = today.AddYears(-1).AddDays(1).ToDateTime(TimeOnly.MinValue);
+        to = today.ToDateTime(TimeOnly.MinValue);
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            report = await ReportPortal.PortalFetchAsync(from.Date, to.Date,
+                Guid.TryParse(typeId, out var t) ? t : (Guid?)null,
+                orgKind.Length > 0 ? orgKind : null,
+                Guid.TryParse(orgId, out var o) ? o : (Guid?)null);
+            types = report.Types.Choices;
+            organizations = report.Organizations.Choices;
+            caption = Caption(report);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            report = null;
+            error = UiMessages.For(ex, "The report couldn't be made. Check the dates and try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string Caption(ProfessionalContactReport r)
+    {
+        var parts = new List<string>
+        {
+            $"{r.From.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)} to {r.To.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        };
+        if (types.FirstOrDefault(x => x.Value == typeId) is { Value: not null } type)
+            parts.Add($"type: {type.Display}");
+        if (orgKind.Length > 0)
+            parts.Add($"kind: {KindName(orgKind)}");
+        if (organizations.FirstOrDefault(x => x.Value == orgId) is { Value: not null } org)
+            parts.Add($"organization: {org.Display}");
+        return string.Join(" · ", parts);
+    }
+
+    private List<ProfessionalReportLine> Lines(string kind) => [.. report!.Lines.Where(l => l.Kind == kind)];
+
+    private static string Day(DateTime? d) => d is { } v ? v.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "—";
+
+    private static string KindName(string kind) => OrganizationKinds.DisplayName(kind);
+
+    private RenderFragment Table(List<ProfessionalReportLine> lines, string nameHeading, string detailHeading, string css, Func<ProfessionalReportLine, string>? link) =>
+        @<text>
+            @if (lines.Count == 0)
+            {
+                <p class="text-muted">None in this period.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle @css">
+                        <thead>
+                            <tr>
+                                <th scope="col">@nameHeading</th>
+                                <th scope="col">@detailHeading</th>
+                                <th scope="col" class="text-end">Contacts</th>
+                                <th scope="col" class="text-end">Cases</th>
+                                <th scope="col">First</th>
+                                <th scope="col">Last</th>
+                                <th scope="col">Case numbers</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var l in lines)
+                            {
+                                <tr>
+                                    <td>
+                                        @if (link is not null && l.Id is not null)
+                                        {
+                                            <a href="@link(l)">@l.Name</a>
+                                        }
+                                        else
+                                        {
+                                            @l.Name
+                                        }
+                                    </td>
+                                    <td class="small">@(l.Kind == ProfessionalReportRowKinds.Organization ? KindName(l.Detail ?? "") : l.Detail)</td>
+                                    <td class="text-end">@l.Contacts</td>
+                                    <td class="text-end">@l.Cases</td>
+                                    <td>@Day(l.First)</td>
+                                    <td>@Day(l.Last)</td>
+                                    <td class="small">@(l.CaseNumbers ?? "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </text>;
+
+    private RenderFragment Totals(List<ProfessionalReportLine> lines, string nameHeading, string membersHeading, string css) =>
+        @<text>
+            @if (lines.Count == 0)
+            {
+                <p class="text-muted">None in this period.</p>
+            }
+            else
+            {
+                <table class="table table-sm align-middle @css">
+                    <thead>
+                        <tr>
+                            <th scope="col">@nameHeading</th>
+                            <th scope="col" class="text-end">@membersHeading</th>
+                            <th scope="col" class="text-end">Contacts</th>
+                            <th scope="col" class="text-end">Cases</th>
+                            <th scope="col">First</th>
+                            <th scope="col">Last</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in lines)
+                        {
+                            <tr>
+                                <td>@(l.Kind == ProfessionalReportRowKinds.OrganizationKind ? KindName(l.Name) : l.Name)</td>
+                                <td class="text-end">@l.Members</td>
+                                <td class="text-end">@l.Contacts</td>
+                                <td class="text-end">@l.Cases</td>
+                                <td>@Day(l.First)</td>
+                                <td>@Day(l.Last)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </text>;
+}

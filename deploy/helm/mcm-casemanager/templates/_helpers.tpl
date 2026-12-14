@@ -28,6 +28,15 @@ app.kubernetes.io/name: mcm-casemanager
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
+{{- define "mcm.scanner" -}}
+{{- printf "%s-clamav" (include "mcm.fullname" .) -}}
+{{- end -}}
+
+{{- define "mcm.scannerSelector" -}}
+app.kubernetes.io/name: mcm-clamav
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
 {{/* Npgsql connection string: TLS to the cluster's read-write service, certificate checked. */}}
 {{- define "mcm.connectionString" -}}
 Host={{ include "mcm.dbCluster" .root }}-rw;Port=5432;Database=mcm;Username={{ .user }};Password=$({{ .passwordVar }});SSL Mode=VerifyFull;Root Certificate=/etc/mcm/db-ca/ca.crt

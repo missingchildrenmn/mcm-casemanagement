@@ -70,7 +70,7 @@ else
         record = null;
         documents = null;
         loadError = documentError = null;
-        if (Kind is Mcm.CaseManager.Dal.RecordRef.Consent or Mcm.CaseManager.Dal.RecordRef.Publicity)
+        if (Mcm.CaseManager.Dal.RecordRef.IsCaseRecordKind(Kind) || Kind is Mcm.CaseManager.Dal.RecordRef.PepRecord or Mcm.CaseManager.Dal.RecordRef.PepNote)
         {
             Navigation.NavigateTo(RecordLinks.Href(Kind, Id), replace: true);
             return;

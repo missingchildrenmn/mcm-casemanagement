@@ -1,0 +1,152 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PepStatus> StatusPortal
+@inject IDataPortal<PepDesignationCommand> DesignatePortal
+@inject IDataPortal<PepRequestCommand> RequestPortal
+
+@* PEP-1, PEP-6: on a person's page. Whether the person is a PEP (never shown to themself,
+   PEP-10), a link to the file for those who may see it, a Director's designation, and a request
+   to the Directors from anyone who sees a case the person is on. *@
+@if (status is not null)
+{
+    @if (status.IsPep)
+    {
+        <div class="alert alert-warning pep-notice" role="note">
+            <PepBadge IsPep="true" /> This person was previously encountered (a PEP).
+            @if (status.CanSeeFile)
+            {
+                <a class="ms-1" href="people/@PersonId/pep">Open the PEP file</a>
+            }
+        </div>
+    }
+    else if (status.CanSeeFile)
+    {
+        @* A closed designation: the file and its history stay for the Directors. *@
+        <p class="small"><a href="people/@PersonId/pep">Open the PEP file (designation closed)</a></p>
+    }
+    @if (!status.IsPep && status.CanDesignate && !status.CanSeeFile)
+    {
+        @if (open)
+        {
+            <div class="border rounded p-2 mb-3 pep-designate">
+                <label class="form-label small" for="pep-reason">Why this person is designated a PEP</label>
+                <input id="pep-reason" class="form-control form-control-sm mb-2" maxlength="2000" @bind="text" @bind:event="oninput" />
+                <button type="button" class="btn btn-warning btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(text))" @onclick="DesignateAsync">Designate as a PEP</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => open = false">Cancel</button>
+            </div>
+        }
+        else
+        {
+            <p><button type="button" class="btn btn-outline-secondary btn-sm pep-open" @onclick="() => open = true">Designate as a PEP…</button></p>
+        }
+    }
+    else if (!status.IsPep && !status.CanDesignate && status.RequestCases.Count > 0)
+    {
+        @if (sent)
+        {
+            <p class="text-muted small pep-sent">Your request went to the Directors.</p>
+        }
+        else if (open)
+        {
+            <div class="border rounded p-2 mb-3 pep-request">
+                <label class="form-label small" for="pep-case">Case</label>
+                <select id="pep-case" class="form-select form-select-sm mb-2 w-auto" @bind="caseId">
+                    @foreach (var c in status.RequestCases)
+                    {
+                        <option value="@c.CaseId">@c.Number</option>
+                    }
+                </select>
+                <label class="form-label small" for="pep-note">Why the Directors should consider it</label>
+                <input id="pep-note" class="form-control form-control-sm mb-2" maxlength="2000" @bind="text" @bind:event="oninput" />
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(text))" @onclick="RequestAsync">Send to the Directors</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => open = false">Cancel</button>
+            </div>
+        }
+        else
+        {
+            <p><button type="button" class="btn btn-outline-secondary btn-sm pep-open" @onclick="Open">Ask a Director to designate as a PEP…</button></p>
+        }
+    }
+}
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    private PepStatus? status;
+    private bool open;
+    private bool busy;
+    private bool sent;
+    private string? text;
+    private Guid caseId;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        open = false;
+        sent = false;
+        text = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            status = await StatusPortal.PortalFetchAsync(PersonId);
+        }
+        catch (DataPortalException)
+        {
+            status = null;
+        }
+    }
+
+    private void Open()
+    {
+        caseId = status?.RequestCases.FirstOrDefault()?.CaseId ?? Guid.Empty;
+        open = true;
+    }
+
+    private async Task DesignateAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await DesignatePortal.PortalExecuteAsync(PersonId, true, text ?? "");
+            open = false;
+            text = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The designation couldn't be saved.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RequestAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await RequestPortal.PortalExecuteAsync(PersonId, caseId, text ?? "");
+            sent = true;
+            open = false;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The request couldn't be sent.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

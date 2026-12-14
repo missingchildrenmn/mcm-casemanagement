@@ -13,7 +13,8 @@ PER-4 or SEC-2), the data model in `docs/data-model.md`.
   never ask for production credentials. Reproduce problems with synthetic data.
 - **No AI in the product.** No AI libraries, services, SDKs, or features (summaries,
   suggestions, extraction, classification). No calls to external services except the sign-in
-  providers (Microsoft, Google, Apple), mail and backup storage.
+  providers (Microsoft, Google, Apple), mail, backup storage, and the malware scanner's
+  once-a-day signature download from ClamAV (its container only; nothing about MCM is sent).
 - **No third-party front-end assets**: no CDNs, web fonts, analytics or telemetry. Everything
   the browser loads is served by the app.
 - **Logs never contain client data**: record IDs only, never names, narratives or file contents.

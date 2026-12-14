@@ -1,0 +1,66 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonVehicles> VehiclesPortal
+
+@* LINK-1: vehicles recorded on a person, used to find the same person on other cases. *@
+
+<section class="mt-4 person-vehicles">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <h2 class="h5 mb-0 me-auto">Vehicles</h2>
+        @if (data?.CanEdit == true)
+        {
+            <a class="btn btn-outline-primary btn-sm" href="people/@PersonId/vehicles/new">Add a vehicle</a>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning mt-2">@error</div>
+    }
+    else if (data is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (data.Vehicles.Count == 0)
+    {
+        <p class="text-muted mt-2">None recorded.</p>
+    }
+    else
+    {
+        <ul class="list-unstyled mt-2 vehicle-list">
+            @foreach (var v in data.Vehicles)
+            {
+                <li @key="v.Id">
+                    <a href="vehicles/@v.Id">@v.Description</a>
+                    @if (!string.IsNullOrWhiteSpace(v.Plate))
+                    {
+                        <span class="text-muted"> · plate @v.Plate@(string.IsNullOrWhiteSpace(v.PlateState) ? "" : $" ({v.PlateState})")</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    private PersonVehicles? data;
+    private string? error;
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == PersonId)
+            return;
+        loadedFor = PersonId;
+        data = null;
+        error = null;
+        try
+        {
+            data = await VehiclesPortal.PortalFetchAsync(PersonId);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The vehicles couldn't be loaded.");
+        }
+    }
+}

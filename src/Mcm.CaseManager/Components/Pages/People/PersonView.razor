@@ -11,6 +11,8 @@
 @inject IDataPortal<ActivityList> ActivityPortal
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<PersonCases> CasesPortal
+@inject IDataPortal<MergedInto> MergedIntoPortal
+@inject NavigationManager Navigation
 
 <PageTitle>Person · MCM Case Manager</PageTitle>
 
@@ -27,10 +29,15 @@ else if (person is null)
 else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h1 class="mb-0 me-auto">@person.FullName</h1>
+        <h1 class="mb-0 me-auto">@person.FullName<DoNotDiscloseBadge DoNotDisclose="person.DoNotDisclose" /></h1>
         @if (person.CanEdit)
         {
             <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
+        }
+        @if (isDirector && person.ClientDataVisible)
+        {
+            @* PER-6: two records of the same person become one. *@
+            <a class="btn btn-outline-secondary merge-link" href="people/merge?a=@person.Id&back=people/@person.Id">Merge with another record</a>
         }
     </div>
 
@@ -44,7 +51,21 @@ else
         </div>
     }
 
+    @if (person.DoNotDisclose)
+    {
+        @* PER-8 *@
+        <div class="alert alert-danger dnd-notice" role="note">
+            <strong>Do not disclose.</strong> Don't share this person's whereabouts or contact details with anyone.
+            @if (!string.IsNullOrWhiteSpace(person.DoNotDiscloseReason))
+            {
+                <div class="small mt-1">Why: @person.DoNotDiscloseReason</div>
+            }
+        </div>
+    }
+
     <ContactSafety Person="person" />
+
+    <PepSection PersonId="person.Id" />
 
     <dl class="person-details">
         @if (person.ClientDataVisible)
@@ -92,6 +113,12 @@ else
         <dd class="person-notes">@(string.IsNullOrWhiteSpace(person.Notes) ? "—" : person.Notes)</dd>
         }
     </dl>
+
+    @if (person.ClientDataVisible)
+    {
+        <VehiclesSection PersonId="person.Id" />
+        <RelationshipsSection PersonId="person.Id" />
+    }
 
     <ProfessionalSection PersonId="person.Id" />
 
@@ -306,6 +333,12 @@ else
         }
         catch (DataPortalException ex)
         {
+            if (ex.BusinessException is RecordNotFoundException && await KeptRecordAsync() is { } kept)
+            {
+                // PER-6: an old link to a merged record leads to the one it was merged into.
+                Navigation.NavigateTo($"people/{kept}", replace: true);
+                return;
+            }
             error = ex.BusinessException switch
             {
                 RecordNotFoundException notFound => notFound.Message,
@@ -363,6 +396,18 @@ else
         catch (DataPortalException ex)
         {
             historyError = UiMessages.For(ex, "Their history couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+    }
+
+    private async Task<Guid?> KeptRecordAsync()
+    {
+        try
+        {
+            return (await MergedIntoPortal.PortalFetchAsync(Id)).KeptId;
+        }
+        catch (DataPortalException)
+        {
+            return null;
         }
     }
 }

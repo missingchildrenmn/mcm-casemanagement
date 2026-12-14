@@ -77,7 +77,21 @@ Built in stage 2 (migration `0004_people.sql`) except where marked later.
 
 **person**: id, given name, family name (at least one of the two), date of birth or
 approximate birth year (never both), gender, interpreter needed, notes, merged-into (for merged
-duplicates, PER-6). Later: do-not-disclose and its reason (PER-8).
+duplicates, PER-6), do-not-disclose and its reason (PER-8, built in 0040). Do-not-disclose means the
+person's whereabouts and contact details must not be shared (for example an adult who doesn't want
+to be found); the reason is kept only while the flag is set. Whoever may change the person sets it
+on the person form. It is shown wherever the person is shown: the person page (with the reason),
+people search, the person picker, the duplicate warning, a case's participants, an inquiry's caller
+and subjects, relationships, the professional and team directories, possible connections, the merge
+page, files linked to the person, and the PEP list, file, records, notes and print. The flag is shown
+to everyone who may see the person (`mcm.shows_do_not_disclose`), a team member included, since
+whoever sees their contact details must know not to pass them on; the reason is client data, shown
+only with the rest of it (so a team member's reason is for Directors, TEAM-9). The case lookup also
+leaves out a flagged tip contact's work contacts ("ask the lead contact"), since it is where details
+are passed on to callers. Lists that show only names for counting (the compliance and screening
+reports) don't carry it. A merge keeps it: when the merged record was flagged, the kept
+record is too, with both reasons (refused when the two together are over 2000 characters). The
+case lookup marks a flagged subject or tip contact "(do not disclose)" after the name.
 
 **person_alias**: person, name, kind (alias, nickname, former name, other). Searched like the
 person's own name.
@@ -111,9 +125,21 @@ names (similar or partial), phone digits whatever the formatting, and email text
 duplicate warning needs a similar name or other name plus the same date of birth (or about the
 same age), phone or email.
 
-**person_relationship**: person A, person B, relationship type (parent of, guardian of,
-sibling of, partner of, ...), notes. Standing relationships between people, independent of
-any case.
+**person_relationship** (built in 0039): person A, person B, kind (parent, guardian, sibling,
+partner, relative, friend, other), notes. Standing relationships between people, independent of
+any case (PER-7). Parent and guardian read from A to B ("A is the parent of B", so B is "child of"
+or "under the guardianship of" A); the others read both ways. Each kind is recorded once for a
+pair, in either order (a unique index), so a parent or guardian relationship is refused when it or
+its opposite is already recorded. "Other" needs a note saying how. A relationship
+is client data about both people: it is shown, added or removed only when the user may see the
+client data of both (`mcm.can_see_client_data`), so a relationship with one of MCM's own people
+is for Directors, and nobody sees those on their own record. The person page lists them (each view
+is logged against everyone named); a person's history includes them; the consolidated PEP file
+lists them with the contact details. A merge (PER-6) drops the pair's relationships with each
+other and folds a relationship of the same kind both records had with the same person (either way
+round) into the kept one's row, notes kept (a trigger as the merge begins). A person's history
+shows a relationship only when the reader may see the client data of both people it links. A Director may merge a record only when they may see
+the client data of everyone it is related to (`mcm.can_merge_person`).
 
 **consent** (built in 0019): a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
 case, subject (one of the case's subjects), signed by (another person on the case), relationship or
@@ -157,8 +183,9 @@ team positions, languages with whether they interpret, skills). It never joins t
 cases or anything else about the person as a client (TEAM-3). Every role may search it; each
 search is access-logged with the people returned. Positions and skills are changed only by
 Directors, and never on their own record, checked in SQL (`TeamDal`). The
-conflict-of-interest check (TEAM-7) runs when a case assignment is saved: it looks for the
-assignee's person among the case's participants and their `person_relationship` rows.
+conflict-of-interest check (TEAM-7) runs when a Director chooses whom to assign: it looks for the
+candidate's person among the case's participants and their `person_relationship` rows (built in
+stage 11a), and warns without blocking.
 
 **training_type**: admin-maintained lookup list of trainings and certifications: name,
 definition, kind (training or certification), default validity in months (optional), retired
@@ -279,6 +306,29 @@ edit: a team position someone has held can't be unticked as "team" (trigger
 removing or retyping their only one (`TeamDal`). The case parts
 (participants, findings, assignment by a Director) follow when those tables arrive.
 
+#### Volunteer hours
+
+| Table | Columns | Notes |
+|---|---|---|
+| `time_type` | lookup columns | VOL-1: case work, intake and phones, training, events and outreach, administration, board; the Administrator keeps the list |
+| `time_entry` | person_id, worked_on, period_end, hours, time_type_id, case_id, activity_id (unique), note, entered_by | VOL-1, VOL-3: a day, or a period when period_end is set (after worked_on); hours above 0 and at most 24 for each day (`time_entry_fits`), never over 1000; note up to 1000 |
+
+Entries belong to a person, not a user, so a Director can enter hours for a team member with no
+account (VOL-5). `mcm.can_see_time(user, person)` is true for Directors and for the user's own
+person (`app_user.person_id`); listing, reading and changing an entry all use it, and a Director
+enters hours only for a team person (`mcm.is_team_person`). Trigger `time_entry_case_check` keeps
+the case one the person's account is or was assigned to, and the activity one that account
+recorded; a person merge skips it. An activity with a duration is offered once to the user who
+recorded it (VOL-4): `activity_id` is unique, and the offer is capped at a day's 24 hours.
+Viewing hours writes `time_entry` to the access log with the person's ID.
+
+The hours report (VOL-6, `TimeDal.GetReportAsync`) totals hours by person and by kind of time for
+entries that start in the period, for Directors only since it names people; it is logged as a
+report (or an export) with the IDs of the people in it. The `volunteer_hour_value` setting (0037,
+empty or dollars above 0 and at most 1000) adds the value of the hours at that rate. A person's
+timeline shows one line per calendar year with that year's hours, to the person and to
+Directors (`mcm.can_see_time`).
+
 ### Inquiries and intakes
 
 Built in stage 3 (migration `0005_inquiries.sql`): `inquiry_type`, `inquiry`,
@@ -382,8 +432,8 @@ minor is worked out as of `missing_since`, or the day the case opened when that 
 only a birth year, someone born 18 years before that day can't be told and is set by hand. A
 hand-set value is kept only while the age can't be worked out. `mcm.can_see_case` and
 `mcm.can_edit_case` now leave out a participant's own case unless they are assigned to it, Directors
-included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case (TEAM-7;
-relationships with participants follow PER-7 in stage 11). A person's page lists the cases they are
+included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case, or has a recorded relationship
+with someone who does (TEAM-7, PER-7). A person's page lists the cases they are
 part of that the user may see and counts the others ("linked to 1 other case; ask a Director",
 HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is one per case
 and subject and follows the case's access (TEAM-8 lets those assigned see a team member's case);
@@ -477,12 +527,19 @@ contact or a Director may set it otherwise, and a tip contact is law enforcement
 This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
 here, while a standing relationship between people lives in `person_relationship`.
 
-**background_finding**: case participant (so it belongs to one person in one case), source,
-record type (criminal case, arrest, warrant, protection order, registry entry, other),
-jurisdiction, record number, record date, offense or description, disposition or status,
-matched on (name, date of birth, address, photo, other), match confidence (confirmed, likely,
-possible), checked by, checked at, notes. Access follows the case; no query outside the case
-reads this table (BGC-1 to BGC-6).
+**background_finding** (built in 0027): case participant (so it belongs to one person in one
+case), the participation's case (set by a trigger; a finding never moves to another
+participation), source, record type (criminal case, arrest, warrant, protection order, registry
+entry, other), jurisdiction, record number, record date, offense or description, disposition or
+status, matched on (one or more of name, date of birth, address, photo, other), match confidence
+(confirmed, likely, possible; anything short of confirmed is shown as a possible match, BGC-2),
+checked by (the user who did the check, an active case worker or Director, by default whoever
+records it), checked on, notes. Seen by whoever sees the case and
+changed by whoever may change it (mcm.can_see_finding, mcm.can_edit_finding); no query
+outside the case reads this table (BGC-1 to BGC-6). Findings are corrected, never deleted, and a
+participant with findings can't be taken off the case. Copies of the records found are files with
+`team_kind` 'finding', seen with the case like a consent form's (BGC-4); their label names the
+case, not the person. The case timeline lists each finding on its checked-on date.
 
 **external_reference**: case, kind (law-enforcement report, NCIC, NCMEC, NamUs, other), agency,
 reference number, notes.
@@ -564,9 +621,17 @@ contact details, notes, retired.
 
 **person_organization**: person, organization, title, professional type (admin-maintained
 list: officer, detective, CPS worker, social worker, attorney, journalist, advocate, other),
-from, to (PRO-1). The professional contact report (PRO-3) counts, per person and per
-organization, distinct cases from `case_participant`, contacts from `activity` participants,
-`referral` rows and "passed to agency" activities, with first and last dates.
+from, to (PRO-1). The professional contact report (PRO-3, built in stage 10d as
+`ProfessionalReportDal`, `/reports/professionals`, Directors only) counts a professional's contacts
+as PRO-2 does on their page: the cases they take part in (once each, from the day they joined),
+the referrals they were the contact for, and the activities they interpreted at or a tip was passed
+to them in. An organization's contacts are the referrals to it, the tips passed to it, and the cases
+its people took part in while connected to it (`from`/`to`). Each line has the contacts, distinct
+cases, first and last dates and the case numbers; totals by professional type and organization
+kind; filters by period, type, kind and organization (a type also narrows the organizations' lines
+to their people of that type). Only what the Director may see counts
+(`can_see_case`, `can_see_referral`, `can_see_activity`). Each run is logged as a report against
+every person, organization and case it names.
 
 **professional_note**: person, text, written by, written at, edited at (PRO-6).
 
@@ -579,29 +644,97 @@ views are access-logged like any person view.
 
 ### Connections between cases
 
-**person_vehicle**: person, make, model, color, plate, plate state, notes (LINK-1).
+**person_vehicle** (built in 0028): person, make, model, color, plate, plate state, notes (LINK-1);
+at least one of make, model or plate. A stored plate match value (letters and digits, upper case) is
+used by the match check. Client data: seen with `mcm.can_see_client_data` and changed with
+`mcm.can_edit_person`, like the person's other names.
 
-**match_candidate**: person A, person B, score, matched on (list of identifiers that matched),
-first found at, last checked at, status (open, same person, related cases, not the same
-person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is raised
-again only if a new identifier matches.
+**match_candidate** (built in 0029): person A, person B (each pair once, A < B), score, name
+similarity, matched on (the identifiers that matched besides the name), first found at, last
+found at (when something new last matched), status (open, same person, related cases, not the
+same person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is
+raised again only if a new identifier matches; an unchanged pair isn't touched by later checks.
+Never deleted by the app.
 
-**related_case**: case A, case B, reason, linked by, linked at, unlinked by, unlinked at
-(LINK-4).
+**related_case** (built in 0028): case A, case B (each pair stored once, A < B), reason, linked by,
+linked at, unlinked by, unlinked at, unlink note (LINK-4). Only a Director who can see both cases links
+or unlinks; a link is never changed or deleted, only unlinked, and a pair can be linked again. Whoever
+can see either case sees the other's number, open or closed, and lead, never its contents (LINK-5);
+showing them is logged as a case lookup. Only Directors see the reason. Linking alerts each case's
+current assignees (alert kind `related_case`, linked to their own case).
 
-Matching (LINK-2) is deterministic SQL: normalized exact matches on phone, email, plate and
-date of birth; `pg_trgm` similarity on names and aliases; address comparison after
-normalization. It runs inside the save of a person, participant or inquiry (so the
-Directors' alert is immediate) and as a nightly job over all people. The job runs with
-Director-level read access inside the database, and its only output is `match_candidate` rows
-and alerts to Directors.
+Matching (LINK-2) is deterministic SQL (`mcm.match_people`): another record sharing at least
+one identifier (phone digits, email, address or social account after normalization, plate,
+date of birth, or a birth year within one when either age is approximate) whose name or other
+name is similar (`pg_trgm` similarity 0.6 or more), or somewhat similar (0.45 or more) when a
+strong identifier (phone, email, plate, date of birth) matches. Pairs already on a case or an
+inquiry together are left out, and a waiting pair drops out of the review once they are (that
+record's team sees both; PER-5 covers duplicates). Triggers run
+`mcm.check_person_matches` in the same transaction whenever a person's names, birth date,
+other names, contact methods or plates change, or they are added to a case or an inquiry, so
+the Directors' alert (kind `possible_match`) is immediate; nobody else is told (LINK-2), and a
+Director who is one of the two people is neither alerted nor shown the pair (LINK-6). A nightly
+run (2:30 AM Minnesota time, as the system) repeats the check over every person, one person per
+transaction. Its only
+output is `match_candidate` rows and alerts. The Directors' **Possible connections** page
+shows each pair, their cases (number, status, category, lead, role) and what matched; deciding
+"related cases" links one case of each person (LINK-4). The match functions run with JIT
+compilation off: the planner otherwise compiles them at a cost far above the query's.
+
+**person_merge** (built in 0030): kept person, merged person (once), reason, the possible
+connection it settled (if any), merged by, merged at (PER-6). Never changed or deleted. A Director
+who can see both records in full, with every case and inquiry they are on, neither their own
+(`mcm.can_merge_person`), merges them from the **Merge records** page
+(from the person's page or a possible connection); `mcm.merge_people` does it in one transaction:
+every foreign key that points at `person` (found from the catalog, so later tables are covered)
+moves to the kept record (work contact details after their organization connections), after
+duplicates of the kept record's own rows (language, skill, the same part on the same case, the same
+file link) are folded into it (flags combined, missing values filled, notes appended) and removed. The merged name becomes an "other" name of
+the kept record; a missing birth date, gender or interpreter flag is filled from the merged record
+and its notes are appended. The merged record stays with `merged_into` set, out of search and
+lists, and an old link to its page leads to the kept record. Refused when both records belong to app
+users, both have a missing-person profile on the same case, or the merged one has background
+findings on a case part the kept one also has. The pair's possible connection is marked "same
+person" whatever was decided before; its alerts, and those of the merged record's other waiting
+pairs, are read; and the kept record is checked again for matches, which raises those pairs again
+against it where they still match. The kept record's
+history includes the merged record's.
 
 ### Previously encountered persons (PEPs)
 
-**pep**: person, designated by, designated at, reason, closed by, closed at,
-close reason (PEP-1). At most one open designation per person.
+**pep** (built in 0031): person, designated by, designated at, reason, closed by, closed at,
+close reason (PEP-1). At most one open designation per person; a closed one stays and a person can
+be designated again. Directors (who see the person in full, never their own record) designate and
+close; only Directors see the reasons. A merge (PER-6) moves a designation to the kept record and
+closes it if the kept record is already designated.
 
-**pep_record**: PEP, kind (missing-person incident outside MCM's caseload,
+**pep_request** (built in 0031): person, case, note, requested by, requested at (PEP-1). Anyone
+who can see a case the person is on asks; the request is an alert (kind `pep_request`) to the
+Directors. Never changed or deleted.
+
+**pep_link** (built in 0031): person, case or inquiry, linked at (PEP-5). Written by triggers on
+`case_participant`, `inquiry` (caller), `inquiry_help_request` (subject) and `tip_case` when
+the person has an open designation; the alerts (kind `pep_linked`) point at it, and the case
+numbers they name are read when shown, for users who may see the file. The case's lead and
+assigned workers, the Directors, and the leads of the person's other open cases are told; a link
+only a protected tip source makes (TIP-2) is told to the Directors alone (and alerts about a caller
+are settled for everyone else when the tip's source is protected later), and nobody is told about
+their own record. The inquiry check runs at commit, when the tip's details are saved too. Someone
+assigned to a case later is told about the PEPs already on it. A merge (PER-6) where one record
+is a PEP tells about each link the other record brings that is new to the PEP, once, instead of
+row by row. Alerts name an inquiry only to whoever may see it, and the case numbers they name
+that the user can't open are logged as case lookups.
+
+`mcm.person_links(person)` lists what a person is linked to (PEP-2): cases they take part in,
+inquiries they called about or are the subject of, and the cases those tips are attached to,
+marking links only a protected source makes. `mcm.can_see_pep_flag` (anyone with a record role
+who may see the person, never the person themself: PEP-6, PEP-10) decides who sees the "PEP" badge
+in search, duplicate warnings ("possible match with a PEP", PEP-7), the person picker, inquiries
+and the person's page; `mcm.can_see_pep_file` (Directors; and, while the designation is open, case
+workers assigned to a linked case) decides who opens the file. Each view of the file is access-logged against the person (PEP-9).
+
+**pep_record** (built in 0032): the PEP's person (not one designation, so records stay through a
+closed and renewed designation), kind (missing-person incident outside MCM's caseload,
 allegation, charge, conviction, protection order, other), date, jurisdiction, record number,
 description, legal status for allegations and charges (alleged, charged, convicted, dismissed,
 unknown), matched on, match confidence (confirmed, likely, possible), source, recorded by,
@@ -611,17 +744,30 @@ recorded at; documents linked to it (PEP-3, PEP-4).
 records), role in that record (for example sibling, alleged victim). (PEP-3)
 
 **pep_record** also has a visibility (Directors only, or shared with linked cases; default
-shared, PEP-14).
+shared, PEP-14). `mcm.can_see_pep_record`: shared records for whoever may see the file,
+Directors-only ones for the Directors; `mcm.can_edit_pep_record`: Directors who may see the file.
+An allegation or a charge must have a legal status, and nothing else has one (PEP-4). Records are corrected, never deleted.
+Their documents are `document_link` rows with team kind `pep_record`, seen and added with the
+record. **pep_record_person** (built in 0032) rows are added and removed one at a time (each person or name once, never the PEP themself; a merge, PER-6, settles anyone it would name twice or on their own record); a person
+record is named only to those who may see the person's client data. A Director's history of the
+person includes designations and the outside records they may see.
 
-**pep_note**: PEP, text, visibility (default Directors only), written by, written at (PEP-12).
-Documents not tied to any case link to the PEP through `document_link` with the same visibility
-choice (default Directors only).
+**pep_note** (built in 0033): PEP, title, text, visibility (default Directors only), written by,
+written at (PEP-12). Corrected, never deleted. Documents not tied to any case are attached to a
+note (`document_link` team kind `pep_note`) and are seen with it. `mcm.can_see_pep_note`: shared
+notes for whoever may see the file, Directors-only ones for the Directors; `mcm.can_edit_pep_note`:
+Directors who may see the file.
 
-**pep_summary**: PEP, text, updated by, updated at; one per PEP; history in the change log
-(PEP-13).
+**pep_summary** (built in 0033): PEP, text, visibility (default Directors only); one per PEP;
+updated by and at, with every edit in the change log (PEP-13). A merge (PER-6) joins the merged
+record's summary onto the kept one's, Directors only if either was, and is refused when the two together would be too long to keep. The history of the file's material (designations, outside records, notes, summary) is for the Directors, since an item shared today may have been Directors only when an earlier version was written. Who may read shared material
+(summary and notes) is `mcm.can_see_pep_material`. Someone who may not read the summary isn't told
+that there is one.
 
-**pep_highlight**: PEP, record type and id (any case item: participation, finding, attached tip,
-activity, document), comment, marked by, marked at (PEP-13). Directors only.
+**pep_highlight** (built in 0034): PEP, item kind and id (their part in a case, a background
+finding, an inquiry or tip, an activity, a document: an item of the consolidated file), comment,
+marked by, marked at (PEP-13). Directors only. Each item once; unmarking removes the row (the change
+log keeps it); a merge keeps an item marked on both records once, with both comments.
 
 The **shared file** (PEP-2, PEP-6) is a query: the person's `case_participant` and `inquiry`
 links (any type, including tips) plus shared `pep_record`, `pep_note` and document rows. A
@@ -630,11 +776,27 @@ case linked to the person sees those shared items and, for every linked case, on
 category, status and lead (from the same narrow read as the case lookup, CASE-11), never other
 case content.
 
-The **consolidated file** (PEP-11) is a Director-only query over the person (and any records
-merged into them): `case_participant`, `background_finding`, `inquiry` (including tips), activity participants,
-`document_link`, `person_relationship`, contact methods, aliases and `person_vehicle`, plus all
-PEP items, summary and highlights. The printable version (PEP-15) is rendered from the same
-query on the server and logged as an export.
+The **consolidated file** (PEP-11, built in 9f3b as `PepConsolidatedDal`) is a Director-only query
+over the person (a merge moves every link to the kept record, so records merged into them are
+included): their `case_participant` rows, `background_finding` on them, inquiries and tips where
+they were the caller or subject, activities where they were the interpreter or agency contact
+(activity participants are free text, so not otherwise linked), documents linked to them or to
+their findings, aliases, contact methods and `person_vehicle`, plus all PEP items, summary and
+highlights, and `person_relationship` rows with people whose client data the Director may see
+(the other person is logged too). Each view is
+logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15, stage 10d) is rendered from the same
+query on the server (`/people/{id}/pep/print?sections=...`), with the sections the Director chose and
+"CONFIDENTIAL" at the top and bottom of every printed page; the browser prints it or saves it as a
+PDF, so no PDF library is needed. It needs the Export permission as well (ADM-3) and is logged as an
+export naming the sections and the items they print.
+
+The **PEP reports** (PEP-8, stage 10d): the file shows each linked case's opened and closed dates,
+and a combined timeline (designations, cases opening, closing and reopening, inquiries, dated
+outside records, notes) built only from what the file already shows that user; closings and
+reopenings from `case_status_history` only for cases the user may open, the current dates for the rest. The list of PEP files (`/peps`,
+`PepDal.ListFilesAsync`) covers every file `mcm.can_see_pep_file` lets the user open, with counts
+of linked cases, outside records and inquiries under the same rules as the file; it is logged as
+a search naming every person listed.
 
 Alerts (PEP-5) are raised by the business layer whenever a `case_participant` or `inquiry`
 row is saved that links a person with an open `pep` designation; the alert
@@ -646,7 +808,18 @@ entitled to see them.
 Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_chunk` and
 `document_link` (to a person, inquiry or case; from 0012 also to a team record, below), plus the `max_upload_mb` setting
 (DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
-are decided from the file name; program and script files are refused (DOC-5 in part).
+are decided from the file name; program and script files are refused (DOC-5).
+
+Malware scanning (DOC-5, stage 11, migration `0041_malware_scan.sql`): before a file is stored,
+the data layer refuses anything whose first bytes are a program or a script (Windows and Linux
+programs, macOS programs, `#!` scripts), whatever its name, and then sends the bytes to ClamAV's
+clamd (`IMalwareScanner`, set by `Malware:Host`; deploy/runbooks/malware-scanning.md). A file
+with malware is never stored: the upload is refused, and the refusal is written to the access
+log as `access-denied` against the record the file was for, with the signature name. When the
+scanner doesn't answer, uploads are refused (never stored unchecked). Without a scanner
+configured (development), files are stored and marked not scanned.
+**document** gains `malware_scan` (`clean` or `not_scanned`) and `malware_scanned_at` (set
+exactly when clean); the document page says which. Files stored before 0041 are `not_scanned`.
 
 A document is visible to anyone who can see any one of its links, so adding a link can widen
 who sees it. Linking a sensitive document, or one already linked to a case or a
@@ -834,6 +1007,16 @@ Reports built on the two logs:
   a row's case from the row's own case column (`tip_case.case` for a tip, so a tip shows under every case it was ever attached to).
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
+- **Access review** (AUD-5, stage 11, `AccessReviewDal`, no schema change; Directors,
+  `/reports/access-review`): every user as they are now (status, roles and permissions,
+  sign-in accounts by provider, whether a second step is set up, last sign-in, sign-ins in the
+  period, open case assignments) with what to look at (disabled but still assigned, no roles,
+  no sign-in account, never signed in or not for 90 days, second step not set up), and the
+  access changes of the period from the change log (ADM-10): roles, sign-in accounts and second
+  steps added or removed, users added, disabled, enabled or their second step reset, with who
+  made each change. Case numbers are shown only for cases the Director can see (TEAM-11; the
+  rest are counted). Logged as a report, or an export (CSV, Export permission), naming the cases
+  listed.
 
 Built in stage 5 (`AuditReportDal`, no schema change):
 
@@ -863,6 +1046,75 @@ Destruction (RET-3, AUD-7): a privileged procedure, outside the application's no
 replaces the old and new values of the destroyed record's change-log entries with a marker,
 recomputes the chain from that point, and records the destruction itself. Not built until MCM
 adopts a retention policy.
+
+### Reminder emails
+
+Content-free emails (TASK-3, HOME-4, TEAM-15, VOL-7) go to each active user's `notice_email`. A
+background check every 15 minutes (`ReminderMailer`, as the system) sends, only between 7 AM and
+9 PM Minnesota time:
+
+- **alerts**: when someone has unread alerts not yet emailed (`alert.emailed_at`), raised in the
+  last week; at most one email an hour per person;
+- **daily**: once a day, when they have open tasks due today or overdue,
+  or certifications or screenings to renew (those at most once a week, kind **renewals**). What
+  each person has due is read under their own identity through the same data-layer checks as
+  their "My work" page;
+- **hours**: once a month, on the first (caught up in the first week if the app was down),
+  "log your hours" to everyone linked to a person record, only if the Administrator turned it on
+  (VOL-7).
+
+Every email says only what kind of thing is waiting and links to the app: no name, case number,
+task title or anything from a record. `reminder_log` (user, kind, sent_at; insert-only for the
+app) records what was sent so nothing is sent twice. Each person is checked separately, so one
+failure doesn't stop the rest; a failed send to an address is tried again after an hour. A
+PostgreSQL advisory lock keeps two copies of the app (during an upgrade) from checking at once. The settings `mail_alerts` and
+`mail_task_reminders` (on) and `mail_hours_reminder` (off) turn each kind on or off. Mail is off
+while the deployment has no mail server (`Mail__Host` and `Mail__From`); Microsoft 365 sends with
+OAuth (`deploy/runbooks/mail.md`).
+
+### Full export
+
+The full export (ADM-3, stage 10e) is a zip that `GET /admin/export/full` streams, never written to
+the server's disk: every table of the `mcm` and `audit` schemas the application may read as
+`data/schema.table.csv` (PostgreSQL's COPY, CSV with a header), `data/_columns.csv` describing
+the columns, every stored file as `files/<document id>/<file name>`, and a README. It is read in
+one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out on purpose:
+`data_protection_key`, `user_credential`, `access_code` (secrets of no use elsewhere) and
+`document_chunk` (the files are exported as files); a table the application can't read fails the
+export instead of leaving a hole. Only a Director with the Export permission who may see every
+record may make one, checked in SQL (`FullExportDal`) with the app's own visibility functions over
+every case, inquiry, document, team record and PEP file and every person's client data
+(`can_see_client_data`): a Director whose account is linked to their own person record, takes part
+in a case or has a file of their own (TEAM-11, PEP-10) is refused. The snapshot is one transaction
+for the whole download, so it holds a connection (and holds back vacuum) until the last byte is
+sent; CSV text is raw, as recorded (the README warns against opening it in a spreadsheet).
+Every export is logged before anything is sent, and a refused one as access denied; a failure part
+way cuts the download off rather than finishing the zip.
+
+### Reports
+
+The aggregate reports (RPT-1 to RPT-6, built in stage 10a as `ReportDal`) are queries over the
+tables above; they return counts only, never a name, number or free text. Directors and Reporters
+run them (`mcm.can_run_reports`). Periods are MCM's dates, both ends included. Tables over a lookup
+or fixed list (inquiry and activity types, categories, intake decisions, referral statuses, task
+timeliness) list every current value, 0 included, and a retired one only when it has a count; the
+others (channels, age groups, agencies, languages) list only values that have a count. Tips are
+the tip row of inquiries by type and the passed-to-an-agency row of activities by type, not a
+table of their own, so no count shows in two tables. Case subjects
+are counted as adult, minor or not known (`mcm.subject_age_group`, as CASE-18 but never guessing).
+Closure reasons are free text, so they aren't counted; the closing category is.
+
+Small counts (RPT-5) are hidden in the business layer before anything is shown or exported: a
+count from 1 up to one less than the `report_min_count` setting (default 3, 2 to 10) shows as
+"<N", and a row or column with exactly one hidden count also withholds its next smallest ("–"),
+repeated until nothing changes. The tag report (RPT-6) counts each case once per tag, a tag
+including the tags below it, by the tags at closure (cases closed in the period; tags removed at
+closure don't count) or by any tag applied during the case (cases open at any time in the period).
+A parent tag and the tags below it are checked as a line: with exactly one hidden child, the next
+smallest child is withheld, or the parent itself when no other child has a count. Counts shared
+between tables are kept consistent: a closing category hidden in "cases closed" is withheld in the
+opening-and-closing table (whose columns add up to it). Only tables whose total means something show
+one (not task timeliness), and only those are checked against their total. Every run is logged as a report and every CSV as an export.
 
 ## Mapping from MCM's planning document
 

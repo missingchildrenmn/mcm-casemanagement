@@ -1,0 +1,183 @@
+@page "/reports/hours"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<HoursReport> ReportPortal
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+@* VOL-6: hours by person and kind of time, the organization's total, and its value at the
+   Administrator's rate, for grant applications. Directors only: it names people. *@
+
+<PageTitle>Volunteer hours report · MCM Case Manager</PageTitle>
+
+<h1>Volunteer hours report</h1>
+<p class="text-muted">An entry counts in the period it starts in. Open a person to see their entries in the period.</p>
+
+<form class="row g-2 align-items-end mb-3 hours-report-period" @onsubmit="RunAsync">
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="r-from">From</label>
+        <input id="r-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="r-to">To</label>
+        <input id="r-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-auto d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => PresetAsync(-1)">Last year</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+@if (report is null)
+{
+    @if (error is null)
+    {
+        <p>Loading…</p>
+    }
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h2 class="h5 mb-0 me-auto hours-report-total">
+            @HoursText.Format(report.TotalHours) by @report.PeopleCount @(report.PeopleCount == 1 ? "person" : "people"), @report.From.ToString("d") to @report.To.ToString("d")
+        </h2>
+        @if (canExport)
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm hours-report-export" disabled="@busy" @onclick="ExportAsync">Download CSV</button>
+        }
+    </div>
+    @if (report.TotalValue is { } value)
+    {
+        <p class="hours-report-value">Value at $@report.HourValue!.Value.ToString("N2") an hour: <strong>$@value.ToString("N2")</strong></p>
+    }
+    else
+    {
+        <p class="text-muted small">No value per hour is set; an Administrator can set one in Settings.</p>
+    }
+
+    @if (report.ByPerson.Count == 0)
+    {
+        <p class="text-muted">No hours logged in this period.</p>
+    }
+    else
+    {
+        <h3 class="h6">By person</h3>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle hours-report-people">
+                <thead>
+                    <tr>
+                        <th scope="col">Person</th>
+                        <th scope="col" class="text-end">Hours</th>
+                        <th scope="col">By kind of time</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in report.ByPerson)
+                    {
+                        <tr>
+                            <td><a href="hours?person=@p.PersonId&from=@report.From.ToString("yyyy-MM-dd")&to=@report.To.ToString("yyyy-MM-dd")">@p.Label</a></td>
+                            <td class="text-end">@HoursText.Figure(p.Hours)</td>
+                            <td class="small">@p.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="h6">By kind of time</h3>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle hours-report-types">
+                <thead>
+                    <tr>
+                        <th scope="col">Kind of time</th>
+                        <th scope="col" class="text-end">Hours</th>
+                        <th scope="col">People</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in report.ByType)
+                    {
+                        <tr>
+                            <td>@t.Label</td>
+                            <td class="text-end">@HoursText.Figure(t.Hours)</td>
+                            <td class="small">@t.Detail</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private HoursReport? report;
+    private DateTime from;
+    private DateTime to;
+    private string? error;
+    private bool busy;
+    private bool canExport;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canExport = McmPermissions.Has((await AuthenticationStateProvider.GetAuthenticationStateAsync()).User, McmPermissions.Export);
+        await PresetAsync(0);
+    }
+
+    private async Task PresetAsync(int yearsBack)
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        var year = today.Year + yearsBack;
+        from = new DateTime(year, 1, 1);
+        to = yearsBack == 0 ? today.ToDateTime(TimeOnly.MinValue) : new DateTime(year, 12, 31);
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        // Nothing of the earlier period stays on screen to export by mistake.
+        report = null;
+        try
+        {
+            report = await ReportPortal.PortalFetchAsync(from.Date, to.Date, false);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex, "The report couldn't be made. Check the dates and try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (busy || report is null)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            // The period on screen, read again so the export is logged as one.
+            var csv = (await ReportPortal.PortalFetchAsync(report.From, report.To, true)).ToCsv();
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
+            await module.InvokeVoidAsync("saveText", $"volunteer-hours-{report.From:yyyy-MM-dd}-to-{report.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or JSException)
+        {
+            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

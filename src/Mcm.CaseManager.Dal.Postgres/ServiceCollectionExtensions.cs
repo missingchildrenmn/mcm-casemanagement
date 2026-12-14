@@ -1,5 +1,6 @@
 using Mcm.CaseManager.Dal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Mcm.CaseManager.Dal.Postgres;
@@ -27,12 +28,15 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IActivityDal, ActivityDal>();
         services.AddScoped<IRecentDal, RecentDal>();
         services.AddScoped<ITaskDal, TaskDal>();
+        // DOC-5: the app registers ClamAvScanner when "Malware:Host" is set (before this call).
+        services.TryAddSingleton<IMalwareScanner, NoMalwareScanner>();
         services.AddScoped<IDocumentStore, PostgresDocumentStore>();
         services.AddScoped<IDocumentDal, DocumentDal>();
         services.AddScoped<IAuditDal, AuditDal>();
         services.AddScoped<ILookupAdminDal, LookupAdminDal>();
         services.AddScoped<ITagDal, TagDal>();
         services.AddScoped<IAuditReportDal, AuditReportDal>();
+        services.AddScoped<IAccessReviewDal, AccessReviewDal>();
         services.AddScoped<ITeamDal, TeamDal>();
         services.AddScoped<ITrainingDal, TrainingDal>();
         services.AddScoped<IScreeningDal, ScreeningDal>();
@@ -44,8 +48,22 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICaseStatusDal, CaseStatusDal>();
         services.AddScoped<IConsentDal, ConsentDal>();
         services.AddScoped<IPublicityDal, PublicityDal>();
+        services.AddScoped<IFindingDal, FindingDal>();
+        services.AddScoped<IVehicleDal, VehicleDal>();
+        services.AddScoped<IRelationshipDal, RelationshipDal>();
+        services.AddScoped<IRelatedCaseDal, RelatedCaseDal>();
+        services.AddScoped<IMatchDal, MatchDal>();
+        services.AddScoped<IPersonMergeDal, PersonMergeDal>();
+        services.AddScoped<IPepDal, PepDal>();
+        services.AddScoped<IPepRecordDal, PepRecordDal>();
+        services.AddScoped<IPepNoteDal, PepNoteDal>();
+        services.AddScoped<IPepConsolidatedDal, PepConsolidatedDal>();
+        services.AddScoped<IReportDal, ReportDal>();
+        services.AddScoped<ITimeDal, TimeDal>();
         services.AddScoped<IOrganizationDal, OrganizationDal>();
         services.AddScoped<IProfessionalDal, ProfessionalDal>();
+        services.AddScoped<IProfessionalReportDal, ProfessionalReportDal>();
+        services.AddScoped<IFullExportDal, FullExportDal>();
         services.AddScoped<IReferralDal, ReferralDal>();
         services.AddScoped<ICaseLookupDal, CaseLookupDal>();
         services.AddScoped<ITipCaseDal, TipCaseDal>();

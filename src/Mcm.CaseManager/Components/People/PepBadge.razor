@@ -1,0 +1,10 @@
+@* PEP-6, PEP-7: tells the user the person was previously encountered. Shown only when the server
+   says this user may know it (mcm.can_see_pep_flag): never to the person themself (PEP-10). *@
+@if (IsPep)
+{
+    <span class="badge text-bg-warning ms-1 pep-badge" title="Previously encountered person">PEP</span>
+}
+
+@code {
+    [Parameter] public bool IsPep { get; set; }
+}

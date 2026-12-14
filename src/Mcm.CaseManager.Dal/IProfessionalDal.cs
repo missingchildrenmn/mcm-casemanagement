@@ -90,9 +90,11 @@ public sealed record ProfessionalContactsData(int Cases, int Referrals, int Acti
     public int Total => Cases + Referrals + Activities;
 }
 
+/// <param name="DoNotDisclose">PER-8: the person's whereabouts and contact details aren't shared.</param>
 public sealed record DirectoryEntryData(
     Guid PersonId,
     string Name,
     IReadOnlyList<PersonOrganizationData> Connections,
     IReadOnlyList<WorkContactData> WorkContacts,
-    IReadOnlyList<ProfessionalNoteData> Notes);
+    IReadOnlyList<ProfessionalNoteData> Notes,
+    bool DoNotDisclose = false);

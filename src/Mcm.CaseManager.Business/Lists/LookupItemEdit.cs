@@ -183,6 +183,7 @@ public static class ListText
         LookupLists.ScreeningTypes => "Screening types",
         LookupLists.IncidentTypes => "Incident and reprimand types",
         LookupLists.MilestoneTypes => "Milestone types",
+        LookupLists.TimeTypes => "Kinds of volunteer time",
         _ => list,
     };
 

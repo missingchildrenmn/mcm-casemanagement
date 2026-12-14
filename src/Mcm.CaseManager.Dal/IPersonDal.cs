@@ -63,7 +63,9 @@ public sealed record PersonData(
     IReadOnlyList<PersonLanguageData> Languages,
     IReadOnlyList<ContactMethodData> ContactMethods,
     bool ClientDataVisible = true,
-    bool CanEdit = true);
+    bool CanEdit = true,
+    bool DoNotDisclose = false,
+    string? DoNotDiscloseReason = null);
 
 public sealed record PersonAliasData(Guid Id, string Name, string Kind);
 
@@ -92,7 +94,9 @@ public sealed record PersonSearchData(
     bool InterpreterNeeded,
     string MatchedOn,
     string? MatchedText,
-    double Score);
+    double Score,
+    bool IsPep = false,
+    bool DoNotDisclose = false);
 
 public sealed record DuplicateCheckData(
     Guid? ExcludePersonId,
@@ -109,7 +113,9 @@ public sealed record PersonDuplicateData(
     DateTime? BirthDate,
     int? BirthYear,
     double NameScore,
-    string Reasons);
+    string Reasons,
+    bool IsPep = false,
+    bool DoNotDisclose = false);
 
 /// <summary>Someone else saved the record after it was read (data-model.md "Conventions").</summary>
 public sealed class ConcurrencyException(string message) : Exception(message);

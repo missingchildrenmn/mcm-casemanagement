@@ -1,0 +1,491 @@
+@page "/people/{Id:guid}/pep"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepFile> FilePortal
+@inject IDataPortal<PepDesignationCommand> DesignatePortal
+@inject IDataPortal<PepRecordList> RecordsPortal
+@inject IDataPortal<PepNoteList> NotesPortal
+@inject IDataPortal<PepSummaryEdit> SummaryPortal
+
+@* PEP-2, PEP-6: the PEP file. Directors see all of it; case workers assigned to a linked case see
+   the linked cases' numbers, categories, status and leads (never what is inside a case they
+   aren't on). Every view is logged (PEP-9). *@
+
+<PageTitle>PEP file · MCM Case Manager</PageTitle>
+
+@if (error is not null)
+{
+    <h1>PEP file</h1>
+    <div class="alert alert-warning">@error</div>
+    <a href="people/@Id">Back to the person</a>
+}
+else if (file is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0 me-auto">PEP file: @file.Name<PersonFlags PersonId="Id" ShowPep="false" /></h1>
+        @if (file.Full)
+        {
+            @* PEP-11: the Directors' consolidated file. *@
+            <a class="btn btn-outline-primary btn-sm pep-consolidated-link" href="people/@Id/pep/consolidated">Consolidated file</a>
+        }
+        <span class="badge @(file.IsOpen ? "text-bg-warning" : "text-bg-secondary")">@(file.IsOpen ? "Designated" : "Designation closed")</span>
+    </div>
+    <p class="text-muted small">
+        Being a previously encountered person says nothing about guilt. To learn more about a case you aren't on, contact its lead.
+    </p>
+
+    @* PEP-13: the summary at the top of the file. *@
+    @if (summaryError is not null)
+    {
+        <div class="alert alert-warning">@summaryError</div>
+    }
+    else if (summary is not null && (summary.Summary is not null || summary.CanChange))
+    {
+        <section class="mb-4 pep-summary">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Summary</h2>
+                @if (summary.Summary is not null && summary.Visibility == PepNoteValues.DirectorsOnly)
+                {
+                    <span class="badge text-bg-dark">Directors only</span>
+                }
+                @if (summary.CanChange && !editingSummary)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm pep-summary-edit" @onclick="StartSummary">
+                        @(string.IsNullOrEmpty(summary.Summary) ? "Write a summary…" : "Edit the summary…")
+                    </button>
+                }
+            </div>
+            @if (summarySaveError is not null)
+            {
+                <div class="alert alert-warning pep-summary-error">
+                    @summarySaveError
+                    @if (!string.IsNullOrEmpty(unsavedSummary))
+                    {
+                        <span>@(editingSummary ? " The latest summary is in the box below." : "") Your version, not saved:</span>
+                        <div class="person-notes small mt-1 pep-summary-unsaved">@unsavedSummary</div>
+                    }
+                </div>
+            }
+            @if (editingSummary)
+            {
+                <div class="border rounded p-2 pep-summary-form">
+                    <label class="form-label small" for="pep-summary-text">An overview of the person and the pattern</label>
+                    <textarea id="pep-summary-text" class="form-control mb-2" rows="6" maxlength="10000" @bind="summaryText" @bind:event="oninput"></textarea>
+                    <label class="form-label small" for="pep-summary-visibility">Who sees it</label>
+                    <select id="pep-summary-visibility" class="form-select form-select-sm mb-2" @bind="summaryVisibility">
+                        @foreach (var v in PepRecordText.Visibilities)
+                        {
+                            <option value="@v.Value">@v.Display</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="SaveSummaryAsync">@(busy ? "Saving…" : "Save")</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => editingSummary = false">Cancel</button>
+                </div>
+            }
+            else if (string.IsNullOrEmpty(summary.Summary))
+            {
+                <p class="text-muted">None yet.</p>
+            }
+            else
+            {
+                <div class="person-notes">@summary.Summary</div>
+            }
+        </section>
+    }
+
+    <section class="mb-4 pep-designations">
+        <h2 class="h5">Designation</h2>
+        <ul class="list-unstyled">
+            @foreach (var d in file.Designations)
+            {
+                <li class="mb-2">
+                    Designated @AccessText.When(d.DesignatedAt)@(d.DesignatedBy is null ? "" : $" by {d.DesignatedBy}")@(d.Reason is null ? "" : $": {d.Reason}")
+                    @if (d.ClosedAt is { } closedAt)
+                    {
+                        <div class="small text-muted">Closed @AccessText.When(closedAt)@(d.ClosedBy is null ? "" : $" by {d.ClosedBy}")@(d.CloseReason is null ? "" : $": {d.CloseReason}")</div>
+                    }
+                </li>
+            }
+        </ul>
+        @if (changeError is not null)
+        {
+            <div class="alert alert-warning">@changeError</div>
+        }
+        @if (file.Full)
+        {
+            @if (closing)
+            {
+                <div class="border rounded p-2 pep-close">
+                    <label class="form-label small" for="pep-close-reason">@(file.IsOpen ? "Why the designation is closed" : "Why this person is designated again")</label>
+                    <input id="pep-close-reason" class="form-control form-control-sm mb-2" maxlength="2000" @bind="reason" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason))" @onclick="ChangeAsync">
+                        @(file.IsOpen ? "Close the designation" : "Designate again")
+                    </button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => closing = false">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm pep-change" @onclick="() => closing = true">
+                    @(file.IsOpen ? "Close the designation…" : "Designate again…")
+                </button>
+            }
+        }
+    </section>
+
+    <section class="mb-4 pep-cases">
+        <h2 class="h5">Cases</h2>
+        @if (file.Cases.Count == 0)
+        {
+            <p class="text-muted">None.</p>
+        }
+        else
+        {
+            <table class="table table-sm">
+                <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Opened</th><th>Closed</th><th>Lead</th><th>Their part</th></tr></thead>
+                <tbody>
+                    @foreach (var c in file.Cases)
+                    {
+                        <tr @key="c.CaseId">
+                            <td>
+                                @if (c.CanOpen)
+                                {
+                                    <a href="cases/@c.CaseId">@c.Number</a>
+                                }
+                                else
+                                {
+                                    @c.Number
+                                }
+                            </td>
+                            <td>@(c.Category ?? "—")</td>
+                            <td>@(c.IsOpen ? "Open" : "Closed")</td>
+                            <td>@Day(c.OpenedAt)</td>
+                            <td>@(c.ClosedAt is { } closedAt ? Day(closedAt) : "—")</td>
+                            <td>@(c.Lead ?? "none")</td>
+                            <td>@Roles(c.Roles)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="mb-4 pep-records">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Outside records</h2>
+            @if (file.Full)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="people/@Id/pep/records/new">Add an outside record</a>
+            }
+        </div>
+        @if (recordsError is not null)
+        {
+            <div class="alert alert-warning">@recordsError</div>
+        }
+        else if (records is { Count: 0 })
+        {
+            <p class="text-muted">None.</p>
+        }
+        else if (records is not null)
+        {
+            <ul class="list-unstyled">
+                @foreach (var r in records)
+                {
+                    <li class="mb-3 pep-record" @key="r.Id">
+                        <div>
+                            <a class="fw-semibold" href="pep-records/@r.Id">@PepRecordText.Kind(r.Kind)</a>
+                            @if (r.LegalStatus is not null)
+                            {
+                                @* PEP-4: wherever the record appears, so does where it stands. *@
+                                <span class="badge text-bg-secondary ms-1">@PepRecordText.LegalStatus(r.LegalStatus)</span>
+                            }
+                            @if (r.MatchConfidence != "confirmed")
+                            {
+                                <span class="badge text-bg-warning ms-1">@Mcm.CaseManager.Business.Cases.FindingText.ConfidenceShort(r.MatchConfidence)</span>
+                            }
+                            @if (r.Visibility == PepRecordValues.DirectorsOnly)
+                            {
+                                <span class="badge text-bg-dark ms-1">Directors only</span>
+                            }
+                        </div>
+                        <div class="small text-muted">
+                            @(r.RecordDate is { } d ? d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "date unknown")@(r.Jurisdiction is null ? "" : $" · {r.Jurisdiction}")@(r.RecordNumber is null ? "" : $" · {r.RecordNumber}")
+                            · @PepRecordText.Source(r.Source) · matched on @Mcm.CaseManager.Business.Cases.FindingText.MatchedOnText(r.MatchedOn.Split(','))
+                            @(r.FileCount > 0 ? $" · {r.FileCount} file{(r.FileCount == 1 ? "" : "s")}" : "")
+                        </div>
+                        <div class="person-notes">@r.Description</div>
+                        @if (r.People.Count > 0)
+                        {
+                            <div class="small">People involved: @string.Join("; ", r.People.Select(p => p.Role is null ? p.Name : $"{p.Name} ({p.Role})"))</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mb-4 pep-notes">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Notes and documents</h2>
+            @if (file.Full)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="people/@Id/pep/notes/new">Add a note or document</a>
+            }
+        </div>
+        @if (notesError is not null)
+        {
+            <div class="alert alert-warning">@notesError</div>
+        }
+        else if (notes is { Count: 0 })
+        {
+            <p class="text-muted">None.</p>
+        }
+        else if (notes is not null)
+        {
+            <ul class="list-unstyled">
+                @foreach (var n in notes)
+                {
+                    <li class="mb-3 pep-note" @key="n.Id">
+                        <div>
+                            <a class="fw-semibold" href="pep-notes/@n.Id">@n.Title</a>
+                            @if (n.Visibility == PepNoteValues.DirectorsOnly)
+                            {
+                                <span class="badge text-bg-dark ms-1">Directors only</span>
+                            }
+                        </div>
+                        <div class="small text-muted">
+                            @AccessText.When(n.WrittenAt)@(n.WrittenBy is null ? "" : $" · {n.WrittenBy}")@(n.FileCount > 0 ? $" · {n.FileCount} file{(n.FileCount == 1 ? "" : "s")}" : "")
+                        </div>
+                        @if (n.Body is not null)
+                        {
+                            <div class="person-notes">@n.Body</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mb-4 pep-inquiries">
+        <h2 class="h5">Inquiries and tips</h2>
+        @if (file.Inquiries.Count == 0)
+        {
+            <p class="text-muted">@(file.Full ? "None." : "None that you can see.")</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var i in file.Inquiries)
+                {
+                    <li @key="i.InquiryId">
+                        <a href="inquiries/@i.InquiryId">@i.Number</a>
+                        <span class="text-muted small"> · @i.Type · @AccessText.When(i.ReceivedAt) · @Roles(i.Role)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    @* PEP-8: everything above on one timeline, newest first. *@
+    <section class="mb-4 pep-timeline">
+        <h2 class="h5">Timeline</h2>
+        @if (recordsError is not null || notesError is not null)
+        {
+            <p class="form-text text-warning-emphasis pep-timeline-partial">
+                @(recordsError is not null && notesError is not null ? "Outside records and notes" : recordsError is not null ? "Outside records" : "Notes") couldn't be loaded, so they aren't on it.
+            </p>
+        }
+        @if (timeline.Count == 0)
+        {
+            <p class="text-muted">Nothing dated yet.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var e in timeline)
+                {
+                    <li class="pep-timeline-entry">
+                        <span class="text-muted small me-2">@PepTimeline.Date(e.On)</span>
+                        @if (e.Href is not null)
+                        {
+                            <a href="@e.Href">@e.What</a>
+                        }
+                        else
+                        {
+                            @e.What
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (records?.Any(r => r.RecordDate is null) == true)
+        {
+            <p class="form-text">Outside records with no date are listed above but not on the timeline.</p>
+        }
+    </section>
+
+    <p><a href="people/@Id">Back to the person</a> · <a href="peps">All PEP files</a></p>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private PepFile? file;
+    private IReadOnlyList<PepTimelineEntry> timeline = [];
+    private PepRecordList? records;
+    private PepNoteList? notes;
+    private string? notesError;
+    private PepSummaryEdit? summary;
+    private string? summaryError;
+    private bool editingSummary;
+    private string? summarySaveError;
+    private string? unsavedSummary;
+    private string? summaryText;
+    private string summaryVisibility = PepNoteValues.DirectorsOnly;
+    private string? recordsError;
+    private string? error;
+    private string? changeError;
+    private bool closing;
+    private bool busy;
+    private string? reason;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            file = await FilePortal.PortalFetchAsync(Id);
+            try
+            {
+                records = await RecordsPortal.PortalFetchAsync(Id);
+                recordsError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                records = null;
+                recordsError = UiMessages.For(ex, "The outside records couldn't be loaded.");
+            }
+            try
+            {
+                notes = await NotesPortal.PortalFetchAsync(Id);
+                notesError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                notes = null;
+                notesError = UiMessages.For(ex, "The notes couldn't be loaded.");
+            }
+            try
+            {
+                summary = await SummaryPortal.PortalFetchAsync(Id);
+                summaryError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                summary = null;
+                summaryError = UiMessages.For(ex, "The summary couldn't be loaded.");
+            }
+            // Built once a load, not on every render (the summary box re-renders as you type).
+            timeline = PepTimeline.Build(file, records, notes);
+        }
+        catch (DataPortalException ex)
+        {
+            file = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task ChangeAsync()
+    {
+        if (file is null)
+            return;
+        busy = true;
+        changeError = null;
+        try
+        {
+            _ = await DesignatePortal.PortalExecuteAsync(Id, !file.IsOpen, reason ?? "");
+            closing = false;
+            reason = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            changeError = UiMessages.For(ex, "The designation couldn't be changed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void StartSummary()
+    {
+        if (summary is null)
+            return;
+        summaryText = summary.Summary;
+        summaryVisibility = summary.Visibility ?? PepNoteValues.DirectorsOnly;
+        summarySaveError = unsavedSummary = null;
+        editingSummary = true;
+    }
+
+    private async Task SaveSummaryAsync()
+    {
+        if (summary is null || busy)
+            return;
+        busy = true;
+        summarySaveError = unsavedSummary = null;
+        try
+        {
+            // A copy, so the summary shown stays the saved one until the save succeeds.
+            var edit = summary.Clone();
+            edit.Summary = summaryText ?? string.Empty;
+            edit.Visibility = summaryVisibility;
+            if (!edit.IsValid)
+            {
+                summarySaveError = string.Join(" ", edit.BrokenRulesCollection.Select(r => r.Description));
+                return;
+            }
+            summary = await SummaryPortal.UpdateAsync(edit);
+            editingSummary = false;
+        }
+        catch (DataPortalException ex)
+        {
+            // The latest summary goes into the form, so a second save never overwrites what someone
+            // else saved unseen; what this Director wrote is kept beside it to copy from.
+            summarySaveError = UiMessages.For(ex, "The summary couldn't be saved.");
+            unsavedSummary = summaryText;
+            try
+            {
+                summary = await SummaryPortal.PortalFetchAsync(Id);
+                summaryText = summary.Summary;
+                summaryVisibility = summary.Visibility ?? PepNoteValues.DirectorsOnly;
+            }
+            catch (DataPortalException)
+            {
+                editingSummary = false;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Day(DateTime utc) => PepTimeline.Date(McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc))));
+
+    private static string Roles(string roles) => string.Join(", ", roles.Split(',', StringSplitOptions.RemoveEmptyEntries)
+        .Select(r => r switch
+        {
+            "caller" => "caller",
+            "subject" => "subject",
+            "tip" => "in a tip",
+            _ => ParticipantRoles.DisplayName(r).ToLowerInvariant(),
+        }));
+}

@@ -19,6 +19,9 @@ public partial class TeamMemberInfo : ReadOnlyBase<TeamMemberInfo>
     public partial string? Contacts { get; private set; }
     public partial string? Trainings { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared outside MCM.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     [FetchChild]
     private void FetchChild(TeamMemberData data)
     {
@@ -29,6 +32,7 @@ public partial class TeamMemberInfo : ReadOnlyBase<TeamMemberInfo>
         LoadProperty(SkillsProperty, data.Skills);
         LoadProperty(ContactsProperty, data.Contacts);
         LoadProperty(TrainingsProperty, data.Trainings);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

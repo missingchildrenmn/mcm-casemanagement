@@ -68,7 +68,7 @@ You need:
 
    ```sh
    docker compose up -d --build
-   docker compose ps          # all four services "running"; db "healthy"
+   docker compose ps          # all five services "running"; db "healthy"
    docker compose logs -f app # stop with Ctrl+C once you see "Application started"
    ```
 

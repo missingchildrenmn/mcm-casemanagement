@@ -1,0 +1,203 @@
+@page "/hours"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<TimeSheet> SheetPortal
+@inject IDataPortal<TimeLogContext> ContextPortal
+@inject IDataPortal<TimePeopleList> PeoplePortal
+@inject ApplicationContext ApplicationContext
+@inject NavigationManager Navigation
+
+@* VOL-5: people see and change their own hours; Directors see anyone's (?person=), correct them
+   and enter hours for team members who don't use the system. *@
+
+<PageTitle>Volunteer hours · MCM Case Manager</PageTitle>
+
+<h1>@(sheet is null || ownPerson == sheet.PersonId ? "My volunteer hours" : $"Volunteer hours: {sheet.PersonName}")</h1>
+
+@if (people is not null)
+{
+    <p class="small"><a href="reports/hours">Hours report for everyone</a></p>
+    <div class="row g-2 align-items-end mb-3 hours-person">
+        <div class="col-sm-8 col-md-5">
+            <label class="form-label" for="h-person">Person</label>
+            <select id="h-person" class="form-select" value="@(ShownPerson?.ToString() ?? "")" @onchange="ChoosePerson">
+                @if (ShownPerson is null)
+                {
+                    <option value="">Choose…</option>
+                }
+                else if (!people.Any(p => p.Id == ShownPerson))
+                {
+                    @* Someone not on the team list, such as a Director's own record. *@
+                    <option value="@ShownPerson">@(sheet?.PersonId == ShownPerson ? sheet.PersonName : "This person")</option>
+                }
+                @foreach (var p in people)
+                {
+                    <option value="@p.Id">@p.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+}
+
+<form class="row g-2 align-items-end mb-3 hours-period" @onsubmit="LoadAsync">
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="h-from">From</label>
+        <input id="h-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="h-to">To</label>
+        <input id="h-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary">Show</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (sheet is null)
+{
+    @if (!loading && people is null)
+    {
+        <p class="text-muted">Your account isn't linked to a person record, so there are no hours to show.</p>
+    }
+    else if (loading)
+    {
+        <p>Loading…</p>
+    }
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h5 mb-0 me-auto">@HoursText.Format(sheet.TotalHours) from @shown.From.ToString("d") to @shown.To.ToString("d")</h2>
+        @if (sheet.CanEnter)
+        {
+            <a class="btn btn-primary btn-sm" href="@(ownPerson == sheet.PersonId ? "hours/new" : $"hours/new?person={sheet.PersonId}")">Log time</a>
+        }
+    </div>
+    @if (sheet.Entries.Count == 0)
+    {
+        <p class="text-muted">No hours logged in this period.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle hours-table">
+                <thead>
+                    <tr>
+                        <th scope="col">When</th>
+                        <th scope="col" class="text-end">Hours</th>
+                        <th scope="col">Kind</th>
+                        <th scope="col">Case</th>
+                        <th scope="col">Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in sheet.Entries)
+                    {
+                        <tr>
+                            <td class="text-nowrap"><a href="hours/entries/@e.Id">@HoursText.When(e.WorkedOn, e.PeriodEnd)</a></td>
+                            <td class="text-end">@HoursText.Figure(e.Hours)</td>
+                            <td>@e.TimeTypeName@(e.FromActivity ? " (activity)" : "")</td>
+                            <td>
+                                @if (e.CaseId is { } c)
+                                {
+                                    <a href="cases/@c">@e.CaseNumber</a>
+                                }
+                            </td>
+                            <td class="text-break">@e.Note</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "person")] public Guid? PersonQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+
+    private TimeSheet? sheet;
+    private TimePeopleList? people;
+    private Guid? ownPerson;
+    private DateTime from;
+    private DateTime to;
+    private string? error;
+    private bool initFailed;
+    private bool loading = true;
+
+    private Guid? ShownPerson => PersonQuery ?? ownPerson;
+    private (DateTime From, DateTime To) shown;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        from = new DateTime(today.Year, 1, 1);
+        to = today.ToDateTime(TimeOnly.MinValue);
+        // From the hours report: the period it showed.
+        if (DateTime.TryParseExact(FromQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            && DateTime.TryParseExact(ToQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t))
+            (from, to) = (f, t);
+        try
+        {
+            var context = await ContextPortal.PortalFetchAsync();
+            ownPerson = context.CanLog ? context.PersonId : null;
+            if (ApplicationContext.User.IsInRole(McmRoles.Director))
+                people = await PeoplePortal.PortalFetchAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex as DataPortalException, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            initFailed = true;
+            loading = false;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!initFailed)
+            await LoadAsync();
+    }
+
+    private void ChoosePerson(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value as string, out var id))
+            Navigation.NavigateTo(id == ownPerson ? "hours" : $"hours?person={id}");
+    }
+
+    private async Task LoadAsync()
+    {
+        var person = ShownPerson;
+        sheet = null;
+        error = null;
+        if (person is null)
+        {
+            loading = false;
+            return;
+        }
+        if (to < from)
+        {
+            error = "The period ends before it starts.";
+            loading = false;
+            return;
+        }
+        loading = true;
+        try
+        {
+            sheet = await SheetPortal.PortalFetchAsync(person.Value, from, to);
+            shown = (from, to);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

@@ -32,6 +32,17 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     }
 
     /// <summary>
+    /// A new session that reads one consistent snapshot of the whole database (repeatable read),
+    /// never joining an open one; work inside it joins it as usual. For the full export (ADM-3).
+    /// </summary>
+    public ValueTask<DbSession> BeginSnapshotAsync(CancellationToken ct = default)
+    {
+        var session = new DbSession(dataSource, userContext.UserId, previous: Current.Value, System.Data.IsolationLevel.RepeatableRead);
+        Current.Value = session;
+        return session.OpenAsync(ct);
+    }
+
+    /// <summary>
     /// The request id of the session open in this async flow for this user, if any: work done on
     /// another connection (the access log) carries it so it can be matched to the transaction.
     /// </summary>
@@ -55,15 +66,18 @@ public sealed class DbSession : IDalSession
     private readonly Guid? _userId;
     private readonly DbSession? _outer;
     private readonly DbSession? _previous;
+    private readonly System.Data.IsolationLevel _isolation;
     private NpgsqlConnection? _connection;
     private NpgsqlTransaction? _transaction;
     private bool _committed;
 
-    internal DbSession(NpgsqlDataSource dataSource, Guid? userId, DbSession? previous)
+    internal DbSession(NpgsqlDataSource dataSource, Guid? userId, DbSession? previous,
+        System.Data.IsolationLevel isolation = System.Data.IsolationLevel.ReadCommitted)
     {
         _dataSource = dataSource;
         _userId = userId;
         _previous = previous;
+        _isolation = isolation;
         RequestId = Guid.CreateVersion7();
     }
 
@@ -97,7 +111,7 @@ public sealed class DbSession : IDalSession
         try
         {
             _connection = await _dataSource.OpenConnectionAsync(ct);
-            _transaction = await _connection.BeginTransactionAsync(ct);
+            _transaction = await _connection.BeginTransactionAsync(_isolation, ct);
             await _connection.ExecuteAsync(new CommandDefinition(
                 "SELECT set_config('app.user_id', @user, true), set_config('app.request_id', @request, true)",
                 new { user = _userId?.ToString() ?? string.Empty, request = RequestId.ToString() },

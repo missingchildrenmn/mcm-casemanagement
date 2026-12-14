@@ -32,6 +32,8 @@ else
     <p class="text-muted small">
         @DocumentValues.FormatSize(d.SizeBytes) · added @InquiryText.DateTime(d.UploadedAt) by @(d.UploadedByName ?? "—")
         <br /><span class="text-break">SHA-256 @d.Sha256</span>
+        @* DOC-5 *@
+        <br /><span class="malware-scan">@(d.MalwareScanned ? "Checked for malware when added" : "Not checked for malware (added before scanning was set up, or with it off)")</span>
     </p>
 
     @* DOC-2: viewed in the browser, not saved to the device (SEC-10). *@
@@ -128,6 +130,10 @@ else
                 <li class="d-flex flex-wrap align-items-center gap-2 mb-1" @key="l.RecordId">
                     <span>@RecordLinks.KindName(l.RecordKind)</span>
                     <RecordLink Kind="@l.RecordKind" Id="l.RecordId" Label="@l.Label" />
+                    @if (l.RecordKind == Mcm.CaseManager.Dal.RecordRef.Person)
+                    {
+                        <PersonFlags PersonId="l.RecordId" />
+                    }
                     @* Always offered: this user may not see every link, so the server decides
                        whether this is the file's last one. *@
                     @if (!onTeamRecord)

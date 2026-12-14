@@ -73,7 +73,10 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
                      WHERE a.case_id = c.id AND a.is_lead AND a.ended_at IS NULL LIMIT 1) AS "LeadName",
                    (SELECT array_agg(u.display_name ORDER BY u.display_name) FROM mcm.case_assignment a JOIN mcm.app_user u ON u.id = a.user_id
                      WHERE a.case_id = c.id AND NOT a.is_lead AND a.ended_at IS NULL) AS "OtherWorkers",
-                   (SELECT array_agg({NameSql} ORDER BY p.family_name, p.given_name) FROM subjects x JOIN mcm.person p ON p.id = x.person_id
+                   -- PER-8: a flagged subject is marked wherever the name is shown.
+                   (SELECT array_agg({NameSql} || CASE WHEN mcm.shows_do_not_disclose(@userId, p.id) THEN ' (do not disclose)' ELSE '' END
+                                     ORDER BY p.family_name, p.given_name)
+                      FROM subjects x JOIN mcm.person p ON p.id = x.person_id
                      WHERE x.case_id = c.id) AS "SubjectNames"
               FROM best b JOIN mcm.case_file c ON c.id = b.case_id
              -- A case matched by name: the better the name, the higher (CASE ... DESC); then the latest case.
@@ -84,12 +87,15 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
         var shown = matches.Where(m => m.CanSee || !m.Protected).Select(m => m.Id).ToArray();
         var contacts = shown.Length == 0 ? [] : (await s.Connection.QueryAsync<ContactRow>(s.Command($"""
             -- One entry per tip contact, with all their current organization connections.
-            SELECT cp.case_id AS "CaseId", min({NameSql}) AS "Name",
+            SELECT cp.case_id AS "CaseId",
+                   min({NameSql}) || CASE WHEN mcm.shows_do_not_disclose(@userId, cp.person_id) THEN ' (do not disclose)' ELSE '' END AS "Name",
                    -- Each connection's title with its own organization.
                    string_agg(DISTINCT concat_ws(', ', nullif(o.title, ''), g.name), '; ') FILTER (WHERE o.id IS NOT NULL) AS "Organization",
                    (SELECT array_agg(m.value ORDER BY m.kind DESC, m.value) FROM mcm.contact_method m
                      JOIN mcm.person_organization w ON w.id = m.person_organization_id
                      WHERE m.person_id = cp.person_id AND m.is_current AND m.safety <> 'unsafe' AND m.kind IN ('phone', 'email')
+                       -- PER-8: not for a flagged contact; the lookup is where details are passed on to callers.
+                       AND NOT mcm.shows_do_not_disclose(@userId, cp.person_id)
                        AND (w.from_on IS NULL OR w.from_on <= mcm.local_today()) AND (w.to_on IS NULL OR w.to_on >= mcm.local_today())) AS "WorkContacts"
               FROM mcm.case_participant cp
               JOIN mcm.person p ON p.id = cp.person_id
@@ -100,7 +106,7 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
                AND (cp.from_on IS NULL OR cp.from_on <= mcm.local_today()) AND (cp.to_on IS NULL OR cp.to_on >= mcm.local_today())
              GROUP BY cp.case_id, cp.person_id
              ORDER BY min(p.family_name), min(p.given_name)
-            """, new { shown }, ct))).ToList();
+            """, new { shown, userId = s.UserId }, ct))).ToList();
         await s.CommitAsync(ct);
 
         return [.. matches.Select(m => m.Protected && !m.CanSee

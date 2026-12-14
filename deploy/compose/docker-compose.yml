@@ -3,6 +3,9 @@
 #   docker compose -f deploy/compose/docker-compose.yml up -d db     # database only, for `dotnet run`
 #   docker compose -f deploy/compose/docker-compose.yml up -d --build # database and app container
 #
+# With the malware scanner (DOC-5; the first start downloads ClamAV's signatures, a few minutes):
+#   $env:MCM_MALWARE_HOST="clamav"; docker compose -f deploy/compose/docker-compose.yml --profile scan up -d --build
+#
 # The passwords below are development defaults for a database that holds synthetic data only.
 # For a real deployment (TLS, backups) use deploy/compose-prod instead.
 
@@ -37,11 +40,36 @@ services:
       ConnectionStrings__App: Host=db;Database=mcm;Username=mcm_app;Password=${MCM_APP_PASSWORD:-dev-app}
       ConnectionStrings__Migrations: Host=db;Database=mcm;Username=mcm_owner;Password=${MCM_OWNER_PASSWORD:-dev-owner}
       DevSignIn__Enabled: "true"
+      # Reminder emails are written as .eml files instead of sent (the image has no shell):
+      #   docker compose -f deploy/compose/docker-compose.yml cp app:/tmp/mail ./mail
+      Mail__PickupDirectory: /tmp/mail
+      Mail__AppUrl: http://localhost:8080/
+      # DOC-5: "clamav" with the "scan" profile; empty stores uploads as not scanned.
+      Malware__Host: ${MCM_MALWARE_HOST:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       db:
         condition: service_healthy
 
+  clamav:
+    image: clamav/clamav:1.5
+    profiles: [scan]
+    # clamd settings (the image writes CLAMD_CONF_<name> into clamd.conf). The limits sit just
+    # above the 100 MB upload limit; anything clamd can't check completely (huge archives) is
+    # refused as unchecked. Reloading signatures one set at a time keeps memory near 1.5 GB
+    # (scans wait for the reload, a minute at most).
+    environment:
+      CLAMD_CONF_StreamMaxLength: 105M
+      CLAMD_CONF_MaxFileSize: 105M
+      CLAMD_CONF_MaxScanSize: 400M
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # New signatures once a day (the only outbound traffic).
+      FRESHCLAM_CHECKS: "1"
+    volumes:
+      - mcm-dev-clamav:/var/lib/clamav
+
 volumes:
   mcm-dev-db:
+  mcm-dev-clamav:

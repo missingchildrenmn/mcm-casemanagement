@@ -93,6 +93,7 @@ else
         (CaseTimelineKinds.File, "Files"),
         (CaseTimelineKinds.Task, "Tasks"),
         (CaseTimelineKinds.Referral, "Referrals"),
+        (CaseTimelineKinds.Finding, "Background findings"),
         ("status", "Status and category"),
         ("consent", "Consent and publicity"),
     ];
@@ -127,6 +128,7 @@ else
         CaseTimelineKinds.Consent => $"consents/{id}",
         CaseTimelineKinds.Publicity => $"publicity/{id}",
         CaseTimelineKinds.Referral => $"referrals/{id}",
+        CaseTimelineKinds.Finding => $"findings/{id}",
         _ => null,
     };
 }

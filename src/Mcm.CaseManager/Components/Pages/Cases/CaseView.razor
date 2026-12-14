@@ -211,7 +211,7 @@ else
                     @foreach (var p in m.Participants)
                     {
                         <tr @key="p.Id">
-                            <td><a href="people/@p.PersonId">@p.PersonName</a></td>
+                            <td><a href="people/@p.PersonId">@p.PersonName</a><DoNotDiscloseBadge DoNotDisclose="p.DoNotDisclose" /></td>
                             <td>
                                 @p.RoleName
                                 @if (p.IsTipContact)
@@ -287,6 +287,8 @@ else
             </ul>
         }
     </section>
+
+    <RelatedCasesSection CaseId="m.Id" />
 
     <CaseActivities CaseId="m.Id" CanEdit="m.CanEdit" />
     <ReferralSection Kind="@RecordRef.Case" Id="m.Id" CanEdit="m.CanEdit" />

@@ -1,0 +1,210 @@
+@page "/cases/{CaseId:guid}/participants/{ParticipantId:guid}/findings/new"
+@page "/findings/{FindingId:guid}"
+@* Intake sees a finding on a case it can see (BGC-3); only those who may change the case change it. *@
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker},{McmRoles.Intake}")]
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<FindingEdit> FindingPortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@inject Csla.Blazor.ViewModel<FindingEdit> vm
+@inject NavigationManager Navigation
+
+@* BGC-1: a public record found about a person on a case. BGC-2: what it was matched on and how
+   sure the match is; anything short of confirmed is shown as a possible match. BGC-4: copies of
+   the records found are files on the finding. *@
+
+<PageTitle>Background finding · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Background finding</h1>
+    <div class="alert alert-warning">@loadError</div>
+    @if (CaseId is { } back)
+    {
+        <a href="cases/@back">Back to the case</a>
+    }
+    else
+    {
+        <a href="cases">Back to cases</a>
+    }
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>
+        @(m.IsNew ? "Record a background finding" : FindingText.RecordType(m.RecordType))
+        @if (!m.IsNew && m.MatchConfidence != "confirmed")
+        {
+            <span class="badge text-bg-warning align-middle ms-2 finding-unconfirmed">@FindingText.ConfidenceShort(m.MatchConfidence)</span>
+        }
+    </h1>
+    <p class="text-muted">
+        About @m.ParticipantName on case <a href="cases/@m.CaseId">@m.CaseNumber</a>
+        <AuthorizeView Roles="@ParticipantRoles" Context="_">
+            · <a href="cases/@m.CaseId/participants/@m.ParticipantId">their part in the case</a>
+        </AuthorizeView>
+    </p>
+
+    <form class="finding-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row g-3">
+                <TextField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Source)" Hint="Where it was found, for example state court records." />
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.RecordType)" Items="FindingText.RecordTypes" EmptyText="Choose…" />
+            </div>
+            <div class="row g-3">
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Jurisdiction)" Hint="County, state or court." />
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.RecordNumber)" />
+                <DateField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.RecordDate)" />
+            </div>
+            <TextField Property="vm.GetPropertyInfo(() => m.Description)" Rows="3" />
+            <TextField Property="vm.GetPropertyInfo(() => m.Disposition)" />
+
+            <fieldset class="mb-3 finding-match">
+                <legend class="h6">Matched on</legend>
+                <div class="d-flex flex-wrap gap-3">
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedName)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedDateOfBirth)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedAddress)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedPhoto)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedOther)" />
+                </div>
+            </fieldset>
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.MatchConfidence)" Items="FindingText.Confidence" EmptyText="Choose…" />
+            </div>
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.CheckedBy)" Items="m.Checkers.Choices" EmptyText="Choose…" />
+                <DateField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.CheckedOn)" />
+            </div>
+            @if (m.MatchConfidence is "likely" or "possible")
+            {
+                <p class="small text-muted">A record that isn't confirmed as this person is shown as a possible match everywhere, never as fact (BGC-2).</p>
+            }
+            <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <AuthorizeView Roles="@ParticipantRoles" Context="_">
+                <Authorized>
+                    <a class="btn btn-link" href="cases/@m.CaseId/participants/@m.ParticipantId">@(m.CanChange ? "Cancel" : "Back")</a>
+                </Authorized>
+                <NotAuthorized>
+                    <a class="btn btn-link" href="cases/@m.CaseId">Back to the case</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 finding-files">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Copies of the record</h2>
+                @if (m.CanChange)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@RecordRef.Finding&record=@m.Id">Add a file</a>
+                }
+            </div>
+            @if (documentError is not null)
+            {
+                <div class="alert alert-warning mt-2">@documentError</div>
+            }
+            else if (documents is { Count: > 0 })
+            {
+                <DocumentTable Documents="documents" />
+            }
+            else if (documents is not null)
+            {
+                <p class="text-muted mt-2">None yet.</p>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid? CaseId { get; set; }
+    [Parameter] public Guid? ParticipantId { get; set; }
+    [Parameter] public Guid? FindingId { get; set; }
+
+    /// <summary>Who may open the participant page.</summary>
+    private static readonly string ParticipantRoles = $"{McmRoles.Director},{McmRoles.CaseWorker}";
+
+    private string? loadError;
+    private string? saveError;
+    private string? documentError;
+    private DocumentList? documents;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = saveError = documentError = null;
+        documents = null;
+        await vm.RefreshAsync(async () => FindingId is { } id
+            ? await FindingPortal.PortalFetchAsync(id)
+            : await FindingPortal.PortalCreateAsync(CaseId ?? Guid.Empty, ParticipantId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (!vm.Model.IsNew)
+        {
+            try
+            {
+                documents = await DocumentPortal.PortalFetchAsync(RecordRef.Finding, vm.Model.Id);
+            }
+            catch (DataPortalException ex)
+            {
+                documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+            }
+        }
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var wasNew = vm.Model.IsNew;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (wasNew)
+                // On to its own page, to attach the copies.
+                Navigation.NavigateTo($"findings/{vm.Model.Id}");
+            else
+                await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

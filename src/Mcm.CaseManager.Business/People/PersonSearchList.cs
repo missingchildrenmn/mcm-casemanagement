@@ -26,6 +26,12 @@ public partial class PersonSearchInfo : ReadOnlyBase<PersonSearchInfo>
 
     public partial double Score { get; private set; }
 
+    /// <summary>A previously encountered person, as far as the user may be told (PEP-6, PEP-7).</summary>
+    public partial bool IsPep { get; private set; }
+
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     public string FullName => PersonValues.FullName(GivenName, FamilyName);
 
     [FetchChild]
@@ -41,6 +47,8 @@ public partial class PersonSearchInfo : ReadOnlyBase<PersonSearchInfo>
         LoadProperty(MatchedOnProperty, data.MatchedOn);
         LoadProperty(MatchedTextProperty, data.MatchedText);
         LoadProperty(ScoreProperty, data.Score);
+        LoadProperty(IsPepProperty, data.IsPep);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

@@ -10,7 +10,7 @@
     @if (SelectedId is { } selected)
     {
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <a class="fw-semibold" href="people/@selected" target="_blank">@(SelectedName ?? "Person record")</a>
+            <a class="fw-semibold" href="people/@selected" target="_blank">@(SelectedName ?? "Person record")</a><PersonFlags PersonId="selected" />
             @if (!Disabled)
             {
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ChooseAsync(null, null)">Unlink</button>
@@ -47,6 +47,7 @@
                 {
                     <li>
                         <button type="button" class="btn btn-link p-0" @onclick="() => ChooseAsync(p.Id, p.FullName)">@p.FullName</button>
+                        <PepBadge IsPep="p.IsPep" /><DoNotDiscloseBadge DoNotDisclose="p.DoNotDisclose" />
                         <span class="text-muted small">born @PersonText.Born(p.BirthDate, p.BirthYear)</span>
                     </li>
                 }

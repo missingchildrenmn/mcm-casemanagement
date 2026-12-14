@@ -1,0 +1,53 @@
+@using System.Globalization
+@*
+    A number box for a decimal? CSLA property (such as hours); empty means no value. Text that
+    isn't a number is passed to the object as -1, so the object's own rule marks it invalid and
+    Save stays disabled; the typed text stays in the box so it can be corrected. No group
+    separators: "1,5" is refused rather than read as 15.
+*@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        <input id="@id" type="text" inputmode="decimal" class="@(HasError ? "form-control is-invalid" : "form-control")"
+               @bind="Text" disabled="@(!Property.CanWrite)" aria-invalid="@HasError" />
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
+        <FieldMessages Property="Property" />
+    </div>
+}
+
+@code {
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+    private string? badText;
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string Class { get; set; } = "mb-3";
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+
+    private string Text
+    {
+        get => badText ?? (Property.Value is decimal n ? n.ToString("0.##", CultureInfo.CurrentCulture) : string.Empty);
+        set
+        {
+            badText = null;
+            if (string.IsNullOrWhiteSpace(value))
+                Property.Value = null;
+            else if (decimal.TryParse(value.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out var n)
+                && decimal.Round(n, 2) == n)
+                Property.Value = n;
+            else
+            {
+                badText = value;
+                Property.Value = -1m;
+            }
+        }
+    }
+}

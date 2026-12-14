@@ -59,7 +59,9 @@
                                     @t.Name@(t.Organization is null ? "" : $" ({t.Organization})")
                                     @if (string.IsNullOrEmpty(t.WorkContacts))
                                     {
-                                        <span class="text-muted"> · no work contact recorded: ask the lead contact</span>
+                                        <span class="text-muted"> · @(t.Name.EndsWith(" (do not disclose)", StringComparison.Ordinal)
+                                            ? "contact details withheld: ask the lead contact"
+                                            : "no work contact recorded: ask the lead contact")</span>
                                     }
                                     @foreach (var line in t.WorkContacts.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                                     {

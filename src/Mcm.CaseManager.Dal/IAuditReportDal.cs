@@ -61,7 +61,7 @@ public static class HistoryKinds
 /// <summary>One change-log entry: the whole row for an insert or delete, the changed columns for an update.</summary>
 public sealed record ChangeEntryData(
     long Id, DateTimeOffset At, string Table, Guid? RecordId, string Operation, string? UserName, string DbLogin,
-    string? OldValues, string? NewValues);
+    string? OldValues, string? NewValues, bool FromMerged = false);
 
 public sealed record AccessEntryData(
     long Id, DateTimeOffset At, string? UserName, string Action, string? RecordType, string? Detail);

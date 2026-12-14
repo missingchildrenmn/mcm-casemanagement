@@ -1,0 +1,195 @@
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PersonRelationships> RelationshipsPortal
+@inject IDataPortal<RelationshipCommand> CommandPortal
+
+@* PER-7: standing relationships with other people, independent of any case. Used to warn a
+   Director who assigns a related person to a case (TEAM-7). *@
+
+<section class="mt-4 person-relationships">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <h2 class="h5 mb-0 me-auto">Relationships</h2>
+        @if (data is not null && !adding)
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="StartAdding">Add a relationship</button>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning mt-2">@error</div>
+    }
+    @if (data is null)
+    {
+        @if (error is null)
+        {
+            <p>Loading…</p>
+        }
+    }
+    else
+    {
+        @if (adding)
+        {
+            <div class="card card-body mt-2 relationship-form">
+                <div class="mb-3">
+                    <label class="form-label" for="relationship-kind">This person is</label>
+                    <select id="relationship-kind" class="form-select" @bind="relation">
+                        <option value="">Choose…</option>
+                        @foreach (var (value, name) in Relations.All)
+                        {
+                            <option value="@value">@name</option>
+                        }
+                    </select>
+                </div>
+                <PersonPicker Label="The other person" SelectedId="otherId" SelectedName="@otherName"
+                              OnChosen="c => { otherId = c.Id; otherName = c.Name; }" />
+                <div class="mb-3">
+                    <label class="form-label" for="relationship-notes">Notes@(relation == Relations.Other ? " (say how they are related)" : "")</label>
+                    <textarea id="relationship-notes" class="form-control" rows="2" maxlength="2000" @bind="notes"></textarea>
+                </div>
+                @if (formError is not null)
+                {
+                    <div class="field-error mb-2">@formError</div>
+                }
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="AddAsync">Save relationship</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy" @onclick="() => adding = false">Cancel</button>
+                </div>
+            </div>
+        }
+        @if (data.Relationships.Count == 0)
+        {
+            <p class="text-muted mt-2">None recorded.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled mt-2 relationship-list">
+                @foreach (var r in data.Relationships)
+                {
+                    <li @key="r.Id" class="mb-1">
+                        <span>@Capitalize(r.Label)</span>
+                        <a href="people/@r.OtherPersonId">@r.OtherName</a><DoNotDiscloseBadge DoNotDisclose="r.OtherDoNotDisclose" />
+                        @if (!string.IsNullOrWhiteSpace(r.Notes))
+                        {
+                            <span class="text-muted small"> · @r.Notes</span>
+                        }
+                        @if (confirming == r.Id)
+                        {
+                            <span class="ms-2">
+                                Remove this relationship?
+                                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => RemoveAsync(r.Id)">Remove</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy" @onclick="() => confirming = null">Keep</button>
+                            </span>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-2" @onclick="() => confirming = r.Id">Remove</button>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    private PersonRelationships? data;
+    private string? error;
+    private string? formError;
+    private Guid? loadedFor;
+    private bool adding;
+    private bool busy;
+    private Guid? confirming;
+    private string relation = string.Empty;
+    private Guid? otherId;
+    private string? otherName;
+    private string? notes;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == PersonId)
+            return;
+        loadedFor = PersonId;
+        adding = false;
+        confirming = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        data = null;
+        error = null;
+        try
+        {
+            data = await RelationshipsPortal.PortalFetchAsync(PersonId);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The relationships couldn't be loaded.");
+        }
+    }
+
+    private void StartAdding()
+    {
+        adding = true;
+        relation = string.Empty;
+        otherId = null;
+        otherName = null;
+        notes = null;
+        formError = null;
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrEmpty(relation))
+        {
+            formError = "Choose how they are related.";
+            return;
+        }
+        if (otherId is not { } other)
+        {
+            formError = "Choose the other person.";
+            return;
+        }
+        busy = true;
+        formError = null;
+        try
+        {
+            await CommandPortal.PortalExecuteAsync(PersonId, other, relation, notes);
+            adding = false;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            formError = UiMessages.For(ex, "The relationship couldn't be saved.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemoveAsync(Guid relationshipId)
+    {
+        busy = true;
+        try
+        {
+            await CommandPortal.PortalExecuteAsync(PersonId, relationshipId);
+            confirming = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            confirming = null;
+            await LoadAsync();
+            error = UiMessages.For(ex, "The relationship couldn't be removed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Capitalize(string label) => label.Length == 0 ? label : char.ToUpperInvariant(label[0]) + label[1..];
+}

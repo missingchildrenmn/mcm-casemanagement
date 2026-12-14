@@ -9,6 +9,7 @@
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<RecentViewList> RecentPortal
 @inject IDataPortal<ExpiringTrainingList> ExpiringPortal
+@inject IDataPortal<TimeLogContext> TimeContextPortal
 @inject ApplicationContext ApplicationContext
 
 <PageTitle>My work · MCM Case Manager</PageTitle>
@@ -17,6 +18,18 @@
 <h1>My work</h1>
 
 <AlertsPanel />
+
+@if (timeContext is { CanLog: true })
+{
+    @* VOL-2: log time in a tap; the form remembers the last kind of time. *@
+    <section class="mb-4 log-time-card">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">Volunteer hours</h2>
+            <span class="text-muted small">@HoursText.Format(timeContext.YearHours) this year · <a href="hours">My hours</a></span>
+            <a class="btn btn-primary btn-sm" href="hours/new">Log time</a>
+        </div>
+    </section>
+}
 
 @if (canSeeInquiries)
 {
@@ -175,6 +188,7 @@
     private InquiryList? inquiries;
     private RecentViewList? recent;
     private ExpiringTrainingList? expiring;
+    private TimeLogContext? timeContext;
     private bool isDirector;
     private TaskList? tasks;
     private string? taskError;
@@ -196,6 +210,15 @@
             // A reminder list (and a user with no role may not read it); the rest of the page
             // still works without it.
             expiring = null;
+        }
+        try
+        {
+            timeContext = await TimeContextPortal.PortalFetchAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            // Logging time is a convenience here; the rest of the page still works without it.
+            timeContext = null;
         }
         if (canSeeInquiries)
         {

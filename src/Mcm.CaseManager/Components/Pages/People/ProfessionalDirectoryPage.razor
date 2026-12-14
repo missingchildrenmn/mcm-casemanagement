@@ -43,7 +43,7 @@ else
         {
             <li class="child-card" @key="e.PersonId">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <a class="fw-semibold" href="people/@e.PersonId">@e.Name</a>
+                    <a class="fw-semibold" href="people/@e.PersonId">@e.Name</a><DoNotDiscloseBadge DoNotDisclose="e.DoNotDisclose" />
                     @if (e.IsPast)
                     {
                         <span class="badge text-bg-secondary">Past</span>

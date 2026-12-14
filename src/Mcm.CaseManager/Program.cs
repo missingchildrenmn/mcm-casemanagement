@@ -32,10 +32,29 @@ var appConnectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App is not set.");
 var migrationConnectionString = builder.Configuration.GetConnectionString("Migrations");
 
+// DOC-5: uploads are checked by ClamAV's clamd when "Malware:Host" is set; otherwise they are
+// stored as not scanned (a warning is logged outside development).
+var malwareOptions = builder.Configuration.GetSection(MalwareScanOptions.Section).Get<MalwareScanOptions>() ?? new MalwareScanOptions();
+if (!string.IsNullOrWhiteSpace(malwareOptions.Host))
+{
+    malwareOptions.Validate();
+    builder.Services.AddSingleton(malwareOptions);
+    builder.Services.AddSingleton<IMalwareScanner, ClamAvScanner>();
+}
+
 // Data layer on the application's login (mcm_app).
 builder.Services.AddMcmPostgres(appConnectionString);
 builder.Services.AddScoped<IUserContext, CslaUserContext>();
 builder.Services.AddSingleton(TimeProvider.System);
+// LINK-2: the nightly cross-case match check.
+builder.Services.AddHostedService<NightlyMatchCheck>();
+// TASK-3, HOME-4, TEAM-15, VOL-7: content-free reminder emails ("Mail" settings; off when not set).
+var mailOptions = builder.Configuration.GetSection(Mcm.CaseManager.Mail.MailOptions.Section).Get<Mcm.CaseManager.Mail.MailOptions>()
+    ?? new Mcm.CaseManager.Mail.MailOptions();
+builder.Services.AddSingleton(mailOptions);
+builder.Services.AddHttpClient(nameof(Mcm.CaseManager.Mail.MailSender));
+builder.Services.AddSingleton<Mcm.CaseManager.Mail.IMailSender, Mcm.CaseManager.Mail.MailSender>();
+builder.Services.AddHostedService<Mcm.CaseManager.Mail.ReminderMailer>();
 builder.Services.AddSingleton<DocumentUploads>();
 builder.Services.AddScoped<DocumentFiles>();
 
@@ -81,7 +100,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddHealthChecks()
-    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"])
+    .AddCheck<MalwareScannerHealthCheck>("malware-scanner", tags: ["ready"]);
 
 builder.Services.AddSingleton<McmEnvironment>();
 builder.Services.AddSingleton(SecondFactorOptions.From(builder.Configuration));
@@ -97,6 +117,8 @@ if (!string.IsNullOrWhiteSpace(migrationConnectionString))
     await runner.RunAsync();
 }
 await app.Services.GetRequiredService<McmEnvironment>().InitializeAsync();
+if (string.IsNullOrWhiteSpace(malwareOptions.Host) && !app.Environment.IsDevelopment())
+    app.Logger.LogWarning("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
 
 if (!app.Environment.IsDevelopment())
 {
@@ -118,6 +140,7 @@ app.MapSignInEndpoints();
 app.MapExternalSignInEndpoints();
 app.MapSecondFactorEndpoints();
 app.MapDocumentEndpoints();
+Mcm.CaseManager.Admin.FullExportEndpoints.MapFullExportEndpoints(app);
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

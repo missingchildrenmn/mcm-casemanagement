@@ -1,0 +1,174 @@
+@page "/people/{PersonId:guid}/pep/notes/new"
+@page "/pep-notes/{NoteId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepNoteEdit> NotePortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@inject Csla.Blazor.ViewModel<PepNoteEdit> vm
+@inject NavigationManager Navigation
+
+@* PEP-12: a Director's note on a PEP's file, not tied to any case, with any documents attached.
+   PEP-14: Directors only unless a Director shares it with the file's readers. *@
+
+<PageTitle>PEP file note · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Note</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="@(PersonId is { } p ? $"people/{p}/pep" : "people")">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>
+        @(m.IsNew ? "Add a note or document" : m.Title)
+        @if (!m.IsNew && m.Visibility == PepNoteValues.DirectorsOnly)
+        {
+            <span class="badge text-bg-dark align-middle ms-2">Directors only</span>
+        }
+    </h1>
+    @if (!m.IsNew)
+    {
+        <p class="text-muted">
+            On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a><PersonFlags PersonId="m.PersonId" ShowPep="false" />
+            @if (m.WrittenAt is { } at)
+            {
+                <span> · written @AccessText.When(at)@(m.WrittenBy is null ? "" : $" by {m.WrittenBy}")</span>
+            }
+        </p>
+    }
+    else
+    {
+        <p class="text-muted small">For what isn't tied to any case. Save the note, then add its documents.</p>
+    }
+
+    <form class="pep-note-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <TextField Property="vm.GetPropertyInfo(() => m.Title)" />
+            <TextField Property="vm.GetPropertyInfo(() => m.Body)" Rows="5" />
+            <ChoiceField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Visibility)" Items="PepRecordText.Visibilities" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="people/@m.PersonId/pep">@(m.CanChange ? "Cancel" : "Back to the file")</a>
+        </div>
+    </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 pep-note-files">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Documents</h2>
+                @if (m.CanChange)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@RecordRef.PepNote&record=@m.Id">Add a file</a>
+                }
+            </div>
+            @if (documentError is not null)
+            {
+                <div class="alert alert-warning mt-2">@documentError</div>
+            }
+            else if (documents is { Count: > 0 })
+            {
+                <DocumentTable Documents="documents" />
+            }
+            else if (documents is not null)
+            {
+                <p class="text-muted mt-2">None yet.</p>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid? PersonId { get; set; }
+    [Parameter] public Guid? NoteId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private string? documentError;
+    private DocumentList? documents;
+    private bool busy;
+
+    // Blazor keeps a parameter the new route doesn't set (Back from the saved page to "new").
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        PersonId = null;
+        NoteId = null;
+        return base.SetParametersAsync(parameters);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = saveError = documentError = null;
+        documents = null;
+        await vm.RefreshAsync(async () => NoteId is { } id
+            ? await NotePortal.PortalFetchAsync(id)
+            : await NotePortal.PortalCreateAsync(PersonId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (!vm.Model.IsNew)
+        {
+            try
+            {
+                documents = await DocumentPortal.PortalFetchAsync(RecordRef.PepNote, vm.Model.Id);
+            }
+            catch (DataPortalException ex)
+            {
+                documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+            }
+        }
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var wasNew = vm.Model.IsNew;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (wasNew)
+                // On to its own page, to add the documents.
+                Navigation.NavigateTo($"pep-notes/{vm.Model.Id}");
+            // Otherwise the saved object is current: reading it again would log a view that was a save.
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -19,6 +19,12 @@ public partial class PersonDuplicateInfo : ReadOnlyBase<PersonDuplicateInfo>
     /// <summary>For example "same phone; same date of birth".</summary>
     public partial string Reasons { get; private set; }
 
+    /// <summary>A previously encountered person (PEP-7): "possible match with a PEP".</summary>
+    public partial bool IsPep { get; private set; }
+
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     public string FullName => PersonValues.FullName(GivenName, FamilyName);
 
     [FetchChild]
@@ -30,6 +36,8 @@ public partial class PersonDuplicateInfo : ReadOnlyBase<PersonDuplicateInfo>
         LoadProperty(BirthDateProperty, data.BirthDate);
         LoadProperty(BirthYearProperty, data.BirthYear);
         LoadProperty(ReasonsProperty, data.Reasons);
+        LoadProperty(IsPepProperty, data.IsPep);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

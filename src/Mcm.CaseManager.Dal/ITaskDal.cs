@@ -17,6 +17,18 @@ public interface ITaskDal
 
     Task<IReadOnlyList<TaskListItemData>> ListAsync(TaskListCriteria criteria, CancellationToken ct = default);
 
+    /// <summary>TASK-4: the people with open tasks the Director can see; empty for anyone else.</summary>
+    Task<IReadOnlyList<TaskOwnerData>> ListOwnersAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// TASK-4: gives a Director's visible open tasks of <paramref name="fromUserId"/> to
+    /// <paramref name="toUserId"/>. A task whose record the new owner can't see stays where it
+    /// is. Returns how many moved and how many stayed. Refused when the Director's visible open
+    /// tasks of that person are no longer the ones they looked at (<paramref name="fingerprint"/>
+    /// from <see cref="ListOwnersAsync"/>).
+    /// </summary>
+    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, string fingerprint, CancellationToken ct = default);
+
     /// <summary>The name or number of a linked record, if the user may see it.</summary>
     Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default);
 }
@@ -42,6 +54,9 @@ public sealed record RecordRef(string Kind, Guid Id)
     /// <summary>Publicity about a case (CASE-19): its files are the copies.</summary>
     public const string Publicity = "publicity";
 
+    /// <summary>A background finding on a case participant (BGC-4): its files are copies of the records found.</summary>
+    public const string Finding = "finding";
+
     /// <summary>A referral (REF-2): only to list its follow-up tasks; a task itself is linked to the referral's case or inquiry.</summary>
     public const string Referral = "referral";
 
@@ -54,7 +69,16 @@ public sealed record RecordRef(string Kind, Guid Id)
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
         => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity;
+    /// <summary>An outside record on a PEP's file (PEP-3): its files are seen with it.</summary>
+    public const string PepRecord = "pep_record";
+
+    /// <summary>A note on a PEP's file (PEP-12): documents not tied to a case are attached to one.</summary>
+    public const string PepNote = "pep_note";
+
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding or PepRecord or PepNote;
+
+    /// <summary>A record kept on a case whose files are seen with the case.</summary>
+    public static bool IsCaseRecordKind(string? kind) => kind is Consent or Publicity or Finding;
 
     /// <summary>
     /// A record whose files stay only on it, kept in the link's record-file columns: a team
@@ -97,9 +121,20 @@ public enum TaskListKind
 
     /// <summary>All tasks on one record, open first.</summary>
     ForRecord,
+
+    /// <summary>
+    /// TASK-4: everyone's open tasks (or one owner's), for Directors; only tasks on records the
+    /// Director may see, as everywhere else.
+    /// </summary>
+    AllOpen,
 }
 
-public sealed record TaskListCriteria(TaskListKind Kind, RecordRef? Record = null, int Limit = 200);
+/// <param name="OwnerId">For <see cref="TaskListKind.AllOpen"/>: only this owner's tasks, or null for everyone's.</param>
+public sealed record TaskListCriteria(TaskListKind Kind, RecordRef? Record = null, int Limit = 200, Guid? OwnerId = null);
+
+/// <summary>TASK-4: someone with open tasks the Director can see, and how many are overdue.</summary>
+/// <param name="Fingerprint">Identifies exactly these open tasks, so a reassign moves only what was shown.</param>
+public sealed record TaskOwnerData(Guid UserId, string Name, int Open, int Overdue, string Fingerprint);
 
 public sealed record TaskListItemData(
     Guid Id,

@@ -4,6 +4,7 @@
 @inject IDataPortal<SettingsEdit> SettingsPortal
 @inject Csla.Blazor.ViewModel<SettingsEdit> vm
 @inject Mcm.CaseManager.Security.SecondFactorOptions SecondFactorOptions
+@inject Mcm.CaseManager.Mail.MailOptions MailOptions
 
 <PageTitle>Settings · MCM Case Manager</PageTitle>
 
@@ -33,6 +34,18 @@ else
                     Hint="@SkipHint" />
         <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.ClosureNeedsApproval)"
                     Hint="On: a case worker asks to close a case and a Director approves it. Off: a case worker with edit access closes it (CASE-7)." />
+        <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.ReportMinCount)" InvalidValue="-1"
+                     Hint="Reports show smaller counts (other than 0) as &quot;fewer than&quot; this number, so a family can't be picked out (RPT-5)." />
+        <DecimalField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.VolunteerHourValue)"
+                      Hint="For grant applications: the hours report shows the value of the time given at this rate. Leave it empty to leave the value out (VOL-6)." />
+        <h2 class="h6 mt-4">Reminder emails</h2>
+        <p class="form-text mt-0">Sent to each user's notice email address. They say only that something is waiting and link here: never a name, case or task (TASK-3).@(mailConfigured ? "" : " Mail isn't set up for this deployment yet, so none are sent.")</p>
+        <CheckField Class="mb-2" Property="vm.GetPropertyInfo(() => m.MailAlerts)"
+                    Hint="At most one email an hour (HOME-4)." />
+        <CheckField Class="mb-2" Property="vm.GetPropertyInfo(() => m.MailTaskReminders)"
+                    Hint="Once a day from 7 AM for tasks due or overdue; certifications and screenings to renew at most once a week (TASK-3, TEAM-15)." />
+        <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.MailHoursReminder)"
+                    Hint="On the first of each month, to everyone linked to a person record (VOL-7)." />
         @if (saved)
         {
             <div class="alert alert-success" role="status">Saved.</div>
@@ -52,6 +65,7 @@ else
     private string? saveError;
     private bool saving;
     private bool saved;
+    private bool mailConfigured => MailOptions.IsConfigured;
 
     private string SkipHint => SecondFactorOptions.McmTenantId is null
         ? "MCM's Microsoft 365 already requires MFA for its own accounts. No organization id is set for this deployment yet (Authentication:Microsoft:McmTenantId), so everyone uses the app's second factor for now."

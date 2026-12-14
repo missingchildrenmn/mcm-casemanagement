@@ -1,0 +1,116 @@
+{{- if .Values.malwareScanner.enabled }}
+# DOC-5: ClamAV's clamd checks every upload before it is stored. The app sends the file over
+# clamd's INSTREAM protocol (port 3310); files never leave the cluster. The container's own
+# freshclam downloads the signature update once a day (its only outbound traffic).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcm.scanner" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+    {{- include "mcm.scannerSelector" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mcm.scannerSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcm.labels" . | nindent 8 }}
+        {{- include "mcm.scannerSelector" . | nindent 8 }}
+
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's entrypoint starts as root to fix ownership, then runs freshclam and clamd as
+      # the clamav user.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: clamav
+          image: {{ .Values.malwareScanner.image }}
+          # clamd settings, as in deploy/compose-prod (the image writes CLAMD_CONF_<name> into
+          # clamd.conf): limits just above the 100 MB upload limit; anything clamd can't check
+          # completely is refused as unchecked; one signature set in memory during a reload.
+          env:
+            - name: CLAMD_CONF_StreamMaxLength
+              value: 105M
+            - name: CLAMD_CONF_MaxFileSize
+              value: 105M
+            - name: CLAMD_CONF_MaxScanSize
+              value: 400M
+            - name: CLAMD_CONF_AlertExceedsMax
+              value: "yes"
+            - name: CLAMD_CONF_ConcurrentDatabaseReload
+              value: "no"
+            # New signatures once a day (the only outbound traffic).
+            - name: FRESHCLAM_CHECKS
+              value: "1"
+          ports:
+            - name: clamd
+              containerPort: 3310
+          # The first start downloads the signatures (a few minutes) before clamd listens.
+          startupProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 30
+          readinessProbe:
+            tcpSocket:
+              port: clamd
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.malwareScanner.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: signatures
+              mountPath: /var/lib/clamav
+      volumes:
+        - name: signatures
+          {{- if .Values.malwareScanner.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "mcm.scanner" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mcm.scanner" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "mcm.scannerSelector" . | nindent 4 }}
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+{{- if .Values.malwareScanner.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mcm.scanner" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.malwareScanner.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.malwareScanner.persistence.size }}
+{{- end }}
+{{- end }}

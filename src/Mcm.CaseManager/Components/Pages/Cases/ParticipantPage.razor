@@ -5,6 +5,7 @@
 @using Mcm.CaseManager.Components.People
 @inject IDataPortal<CaseParticipantEdit> ParticipantPortal
 @inject IDataPortal<RemoveCaseParticipantCommand> RemovePortal
+@inject IDataPortal<ParticipantFindings> FindingsPortal
 @inject Csla.Blazor.ViewModel<CaseParticipantEdit> vm
 @inject NavigationManager Navigation
 
@@ -25,7 +26,7 @@ else if (vm.Model is null)
 else
 {
     var m = vm.Model;
-    <h1>@(m.IsNew ? "Add someone to the case" : m.PersonName)</h1>
+    <h1>@(m.IsNew ? "Add someone to the case" : m.PersonName)@if (!m.IsNew && m.PersonId is { } shownPerson) {<PersonFlags PersonId="shownPerson" />}</h1>
     <form class="participant-form" @onsubmit="SaveAsync">
         @if (m.IsNew)
         {
@@ -90,6 +91,50 @@ else
             </div>
         }
     </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 participant-findings">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Background findings</h2>
+                @if (findings?.CanEdit == true)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="cases/@CaseId/participants/@m.Id/findings/new">Record a finding</a>
+                }
+            </div>
+            <p class="small text-muted">Public records found about this person (BGC-1). Seen only with this case.</p>
+            @if (findingsError is not null)
+            {
+                <div class="alert alert-warning">@findingsError</div>
+            }
+            else if (findings is { Findings.Count: > 0 })
+            {
+                <ul class="list-unstyled finding-list">
+                    @foreach (var f in findings.Findings)
+                    {
+                        <li class="border-start border-3 ps-3 pb-2 mb-2">
+                            <a href="findings/@f.Id">@FindingText.RecordType(f.RecordType)@(f.Jurisdiction is null ? "" : ", " + f.Jurisdiction)</a>
+                            @if (f.IsUnconfirmed)
+                            {
+                                <span class="badge text-bg-warning ms-1 finding-unconfirmed">@FindingText.ConfidenceShort(f.MatchConfidence)</span>
+                            }
+                            <div class="small text-muted">
+                                @f.Source · matched on @f.MatchedOn · checked @f.CheckedOn.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)@(f.CheckedByName is null ? "" : " by " + f.CheckedByName)@(f.FileCount > 0 ? $" · {f.FileCount} file{(f.FileCount == 1 ? "" : "s")}" : "")
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(f.Disposition))
+                            {
+                                <div class="small">Outcome: @f.Disposition</div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            else if (findings is not null)
+            {
+                <p class="text-muted">None recorded.</p>
+            }
+        </section>
+    }
 }
 
 @code {
@@ -106,6 +151,8 @@ else
     private string? saveError;
     private bool busy;
     private bool confirmRemove;
+    private ParticipantFindings? findings;
+    private string? findingsError;
 
     /// <summary>The role as saved: removing takes off that row, whatever the form now says.</summary>
     private string savedRole = string.Empty;
@@ -123,7 +170,25 @@ else
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
         else
+        {
             savedRole = vm.Model.Role;
+            if (!vm.Model.IsNew)
+                await LoadFindingsAsync(vm.Model.Id);
+        }
+    }
+
+    private async Task LoadFindingsAsync(Guid participantId)
+    {
+        findings = null;
+        findingsError = null;
+        try
+        {
+            findings = await FindingsPortal.PortalFetchAsync(CaseId, participantId);
+        }
+        catch (DataPortalException ex)
+        {
+            findingsError = UiMessages.For(ex, "The findings couldn't be loaded.");
+        }
     }
 
     private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
