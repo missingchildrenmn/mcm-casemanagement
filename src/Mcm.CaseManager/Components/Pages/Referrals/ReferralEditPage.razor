@@ -217,8 +217,10 @@ else
                 contacts = null;
             }
         }
-        if (clearIfGone && !string.IsNullOrEmpty(model.ContactPersonId)
-            && (contacts is null || contacts.All(c => c.Id.ToString() != model.ContactPersonId)))
+        // Only a list that loaded tells who isn't there; with no organization, nobody is.
+        var gone = string.IsNullOrEmpty(model.OrganizationId)
+            || contacts is not null && contacts.All(c => c.Id.ToString() != model.ContactPersonId);
+        if (clearIfGone && !string.IsNullOrEmpty(model.ContactPersonId) && gone)
             model.ContactPersonId = null;
     }
 

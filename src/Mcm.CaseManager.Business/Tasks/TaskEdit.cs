@@ -129,6 +129,9 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
                 ?? throw new RecordNotFoundException("That referral doesn't exist, or you can't see it.");
             referralId = referral.Id;
             referralLabel = $"Referral to {referral.OrganizationName}";
+            // The screen names the referral.
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "referral", RecordIds: [referral.Id],
+                CaseId: referral.CaseId, Detail: "new task"));
             recordKind = referral.CaseId is not null ? RecordRef.Case : RecordRef.Inquiry;
             recordId = referral.CaseId ?? referral.InquiryId!.Value;
         }

@@ -104,6 +104,14 @@ public sealed class ReferralTests
         Assert.AreEqual(2, await connection.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM audit.access_log WHERE user_id = @outsider AND action = 'access-denied'",
             new { outsider }));
+
+        // The case's access report covers its referrals and their status changes (AUD-9).
+        var director = await TestData.CreateUserAsync("director");
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var report = await directorHost.GetDataPortal<RecordAccessReport>().PortalFetchAsync(
+            HistoryKinds.Case, caseId, Guid.Empty, string.Empty, string.Empty);
+        Assert.IsTrue(report.Any(x => x.Log == "change" && x.Subject == "referral"));
+        Assert.AreEqual(2, report.Count(x => x.Log == "change" && x.Subject == "referral status"));
     }
 
     [TestMethod]

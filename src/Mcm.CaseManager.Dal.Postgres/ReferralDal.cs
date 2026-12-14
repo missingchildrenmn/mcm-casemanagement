@@ -172,7 +172,8 @@ public sealed class ReferralDal(DbSessionFactory sessions) : IReferralDal
 
     /// <summary>
     /// The organization is one on the list (a retired one only if the referral already had it),
-    /// the contact is connected to it, the status is known and the date isn't in the future.
+    /// the contact is connected to it now (or already was the referral's contact there), the
+    /// status is known and the date isn't in the future.
     /// </summary>
     private static async Task CheckAsync(DbSession s, ReferralData r, Guid? id, CancellationToken ct)
     {
@@ -183,7 +184,8 @@ public sealed class ReferralDal(DbSessionFactory sessions) : IReferralDal
                               AND (NOT g.retired OR EXISTS (SELECT 1 FROM mcm.referral x WHERE x.id = @id AND x.organization_id = g.id))),
                    @ContactPersonId::uuid IS NULL
                        OR EXISTS (SELECT 1 FROM mcm.person_organization o JOIN mcm.person p ON p.id = o.person_id
-                                   WHERE o.person_id = @ContactPersonId AND o.organization_id = @OrganizationId AND p.merged_into IS NULL)
+                                   WHERE o.person_id = @ContactPersonId AND o.organization_id = @OrganizationId AND p.merged_into IS NULL
+                                     AND (o.to_on IS NULL OR o.to_on >= mcm.local_today()))
                        OR EXISTS (SELECT 1 FROM mcm.referral x WHERE x.id = @id AND x.contact_person_id = @ContactPersonId
                                      AND x.organization_id = @OrganizationId),
                    @ReferredOn::date <= mcm.local_today()

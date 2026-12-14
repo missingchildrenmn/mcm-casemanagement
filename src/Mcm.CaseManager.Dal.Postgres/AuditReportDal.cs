@@ -226,6 +226,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
             UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
+            UNION SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name = 'mcm.referral_status_history' AND x.operation = 'insert'
+               AND x.new_values ->> 'referral_id' IN (
+                   SELECT y.record_id::text FROM audit.change_log y
+                    WHERE y.table_name = 'mcm.referral' AND y.operation = 'insert' AND y.new_values ->> '{column}' = @idText)
             UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
             """ + kind switch
             {

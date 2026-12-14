@@ -427,6 +427,7 @@ public static class AuditText
         ["from_on"] = "From",
         ["to_on"] = "To",
         ["contact_person_id"] = "Contact",
+        ["referral_id"] = "Referral",
         ["referred_on"] = "Date referred",
         ["from_status"] = "From",
         ["to_status"] = "To",
