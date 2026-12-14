@@ -327,6 +327,7 @@ public static class AuditText
         ["mcm.person"] = "person",
         ["mcm.person_alias"] = "alias",
         ["mcm.person_vehicle"] = "vehicle",
+        ["mcm.person_relationship"] = "relationship",
         ["mcm.person_merge"] = "merge of another record into this one",
         ["mcm.related_case"] = "related case link",
         ["mcm.pep"] = "PEP designation",

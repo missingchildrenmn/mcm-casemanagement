@@ -234,8 +234,12 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
         // from, so the view shows in each of their access reports. A print is an export, naming
         // the sections printed (the items logged are those the sections can show).
         var items = printSections is null ? data.Items : data.Items.Where(i => PepPrintSections.Shows(printSections, i)).ToList();
+        // A relationship names the other person (PER-7), so it shows in their access report too.
+        var related = printSections is not null && !printSections.Contains(PepPrintSections.Identity)
+            ? []
+            : data.Identity.Where(x => x.RelatedPersonId is not null).Select(x => x.RelatedPersonId!.Value).Distinct().ToList();
         await audit.WriteAccessAsync(new AccessLogEntry(printSections is null ? AccessAction.View : AccessAction.Export, RecordType: "pep_file",
-            RecordIds: [data.PersonId, .. items.Select(i => i.Id),
+            RecordIds: [data.PersonId, .. related, .. items.Select(i => i.Id),
                 .. items.Where(i => i.CaseId is not null).Select(i => i.CaseId!.Value),
                 .. items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value),
                 .. printSections is null ? data.LostHighlights.Select(l => l.HighlightId) : printedRecords],

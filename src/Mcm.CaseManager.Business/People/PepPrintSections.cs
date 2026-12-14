@@ -21,7 +21,7 @@ public static class PepPrintSections
         (PepItemKinds.Inquiry, "Inquiries and tips (as caller or subject)"),
         (PepItemKinds.Activity, "Activities (as interpreter or agency contact)"),
         (PepItemKinds.Document, "Documents linked to them"),
-        (Identity, "Names, contact details and vehicles"),
+        (Identity, "Names, contact details, vehicles and relationships"),
         (Records, "Outside records"),
         (Notes, "Notes and documents"),
     ];

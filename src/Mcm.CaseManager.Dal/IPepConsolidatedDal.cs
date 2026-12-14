@@ -66,4 +66,5 @@ public sealed record PepItemData(
 
 /// <summary>A name, alias, contact detail or vehicle (PEP-11), including those from merged records.</summary>
 /// <param name="Section">name, contact or vehicle.</param>
-public sealed record PepIdentityData(string Section, string Kind, string Value, string? Note);
+/// <param name="RelatedPersonId">For a relationship (PER-7), the other person, who is named too.</param>
+public sealed record PepIdentityData(string Section, string Kind, string Value, string? Note, Guid? RelatedPersonId = null);

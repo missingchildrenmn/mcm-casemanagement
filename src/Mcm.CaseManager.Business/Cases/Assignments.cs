@@ -10,7 +10,8 @@ namespace Mcm.CaseManager.Business.Cases;
 
 /// <summary>
 /// A case worker a Director can assign, with their skills and languages (TEAM-6) and warnings
-/// that don't block the assignment: they take part in the case themselves (TEAM-7), their screening
+/// that don't block the assignment: they take part in the case themselves or are related to someone who
+/// does (TEAM-7, PER-7), their screening
 /// isn't current (TEAM-21) or they're out of compliance for a position they hold (TEAM-25).
 /// </summary>
 [CslaImplementProperties]
@@ -58,7 +59,7 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
         using (LoadListMode)
         {
             foreach (var row in rows)
-                Add(await childPortal.FetchChildAsync(row, WarningsFor(row.PersonId, standing, compliance, row.CaseRoles)));
+                Add(await childPortal.FetchChildAsync(row, WarningsFor(row.PersonId, standing, compliance, row.CaseRoles, row.Relationships)));
         }
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
@@ -73,14 +74,21 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
 
     /// <summary>TEAM-21 and TEAM-25 warnings for one person.</summary>
     public static string WarningsFor(Guid? personId, IReadOnlyList<ScreeningOverviewRowData> standing, IReadOnlyList<ComplianceRowData> compliance,
-        IReadOnlyList<string>? caseRoles = null)
+        IReadOnlyList<string>? caseRoles = null, IReadOnlyList<string>? relationships = null)
     {
         ArgumentNullException.ThrowIfNull(standing);
         ArgumentNullException.ThrowIfNull(compliance);
         var warnings = new List<string>();
-        // TEAM-7: a possible conflict of interest. Relationships with participants (PER-7) come in stage 11.
+        // TEAM-7: a possible conflict of interest, by taking part or by a relationship (PER-7) with someone who does.
         if (caseRoles is { Count: > 0 })
             warnings.Add("Takes part in this case: " + string.Join(", ", caseRoles.Select(ParticipantRoles.DisplayName)).ToLowerInvariant() + ".");
+        if (relationships is { Count: > 0 })
+        {
+            var named = relationships.Where(r => r.Length > 0).ToList();
+            warnings.Add(named.Count > 0
+                ? "Related to someone in this case: " + string.Join("; ", named) + "."
+                : "Has a recorded relationship with someone in this case.");
+        }
         if (personId is not { } id)
         {
             warnings.Add("No team record linked to this user: screening and compliance can't be checked.");
