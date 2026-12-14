@@ -32,11 +32,19 @@ public static class PepTimeline
         {
             var href = c.CanOpen ? $"cases/{c.CaseId}" : null;
             Add(c.OpenedAt, $"Case {c.Number} opened", href);
-            var changes = file.CaseStatusChanges.Where(h => h.CaseId == c.CaseId).ToList();
+            var changes = file.CaseStatusChanges.Where(h => h.CaseId == c.CaseId).OrderBy(h => h.ChangedAt).ToList();
+            var closedSoFar = false;
             foreach (var h in changes)
+            {
+                // A reopening with no closing before it (one imported without its history) is
+                // left off rather than shown without the closing it undid.
+                if (!h.Closed && !closedSoFar)
+                    continue;
+                closedSoFar = h.Closed;
                 Add(h.ChangedAt, h.Closed ? $"Case {c.Number} closed" : $"Case {c.Number} reopened", href);
-            // A case closed with no recorded change (imported) still shows its closing.
-            if (c.ClosedAt is { } closed && !changes.Any(h => h.Closed))
+            }
+            // The current closing, when no recorded change matches it (imported, or a case the user can't open).
+            if (c.ClosedAt is { } closed && !changes.Any(h => h.Closed && Math.Abs((h.ChangedAt - closed).TotalMinutes) < 1))
                 Add(closed, $"Case {c.Number} closed", href);
         }
         foreach (var i in file.Inquiries)

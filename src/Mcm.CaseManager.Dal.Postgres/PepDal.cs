@@ -101,8 +101,9 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
              GROUP BY i.id, i.number, t.name, i.received_at
              ORDER BY i.received_at DESC
             """, args, ct));
-        // PEP-8: each closing and reopening of those cases, for the timeline (dates only).
-        var caseIds = cases.Select(c => c.CaseId).ToArray();
+        // PEP-8: each closing and reopening, for the timeline (dates only), of the cases the user
+        // may open; for the others the file keeps to their current opened and closed dates (PEP-6).
+        var caseIds = cases.Where(c => c.CanOpen).Select(c => c.CaseId).ToArray();
         var changes = await s.Connection.QueryAsync<StatusRow2>(s.Command("""
             SELECT h.case_id AS "CaseId", h.changed_at AS "ChangedAt", h.to_status = 'closed' AS "Closed"
               FROM mcm.case_status_history h

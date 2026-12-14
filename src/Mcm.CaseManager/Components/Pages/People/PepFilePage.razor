@@ -322,10 +322,10 @@ else
                     </li>
                 }
             </ul>
-            @if (records?.Any(r => r.RecordDate is null) == true)
-            {
-                <p class="form-text">Outside records with no date are listed above but not on the timeline.</p>
-            }
+        }
+        @if (records?.Any(r => r.RecordDate is null) == true)
+        {
+            <p class="form-text">Outside records with no date are listed above but not on the timeline.</p>
         }
     </section>
 

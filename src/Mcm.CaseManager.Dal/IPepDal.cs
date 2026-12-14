@@ -49,7 +49,7 @@ public sealed record PepFileData(
     IReadOnlyList<PepInquiryData> Inquiries,
     IReadOnlyList<PepCaseStatusData> CaseStatusChanges);
 
-/// <summary>A linked case closed, or reopened (PEP-8's timeline): when, and nothing else.</summary>
+/// <summary>A linked case the user may open closed, or reopened (PEP-8's timeline): when, and nothing else.</summary>
 public sealed record PepCaseStatusData(Guid CaseId, DateTimeOffset ChangedAt, bool Closed);
 
 /// <param name="Reason">Directors only.</param>

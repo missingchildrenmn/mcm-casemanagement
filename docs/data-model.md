@@ -752,8 +752,9 @@ logged against the person, every item and every case and inquiry it draws from. 
 query on the server and logged as an export.
 
 The **PEP reports** (PEP-8, stage 10d): the file shows each linked case's opened and closed dates,
-and a combined timeline (designations, cases opening and closing, inquiries, dated outside records,
-notes) built only from what the file already shows that user. The list of PEP files (`/peps`,
+and a combined timeline (designations, cases opening, closing and reopening, inquiries, dated
+outside records, notes) built only from what the file already shows that user; closings and
+reopenings from `case_status_history` only for cases the user may open, the current dates for the rest. The list of PEP files (`/peps`,
 `PepDal.ListFilesAsync`) covers every file `mcm.can_see_pep_file` lets the user open, with counts
 of linked cases, outside records and inquiries under the same rules as the file; it is logged as
 a search naming every person listed.
