@@ -5,7 +5,9 @@ namespace Mcm.CaseManager.Dal.Postgres;
 
 /// <summary>
 /// What kind of database this is, from the <c>mcm.environment</c> setting the bootstrap script
-/// puts on the database (deploy/db/bootstrap.sql): development, test, pilot or production.
+/// puts on the database (deploy/db/bootstrap.sql), or on managed servers that refuse that setting,
+/// from the table <c>public.mcm_environment</c> (deploy/db/bootstrap-managed.sql): development,
+/// test, pilot or production.
 /// </summary>
 public static class DatabaseInfo
 {
@@ -34,7 +36,7 @@ public static class DatabaseInfo
                AND c LIKE 'mcm.environment=%'
             """, cancellationToken: ct));
         if (value is null && await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
-                "SELECT to_regclass('public.mcm_environment') IS NOT NULL", cancellationToken: ct)))
+                "SELECT CASE WHEN to_regclass('public.mcm_environment') IS NULL THEN false ELSE has_table_privilege('public.mcm_environment', 'SELECT') END", cancellationToken: ct)))
         {
             value = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
                 "SELECT nullif(name, '') FROM public.mcm_environment", cancellationToken: ct));

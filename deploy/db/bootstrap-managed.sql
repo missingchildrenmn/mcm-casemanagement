@@ -16,6 +16,13 @@
 
 \set ON_ERROR_STOP on
 
+-- Check the environment before creating anything, so a typo doesn't leave half a bootstrap.
+SELECT lower(btrim(:'environment')) IN ('development', 'test', 'pilot', 'production') AS environment_ok \gset
+\if :environment_ok
+\else
+  DO $$BEGIN RAISE EXCEPTION 'environment must be development, test, pilot or production'; END$$;
+\endif
+
 CREATE ROLE mcm_audit NOLOGIN;
 CREATE ROLE mcm_owner LOGIN PASSWORD :'owner_password';
 CREATE ROLE mcm_app LOGIN PASSWORD :'app_password';
@@ -30,13 +37,19 @@ ALTER DATABASE mcm SET timezone = 'UTC';
 \connect mcm
 -- Azure gives the public schema to its admin role instead of the database owner; give the owner
 -- back what it has on a plain server (the migrations create pg_trgm and unaccent there).
+-- Servers before PostgreSQL 15 also let everyone create objects there: take that away, so the
+-- application's login can never create unaudited tables or functions.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CREATE ON SCHEMA public TO mcm_owner;
 SET ROLE mcm_owner;
+-- Deliberately outside the migrations and without the change-log trigger: it exists before the
+-- audit schema does, and only the owner login (which can also rewrite any database setting) can
+-- change it. Like the database setting it replaces, it is set once at bootstrap.
 CREATE TABLE public.mcm_environment (
     one  boolean PRIMARY KEY DEFAULT true CHECK (one),
     name text NOT NULL CHECK (name IN ('development', 'test', 'pilot', 'production'))
 );
-INSERT INTO public.mcm_environment (name) VALUES (:'environment');
+INSERT INTO public.mcm_environment (name) VALUES (lower(btrim(:'environment')));
 REVOKE ALL ON public.mcm_environment FROM PUBLIC;
 GRANT SELECT ON public.mcm_environment TO mcm_app;
 RESET ROLE;
