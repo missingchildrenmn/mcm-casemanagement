@@ -188,6 +188,13 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.consent SET withdrawn_at = now(), withdrawn_by = @userId, withdrawal_note = @why WHERE id = @consentId
             """, new { consentId, why, userId = s.UserId }, ct));
+        // What it covered that no other current form does is taken down and stopped (CASE-30).
+        var lost = (await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT x.service_id FROM mcm.consent_covered_service x
+             WHERE x.consent_id = @consentId AND NOT mcm.case_has_consent(@caseId, x.service_id)
+            """, new { consentId, caseId }, ct))).ToList();
+        if (lost.Count > 0)
+            await ConsentChecks.CreateTakeDownTasksAsync(s, caseId, lost, "The consent form was withdrawn (CASE-30).", ct);
         await s.CommitAsync(ct);
     }
 

@@ -328,6 +328,51 @@ else
         }
     </section>
 
+    <section class="mt-4 case-publicity">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">Publicity</h2>
+            @if (m.CanEdit)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/publicity/new">Record publicity…</a>
+            }
+        </div>
+        @if (m.Publicity.Count == 0)
+        {
+            <p class="text-muted mt-2">None yet: posters, flyers, alerts, social media posts, press releases and shared public information go here.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled mt-2 publicity-list">
+                @foreach (var x in m.Publicity)
+                {
+                    <li @key="x.Id" class="mb-2">
+                        <a href="publicity/@x.Id" class="fw-semibold">@x.TypeName</a>
+                        @if (x.WhereRan is not null)
+                        {
+                            <span>&nbsp;· @x.WhereRan</span>
+                        }
+                        <span class="text-muted">&nbsp;· from @x.StartedOn.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)@(x.EndedOn is { } endedOn ? " to " + endedOn.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "")</span>
+                        @if (x.IsRunning)
+                        {
+                            <span class="badge text-bg-info ms-1">Running</span>
+                        }
+                        @if (x.OpenTakeDownTaskId is { } task)
+                        {
+                            <a class="badge text-bg-warning ms-1" href="tasks/@task/edit">To take down</a>
+                        }
+                        <div class="small text-muted">
+                            @(x.ApprovedAt is { } approvedAt ? $"Approved by {x.ApprovedBy ?? "—"} {AccessText.When(approvedAt)}" : "Not approved")
+                            @if (x.Service is not null)
+                            {
+                                <span>&nbsp;· needs consent for @x.Service.ToLowerInvariant()</span>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="mt-4 case-tags">
         <h2 class="h5">Tags</h2>
         @if (m.CanEdit && m.IsOpen)

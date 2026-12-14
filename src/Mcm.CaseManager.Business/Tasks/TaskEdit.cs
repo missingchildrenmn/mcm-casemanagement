@@ -48,6 +48,11 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
 
     public partial string? RecordLabel { get; private set; }
 
+    /// <summary>For a take-down task (CASE-30): the publicity to take down; completing the task records its end date.</summary>
+    public partial Guid? PublicityId { get; private set; }
+
+    public partial string? PublicityLabel { get; private set; }
+
     public partial DateTimeOffset? CompletedAt { get; private set; }
 
     public partial string? CompletedByName { get; private set; }
@@ -118,6 +123,8 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         LoadProperty(RecordKindProperty, record.Kind);
         LoadProperty(RecordIdProperty, record.Id);
         LoadProperty(RecordLabelProperty, label);
+        LoadProperty(PublicityIdProperty, null);
+        LoadProperty(PublicityLabelProperty, null);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -149,6 +156,8 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
         LoadProperty(RecordKindProperty, data.Record?.Kind);
         LoadProperty(RecordIdProperty, data.Record?.Id);
         LoadProperty(RecordLabelProperty, data.RecordLabel);
+        LoadProperty(PublicityIdProperty, data.PublicityId);
+        LoadProperty(PublicityLabelProperty, data.PublicityLabel);
         LoadProperty(CompletedAtProperty, data.CompletedAt);
         LoadProperty(CompletedByNameProperty, data.CompletedByName);
         LoadProperty(CompletionNoteProperty, data.CompletionNote);

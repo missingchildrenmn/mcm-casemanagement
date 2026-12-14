@@ -7,7 +7,8 @@ namespace Mcm.CaseManager.SyntheticData;
 /// Synthetic tags on cases (CASE-15), so the tag picker's most-used order and the tag history
 /// have something to show, an approved closure request for each closed case (CASE-7), and a
 /// signed consent form on every other open case (PER-9): a parent's for a minor, which counts at
-/// once, and a conservator's for an adult, which waits for its documents (CASE-20).
+/// once, and a conservator's for an adult, which waits for its documents (CASE-20); a flyer where
+/// the form counts, and shared public information on some other open cases (CASE-19, CASE-29).
 /// </summary>
 internal static class SyntheticCaseTags
 {
@@ -49,6 +50,30 @@ internal static class SyntheticCaseTags
                                RETURNING id)
                     INSERT INTO mcm.consent_covered_service (consent_id, service_id)
                     SELECT k.id, cs.id FROM k, mcm.consent_service cs WHERE cs.name IN ('Flyers and posters', 'Social media')
+                    """, new { caseId }, tx, cancellationToken: ct));
+                // A flyer where the form counts (CASE-19, CASE-28).
+                await connection.ExecuteAsync(new CommandDefinition("""
+                    INSERT INTO mcm.publicity (case_id, type_id, where_ran, started_on, notes)
+                    SELECT @caseId, pt.id, 'Synthetic library notice board',
+                           (SELECT (opened_at AT TIME ZONE 'America/Chicago')::date FROM mcm.case_file WHERE id = @caseId),
+                           'Synthetic flyer.'
+                      FROM mcm.publicity_type pt
+                     WHERE pt.name = 'Poster or flyer'
+                       AND EXISTS (SELECT 1 FROM mcm.consent k WHERE k.case_id = @caseId AND mcm.consent_is_current(k.id))
+                       AND NOT EXISTS (SELECT 1 FROM mcm.publicity WHERE case_id = @caseId)
+                    """, new { caseId }, tx, cancellationToken: ct));
+            }
+            else if (status == "open" && i % 3 == 1)
+            {
+                // Shared public information needs no consent (CASE-29).
+                await connection.ExecuteAsync(new CommandDefinition("""
+                    INSERT INTO mcm.publicity (case_id, type_id, where_ran, started_on, source)
+                    SELECT @caseId, pt.id, 'Shared on the MCM page',
+                           (SELECT (opened_at AT TIME ZONE 'America/Chicago')::date FROM mcm.case_file WHERE id = @caseId),
+                           'Synthetic sheriff''s office press release'
+                      FROM mcm.publicity_type pt
+                     WHERE pt.name = 'Shared public information'
+                       AND NOT EXISTS (SELECT 1 FROM mcm.publicity WHERE case_id = @caseId)
                     """, new { caseId }, tx, cancellationToken: ct));
             }
             if (status == "closed")

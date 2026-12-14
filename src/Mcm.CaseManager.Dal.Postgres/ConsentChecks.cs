@@ -1,0 +1,62 @@
+using Dapper;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+/// <summary>The CASE-28 check, and the take-down tasks of CASE-30, shared by the data classes.</summary>
+internal static class ConsentChecks
+{
+    /// <summary>
+    /// Whether a current signed consent form on the case covers the service. The covering forms
+    /// are held (FOR SHARE) until the transaction ends, so a withdrawal waits for it; one that
+    /// commits first is seen, since withdrawn_at is checked on the locked row.
+    /// </summary>
+    public static async Task<bool> CoveredAsync(DbSession s, Guid caseId, Guid serviceId, CancellationToken ct)
+        => (await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT k.id FROM mcm.consent k
+              JOIN mcm.consent_covered_service x ON x.consent_id = k.id AND x.service_id = @serviceId
+             WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND mcm.consent_is_current(k.id)
+               FOR SHARE OF k
+            """, new { caseId, serviceId }, ct))).Any();
+
+    /// <summary>
+    /// Take-down tasks (CASE-30) for the case's lead contact (CASE-26), or the user when the case
+    /// has none: one for each running publicity whose type needs consent for one of
+    /// <paramref name="services"/> (all of them when null), linked to it, and one to stop each
+    /// such service that activities are recorded under. A publicity record that already has an
+    /// open take-down task gets no second one.
+    /// </summary>
+    /// <param name="services">The services no longer covered; null when the case is closing.</param>
+    public static async Task<int> CreateTakeDownTasksAsync(DbSession s, Guid caseId, IReadOnlyCollection<Guid>? services, string why,
+        CancellationToken ct)
+    {
+        var args = new { caseId, all = services is null, services = (services ?? []).ToArray(), why, userId = s.UserId };
+        var owner = """
+            coalesce((SELECT a.user_id FROM mcm.case_assignment a
+                       WHERE a.case_id = @caseId AND a.is_lead AND a.ended_at IS NULL), @userId)
+            """;
+        var publicity = await s.Connection.ExecuteAsync(s.Command($"""
+            INSERT INTO mcm.task (title, notes, owner_user_id, priority, case_id, publicity_id, created_by_user)
+            SELECT 'Take down: ' || pt.name || coalesce(' (' || nullif(btrim(p.where_ran), '') || ')', ''),
+                   @why, {owner}, 'high', p.case_id, p.id, @userId
+              FROM mcm.publicity p
+              JOIN mcm.publicity_type pt ON pt.id = p.type_id
+             WHERE p.case_id = @caseId AND p.ended_on IS NULL AND pt.consent_service_id IS NOT NULL
+               AND (@all OR pt.consent_service_id = ANY(@services))
+               AND NOT EXISTS (SELECT 1 FROM mcm.task t WHERE t.publicity_id = p.id AND t.status = 'open')
+            """, args, ct));
+        // Stopping a service done as activities (search assistance): on withdrawal, each one the
+        // form covered; on closing, each one activities were recorded under.
+        var stops = await s.Connection.ExecuteAsync(s.Command($"""
+            INSERT INTO mcm.task (title, notes, owner_user_id, priority, case_id, created_by_user)
+            SELECT 'Stop ' || lower(cs.name), @why, {owner}, 'high', @caseId, @userId
+              FROM mcm.consent_service cs
+             WHERE EXISTS (SELECT 1 FROM mcm.activity_type at WHERE at.consent_service_id = cs.id)
+               AND CASE WHEN @all
+                        THEN EXISTS (SELECT 1 FROM mcm.activity a JOIN mcm.activity_type at ON at.id = a.type_id
+                                      WHERE a.case_id = @caseId AND at.consent_service_id = cs.id)
+                        ELSE cs.id = ANY(@services) END
+            """, args, ct));
+        return publicity + stops;
+    }
+}

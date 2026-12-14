@@ -43,6 +43,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICaseParticipantDal, CaseParticipantDal>();
         services.AddScoped<ICaseStatusDal, CaseStatusDal>();
         services.AddScoped<IConsentDal, ConsentDal>();
+        services.AddScoped<IPublicityDal, PublicityDal>();
         services.AddScoped<ISecondFactorDal, SecondFactorDal>();
         return services;
     }

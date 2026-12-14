@@ -26,7 +26,8 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         var row = await s.Connection.QuerySingleOrDefaultAsync<TaskRow>(s.Command($"""
             SELECT {ListColumns}, t.notes AS "Notes", t.completed_at AS "CompletedAt",
                    cu.display_name AS "CompletedByName", t.completion_note AS "CompletionNote",
-                   cr.display_name AS "CreatedByName", t.xmin::text::bigint AS "Version"
+                   cr.display_name AS "CreatedByName", t.xmin::text::bigint AS "Version",
+                   t.publicity_id AS "PublicityId", mcm.team_record_label('publicity', t.publicity_id) AS "PublicityLabel"
               FROM mcm.task t
               JOIN mcm.app_user o ON o.id = t.owner_user_id
               LEFT JOIN mcm.app_user cu ON cu.id = t.completed_by
@@ -86,6 +87,8 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
                 ? new ConcurrencyException("Someone else saved this task after you opened it. Reload to see their changes, then make yours again.")
                 : new RecordNotFoundException("This task doesn't exist, or you can't change it.");
         }
+        // A take-down task done records the publicity's end date (CASE-30).
+        await PublicityDal.EndFromTaskAsync(s, task.Id, ct);
         await s.CommitAsync(ct);
         return version.Value;
     }
@@ -213,9 +216,12 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         public string? CompletionNote { get; set; }
         public string? CreatedByName { get; set; }
         public long Version { get; set; }
+        public Guid? PublicityId { get; set; }
+        public string? PublicityLabel { get; set; }
 
         public TaskData ToData() => new(Id, Title, Notes, OwnerUserId, OwnerName, Date(DueOn), Priority, Status,
             RecordRef.From(PersonId, InquiryId, CaseId), RecordLabel,
-            CompletedAt is { } at ? InquiryDal.Utc(at) : null, CompletedByName, CompletionNote, CreatedByName, Version);
+            CompletedAt is { } at ? InquiryDal.Utc(at) : null, CompletedByName, CompletionNote, CreatedByName, Version,
+            PublicityId, PublicityLabel);
     }
 }

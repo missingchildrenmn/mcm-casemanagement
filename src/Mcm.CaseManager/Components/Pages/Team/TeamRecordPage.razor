@@ -70,9 +70,9 @@ else
         record = null;
         documents = null;
         loadError = documentError = null;
-        if (Kind == Mcm.CaseManager.Dal.RecordRef.Consent)
+        if (Kind is Mcm.CaseManager.Dal.RecordRef.Consent or Mcm.CaseManager.Dal.RecordRef.Publicity)
         {
-            Navigation.NavigateTo($"consents/{Id}", replace: true);
+            Navigation.NavigateTo(RecordLinks.Href(Kind, Id), replace: true);
             return;
         }
         if (!Mcm.CaseManager.Dal.RecordRef.IsTeamKind(Kind))

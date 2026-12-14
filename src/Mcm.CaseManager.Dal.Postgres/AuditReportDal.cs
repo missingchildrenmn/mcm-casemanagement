@@ -22,7 +22,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
         [HistoryKinds.Case] = new("mcm.case_file", "mcm.can_see_case", "case_id",
             ["mcm.case_status_history", "mcm.case_assignment", "mcm.intake", "mcm.case_participant", "mcm.external_reference", "mcm.missing_person_profile", "mcm.case_tag",
-             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.document_link"]),
+             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link"]),
     };
 
     /// <summary>
@@ -82,9 +82,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             SELECT x.table_name, x.record_id FROM audit.change_log x
              WHERE x.table_name IN ('mcm.consent_covered_service', 'mcm.document_link') AND x.operation = 'insert'
                AND coalesce(x.new_values ->> 'consent_id',
-                            CASE WHEN x.new_values ->> 'team_kind' = 'consent' THEN x.new_values ->> 'team_record_id' END) IN (
+                            CASE WHEN x.new_values ->> 'team_kind' IN ('consent', 'publicity') THEN x.new_values ->> 'team_record_id' END) IN (
                    SELECT y.record_id::text FROM audit.change_log y
-                    WHERE y.table_name = 'mcm.consent' AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+                    WHERE y.table_name IN ('mcm.consent', 'mcm.publicity') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
             """ : string.Empty;
         var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)}{teamFiles})
@@ -318,6 +318,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.incident_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.milestone_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.consent_service WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.publicity_type WHERE id = ANY(@ids)
+            UNION ALL SELECT x.id, mcm.team_record_label('publicity', x.id) FROM mcm.publicity x
+                       WHERE x.id = ANY(@ids) AND mcm.can_see_case(@userId, x.case_id)
             UNION ALL SELECT k.id, mcm.team_record_label('consent', k.id) FROM mcm.consent k
                        WHERE k.id = ANY(@ids) AND mcm.can_see_case(@userId, k.case_id)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
