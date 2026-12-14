@@ -33,7 +33,8 @@ internal static class SyntheticCaseTags
             {
                 await connection.ExecuteAsync(new CommandDefinition("""
                     INSERT INTO mcm.case_closure_request (case_id, requested_at, reason, closing_category_id, decision, decided_at)
-                    VALUES (@caseId, @closed, 'Located safe (synthetic).', @category, 'approved', @closed)
+                    SELECT @caseId, @closed, 'Located safe (synthetic).', @category, 'approved', @closed
+                     WHERE NOT EXISTS (SELECT 1 FROM mcm.case_closure_request WHERE case_id = @caseId)
                     """, new { caseId, closed, category }, tx, cancellationToken: ct));
                 await connection.ExecuteAsync(new CommandDefinition(
                     "UPDATE mcm.case_file SET closure_reason = 'Located safe (synthetic).' WHERE id = @caseId AND closure_reason IS NULL",

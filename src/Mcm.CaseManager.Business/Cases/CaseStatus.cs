@@ -253,6 +253,10 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
 
     public partial CaseTagList Tags { get; private set; }
 
+    /// <summary>The current category, the closing category's starting value; it may be retired since.</summary>
+    public partial Guid CurrentCategoryId { get; private set; }
+    public partial string CurrentCategory { get; private set; }
+
     /// <summary>Whether saving closes the case at once (no approval needed, or a Director).</summary>
     public partial bool ClosesNow { get; private set; }
 
@@ -300,14 +304,17 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         }
         if (c.Status != "open")
             throw new ChangeRefusedException("The case is already closed.");
-        if (status.ClosureRequests.Any(r => r.Decision is null))
+        var closesNow = !status.ClosureNeedsApproval || status.CanDecide;
+        if (!closesNow && status.ClosureRequests.Any(r => r.Decision is null))
             throw new ChangeRefusedException("A closure request is already waiting for a Director.");
         LoadProperty(CaseIdProperty, caseId);
         LoadProperty(CaseNumberProperty, c.Number);
         LoadProperty(ClosingCategoryIdProperty, c.CurrentCategoryId);
         LoadProperty(RemoveTagIdsProperty, string.Empty);
         LoadProperty(TagsProperty, await tagsPortal.FetchChildAsync(status.Tags.Where(t => t.RemovedAt is null).ToList()));
-        LoadProperty(ClosesNowProperty, !status.ClosureNeedsApproval || status.CanDecide);
+        LoadProperty(ClosesNowProperty, closesNow);
+        LoadProperty(CurrentCategoryIdProperty, c.CurrentCategoryId);
+        LoadProperty(CurrentCategoryProperty, c.CurrentCategory);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
             Detail: "closure request"));
         await session.CommitAsync();

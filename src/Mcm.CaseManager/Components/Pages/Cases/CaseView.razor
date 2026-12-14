@@ -271,9 +271,13 @@ else
 
     <section class="mt-4 case-tags">
         <h2 class="h5">Tags</h2>
-        @if (m.CanEdit)
+        @if (m.CanEdit && m.IsOpen)
         {
-            <TagPicker Selected="currentTagIds" SelectedChanged="TagsChangedAsync" />
+            <TagPicker Selected="currentTagIds" SelectedChanged="TagsChangedAsync" Revision="tagRevision" />
+            @if (tagError is not null)
+            {
+                <div class="alert alert-danger mt-2" role="alert">@tagError</div>
+            }
         }
         else if (!m.Tags.Current.Any())
         {
@@ -447,7 +451,7 @@ else
     <section class="mt-4 status-history">
         <div class="d-flex flex-wrap align-items-center gap-2">
             <h2 class="h5 mb-0 me-auto">Status history</h2>
-            @if (m.IsOpen && m.CanEdit && m.ClosureRequests.Pending is null)
+            @if (m.IsOpen && m.CanEdit && (m.ClosureRequests.Pending is null || !m.ClosureNeedsApproval))
             {
                 <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/close">
                     @(!m.ClosureNeedsApproval || m.CanDecideClosure ? "Close the case…" : "Request closure…")
@@ -531,6 +535,10 @@ else
             changingCategory = false;
             reopening = false;
             statusError = null;
+            tagError = null;
+            decisionNote = string.Empty;
+            reopenReason = string.Empty;
+            categoryReason = string.Empty;
         }
         vm.ModelPropertyChanged -= OnModelChanged;
         vm.ModelPropertyChanged += OnModelChanged;
@@ -554,7 +562,11 @@ else
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
         else
+        {
             currentTagIds = [.. vm.Model.Tags.Current.Select(t => t.TagId)];
+            pickerTagIds = currentTagIds;
+            tagRevision++;
+        }
     }
 
     private async Task SaveDatesAsync()
@@ -593,6 +605,12 @@ else
 
     private IReadOnlyList<Guid> currentTagIds = [];
 
+    /// <summary>The tags as the picker last showed them; changes are worked out against it, one at a time.</summary>
+    private IReadOnlyList<Guid> pickerTagIds = [];
+    private readonly SemaphoreSlim tagGate = new(1, 1);
+    private int tagRevision;
+    private string? tagError;
+
     private async Task StartCategoryChangeAsync()
     {
         changingCategory = true;
@@ -617,11 +635,34 @@ else
 
     private async Task TagsChangedAsync(IReadOnlyList<Guid> chosen)
     {
-        var before = currentTagIds;
-        foreach (var added in chosen.Except(before).ToList())
-            await RunStatusAsync(() => AddTagPortal.PortalExecuteAsync(Id, added));
-        foreach (var removed in before.Except(chosen).ToList())
-            await RunStatusAsync(() => RemoveTagPortal.PortalExecuteAsync(Id, removed));
+        var before = pickerTagIds;
+        pickerTagIds = chosen;
+        await tagGate.WaitAsync();
+        try
+        {
+            tagError = null;
+            if (vm.Model is { IsDirty: true })
+            {
+                tagError = "Save or undo your date changes first; the tags weren't changed.";
+                pickerTagIds = currentTagIds;
+                tagRevision++;
+                return;
+            }
+            foreach (var added in chosen.Except(before).ToList())
+            {
+                if (!await RunStatusAsync(() => AddTagPortal.PortalExecuteAsync(Id, added)))
+                    tagError = statusError;
+            }
+            foreach (var removed in before.Except(chosen).ToList())
+            {
+                if (!await RunStatusAsync(() => RemoveTagPortal.PortalExecuteAsync(Id, removed)))
+                    tagError = statusError;
+            }
+        }
+        finally
+        {
+            tagGate.Release();
+        }
     }
 
     private async Task DecideAsync(Guid requestId, bool approve)
@@ -654,7 +695,7 @@ else
             await change();
             return true;
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             statusError = UiMessages.For(ex);
             return false;
@@ -734,7 +775,7 @@ else
             if (showAssign)
                 await LoadCandidatesAsync();
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             assignError = UiMessages.For(ex);
         }

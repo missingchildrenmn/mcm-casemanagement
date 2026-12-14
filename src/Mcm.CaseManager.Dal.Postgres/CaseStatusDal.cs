@@ -87,7 +87,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
     public async Task AddTagAsync(Guid caseId, Guid tagId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
-        await LockForEditAsync(s, caseId, ct);
+        await EnsureOpenAsync(await LockForEditAsync(s, caseId, ct));
         // Users pick from the list; a retired tag (or one under a retired tag) isn't offered (CASE-17).
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.tag t
@@ -107,7 +107,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
     public async Task RemoveTagAsync(Guid caseId, Guid tagId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
-        await LockForEditAsync(s, caseId, ct);
+        await EnsureOpenAsync(await LockForEditAsync(s, caseId, ct));
         await RemoveTagsAsync(s, caseId, [tagId], ct);
         await s.CommitAsync(ct);
     }
@@ -120,17 +120,28 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
         var c = await LockForEditAsync(s, request.CaseId, ct);
         if (c.Status != "open")
             throw new ChangeRefusedException("The case is already closed.");
-        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.case_closure_request WHERE case_id = @CaseId AND decision IS NULL)", request, ct)))
-            throw new ChangeRefusedException("A closure request is already waiting for a Director.");
         // The closing category may be retired since the case opened only if it is the current one.
         if (request.ClosingCategoryId != c.CurrentCategoryId)
             await EnsureCategoryAsync(s, request.ClosingCategoryId, ct);
-        await RemoveTagsAsync(s, request.CaseId, request.RemoveTagIds, ct);
         var closeNow = await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
             SELECT NOT coalesce((SELECT lower(btrim(value)) <> 'false' FROM mcm.setting WHERE name = 'closure_needs_approval'), true)
                 OR ({ManagesSql})
             """, new { caseId = request.CaseId, userId = s.UserId }, ct));
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT EXISTS (SELECT 1 FROM mcm.case_closure_request WHERE case_id = @CaseId AND decision IS NULL)", request, ct)))
+        {
+            // A request still waiting: replaced when this one closes the case (approval turned off
+            // since, or a Director closing), otherwise it stands.
+            if (!closeNow)
+                throw new ChangeRefusedException("A closure request is already waiting for a Director.");
+            await s.Connection.ExecuteAsync(s.Command("""
+                UPDATE mcm.case_closure_request
+                   SET decision = 'declined', decided_by = @userId, decided_at = now(), decision_note = 'Replaced by a later closure.'
+                 WHERE case_id = @CaseId AND decision IS NULL
+                """, new { request.CaseId, userId = s.UserId }, ct));
+            await ClearClosureAlertsAsync(s, request.CaseId, ct);
+        }
+        await RemoveTagsAsync(s, request.CaseId, request.RemoveTagIds, ct);
         var requestId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
             INSERT INTO mcm.case_closure_request (case_id, requested_by, reason, closing_category_id, decision, decided_by, decided_at)
             VALUES (@CaseId, @userId, @reason, @ClosingCategoryId,
@@ -172,6 +183,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
                 throw new ChangeRefusedException("The case is already closed.");
             await CloseAsync(s, caseId, pending.ClosingCategoryId, pending.Reason, ct);
         }
+        await ClearClosureAlertsAsync(s, caseId, ct);
         await s.CommitAsync(ct);
     }
 
@@ -216,6 +228,13 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
             """, new { caseId, reason, userId = s.UserId }, ct));
     }
 
+    /// <summary>Once a request is decided, the other Directors' alerts about it are done with.</summary>
+    private static Task ClearClosureAlertsAsync(DbSession s, Guid caseId, CancellationToken ct)
+        => s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.alert SET read_at = now()
+             WHERE kind = 'closure_request' AND record_type = 'case' AND record_id = @caseId AND read_at IS NULL
+            """, new { caseId }, ct));
+
     private static async Task RemoveTagsAsync(DbSession s, Guid caseId, IReadOnlyList<Guid> tagIds, CancellationToken ct)
     {
         if (tagIds.Count == 0)
@@ -225,6 +244,10 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
              WHERE case_id = @caseId AND tag_id = ANY(@tagIds) AND removed_at IS NULL
             """, new { caseId, tagIds = tagIds.ToArray(), userId = s.UserId }, ct));
     }
+
+    /// <summary>The tags reviewed at closure stay as they were until the case reopens (CASE-23).</summary>
+    private static Task EnsureOpenAsync(CaseRow c)
+        => c.Status == "open" ? Task.CompletedTask : throw new ChangeRefusedException("The tags change only while the case is open.");
 
     private static async Task EnsureCategoryAsync(DbSession s, Guid categoryId, CancellationToken ct)
     {

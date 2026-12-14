@@ -167,6 +167,14 @@ public sealed class CaseStatusTests
             Assert.AreEqual(c.CurrentCategory, c.ClosingCategory, "The closing category defaulted to the current one (CASE-14).");
             Assert.AreEqual("Located safe; report received.", c.ClosureReason);
             Assert.AreEqual("closed", c.StatusHistory[^1].ToStatus);
+            // The tags reviewed at closure stay as they are (CASE-23).
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<AddCaseTagCommand>().PortalExecuteAsync(caseId, drop));
+            // Every Director's alert about the request is done with once it is decided.
+            await using (var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            {
+                Assert.AreEqual(0, await connection.ExecuteScalarAsync<int>(
+                    "SELECT count(*) FROM mcm.alert WHERE kind = 'closure_request' AND record_id = @caseId AND read_at IS NULL", new { caseId }));
+            }
             // Closed: the category no longer changes.
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await host.GetDataPortal<ChangeCategoryCommand>().PortalExecuteAsync(caseId, categories[0] == c.CurrentCategoryId ? categories[1] : categories[0], "x"));
@@ -181,6 +189,14 @@ public sealed class CaseStatusTests
         var caseId = await TestData.CreateCaseAsync();
         await TestData.AssignAsync(caseId, editor, "edit", lead: true);
         await TestData.AssignAsync(caseId, reader, "read");
+        // A request made while approval was on doesn't block closing once it is off.
+        await using (var host = HostFor(await SignInAsync(editor)))
+        {
+            var request = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(caseId);
+            request.Reason = "Asked while approval was on.";
+            request = await request.SaveAsync();
+            Assert.IsFalse(request.Closed);
+        }
         await SetApprovalAsync(false);
         try
         {
@@ -207,6 +223,7 @@ public sealed class CaseStatusTests
                 var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
                 Assert.IsTrue(c.IsOpen);
                 Assert.IsNull(c.ClosingCategory);
+                Assert.AreEqual(ClosureDecisions.Declined, c.ClosureRequests.Single(r => r.Reason == "Asked while approval was on.").Decision);
                 Assert.AreEqual("New sighting reported.", c.StatusHistory[^1].Reason);
             }
         }

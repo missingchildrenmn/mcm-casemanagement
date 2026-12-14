@@ -38,6 +38,10 @@ else
                     value="@(m.ClosingCategoryId ?? Guid.Empty)"
                     @onchange="e => m.ClosingCategoryId = Guid.TryParse(e.Value as string, out var g) && g != Guid.Empty ? g : null">
                 <option value="@Guid.Empty">Choose…</option>
+                @if (categories.Find(m.CurrentCategoryId) is null)
+                {
+                    <option value="@m.CurrentCategoryId">@m.CurrentCategory (no longer offered)</option>
+                }
                 @foreach (var c in categories)
                 {
                     <option value="@c.Id">@c.Name</option>

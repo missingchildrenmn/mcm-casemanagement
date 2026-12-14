@@ -440,7 +440,10 @@ Built in stage 8c (migration `0018_case_categories_tags_closure.sql`): `case_cat
 request per case). Every closure has a request row: while the `closure_needs_approval` setting
 is off, or when a Director who may manage the case closes it, the row is approved at once. A
 waiting request alerts the Directors (`closure_request`, linked to the case). The request's tag
-checklist (CASE-23) removes the unticked tags when the request is made. Reopening needs a reason
+checklist (CASE-23) removes the unticked tags when the request is made, and tags change only
+while the case is open. Once a request is decided, the Directors' alerts about it are marked
+read. A closure that needs no approval replaces a request still waiting from before (declined
+as "Replaced by a later closure"). Reopening needs a reason
 and is done by a Director or by a member of the intake team with edit access to the case (case
 workers hold the intake role; an intake-only member can't reach a closed case until the case
 lookup of stage 9). Reopening clears the closing category and reason; the status history and the
