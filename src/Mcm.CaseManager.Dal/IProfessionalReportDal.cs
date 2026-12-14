@@ -33,6 +33,7 @@ public static class ProfessionalReportRowKinds
 /// <param name="Contacts">Cases taken part in, referrals and activities (PRO-2).</param>
 /// <param name="Cases">Distinct cases the contacts are on.</param>
 /// <param name="CaseNumbers">Those cases' numbers, comma-separated; null on a total.</param>
+/// <param name="OrganizationIds">The organization, or those a professional's connections name.</param>
 public sealed record ProfessionalReportRow(
     string Kind,
     Guid? Id,
@@ -44,6 +45,9 @@ public sealed record ProfessionalReportRow(
     DateOnly? First,
     DateOnly? Last,
     string? CaseNumbers,
-    IReadOnlyList<Guid> CaseIds);
+    IReadOnlyList<Guid> CaseIds,
+    IReadOnlyList<Guid> OrganizationIds);
 
-public sealed record ProfessionalReportData(IReadOnlyList<ProfessionalReportRow> Rows);
+/// <param name="Types">Every professional type, retired ones marked, for the filter.</param>
+/// <param name="Organizations">Every organization, retired ones marked, for the filter.</param>
+public sealed record ProfessionalReportData(IReadOnlyList<ProfessionalReportRow> Rows, IReadOnlyList<LookupData> Types, IReadOnlyList<LookupData> Organizations);

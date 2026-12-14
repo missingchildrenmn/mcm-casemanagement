@@ -51,7 +51,9 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
         oitems AS (
             SELECT r.organization_id AS org_id, 'referral' AS kind, r.id AS item_id, r.case_id, r.referred_on AS on_date
               FROM mcm.referral r
-             WHERE mcm.can_see_referral(@userId, r.id)
+             WHERE r.referred_on BETWEEN @from AND @to
+               AND (@orgId::uuid IS NULL OR r.organization_id = @orgId)
+               AND mcm.can_see_referral(@userId, r.id)
                AND (@typeId::uuid IS NULL OR EXISTS (
                     SELECT 1 FROM mcm.person_organization po
                      WHERE po.person_id = r.contact_person_id AND po.organization_id = r.organization_id
@@ -59,7 +61,10 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
             UNION
             SELECT a.agency_organization_id, 'activity', a.id, a.case_id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date
               FROM mcm.activity a
-             WHERE a.agency_organization_id IS NOT NULL AND mcm.can_see_activity(@userId, a.id)
+             WHERE a.agency_organization_id IS NOT NULL
+               AND (@orgId::uuid IS NULL OR a.agency_organization_id = @orgId)
+               AND a.occurred_at < (@to + 2)::timestamp AND a.occurred_at > (@from - 2)::timestamp
+               AND mcm.can_see_activity(@userId, a.id)
                AND (@typeId::uuid IS NULL OR EXISTS (
                     SELECT 1 FROM mcm.person_organization po
                      WHERE po.person_id = a.agency_person_id AND po.organization_id = a.agency_organization_id
@@ -68,8 +73,10 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
             -- Its people's cases, while they were connected to it.
             SELECT o.organization_id, 'case', cp.case_id, cp.case_id, min(x.on_date)
               FROM mcm.case_participant cp
+              JOIN mcm.person p ON p.id = cp.person_id AND p.merged_into IS NULL
              CROSS JOIN LATERAL (SELECT coalesce(cp.from_on, (cp.created_at AT TIME ZONE 'America/Chicago')::date) AS on_date) x
               JOIN mcm.person_organization o ON o.person_id = cp.person_id
+                   AND (@orgId::uuid IS NULL OR o.organization_id = @orgId)
                    AND (o.from_on IS NULL OR o.from_on <= x.on_date) AND (o.to_on IS NULL OR o.to_on >= x.on_date)
                    AND (@typeId::uuid IS NULL OR o.professional_type_id = @typeId)
              WHERE mcm.can_see_case(@userId, cp.case_id)
@@ -113,7 +120,9 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
                    1 AS "Members", count(*)::int AS "Contacts", count(DISTINCT i.case_id)::int AS "Cases",
                    min(i.on_date) AS "First", max(i.on_date) AS "Last",
                    string_agg(DISTINCT c.number, ', ' ORDER BY c.number) AS "CaseNumbers",
-                   coalesce(array_agg(DISTINCT i.case_id) FILTER (WHERE i.case_id IS NOT NULL), ARRAY[]::uuid[]) AS "CaseIds"
+                   coalesce(array_agg(DISTINCT i.case_id) FILTER (WHERE i.case_id IS NOT NULL), ARRAY[]::uuid[]) AS "CaseIds",
+                   (SELECT coalesce(array_agg(DISTINCT o.organization_id), ARRAY[]::uuid[])
+                      FROM mcm.person_organization o WHERE o.person_id = i.person_id) AS "OrganizationIds"
               FROM inperiod i
               JOIN mcm.person p ON p.id = i.person_id
               LEFT JOIN mcm.case_file c ON c.id = i.case_id
@@ -146,7 +155,8 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
                    1 AS "Members", count(*)::int AS "Contacts", count(DISTINCT i.case_id)::int AS "Cases",
                    min(i.on_date) AS "First", max(i.on_date) AS "Last",
                    string_agg(DISTINCT c.number, ', ' ORDER BY c.number) AS "CaseNumbers",
-                   coalesce(array_agg(DISTINCT i.case_id) FILTER (WHERE i.case_id IS NOT NULL), ARRAY[]::uuid[]) AS "CaseIds"
+                   coalesce(array_agg(DISTINCT i.case_id) FILTER (WHERE i.case_id IS NOT NULL), ARRAY[]::uuid[]) AS "CaseIds",
+                   ARRAY[i.org_id] AS "OrganizationIds"
               FROM oinperiod i
               LEFT JOIN mcm.case_file c ON c.id = i.case_id
              GROUP BY i.org_id, i.name, i.org_kind
@@ -162,9 +172,20 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
              GROUP BY i.org_kind
              ORDER BY count(*) DESC, 3
             """, args, ct)));
+        // The filters' choices: every type and organization, so a retired one in the report can be picked.
+        var types = await s.Connection.QueryAsync<(Guid Id, string Name)>(s.Command("""
+            SELECT id, name || CASE WHEN retired THEN ' (retired)' ELSE '' END FROM mcm.professional_type ORDER BY retired, sort_order, name
+            """, null, ct));
+        var organizations = await s.Connection.QueryAsync<(Guid Id, string Name)>(s.Command("""
+            SELECT id, name || CASE WHEN retired THEN ' (retired)' ELSE '' END FROM mcm.organization ORDER BY retired, lower(name)
+            """, null, ct));
         await s.CommitAsync(ct);
-        return new ProfessionalReportData([.. rows.Select(r => new ProfessionalReportRow(r.Kind, r.Id, r.Name, r.Detail, r.Members, r.Contacts, r.Cases,
-            r.First is { } f ? DateOnly.FromDateTime(f) : null, r.Last is { } l ? DateOnly.FromDateTime(l) : null, r.CaseNumbers, r.CaseIds ?? []))]);
+        return new ProfessionalReportData(
+            [.. rows.Select(r => new ProfessionalReportRow(r.Kind, r.Id, r.Name, r.Detail, r.Members, r.Contacts, r.Cases,
+                r.First is { } f ? DateOnly.FromDateTime(f) : null, r.Last is { } l ? DateOnly.FromDateTime(l) : null, r.CaseNumbers,
+                r.CaseIds ?? [], r.OrganizationIds ?? []))],
+            [.. types.Select(t => new LookupData(t.Id, t.Name, null))],
+            [.. organizations.Select(o => new LookupData(o.Id, o.Name, null))]);
     }
 
     private sealed class ReportRow
@@ -180,5 +201,6 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
         public DateTime? Last { get; set; }
         public string? CaseNumbers { get; set; }
         public Guid[]? CaseIds { get; set; }
+        public Guid[]? OrganizationIds { get; set; }
     }
 }

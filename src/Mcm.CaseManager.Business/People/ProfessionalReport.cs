@@ -72,7 +72,7 @@ public partial class ProfessionalContactReport : ReadOnlyBase<ProfessionalContac
     public partial DateTime To { get; private set; }
     public partial ProfessionalReportLineList Lines { get; private set; }
 
-    /// <summary>The filter choices: current professional types and organizations.</summary>
+    /// <summary>The filter choices: every professional type and organization, retired ones marked.</summary>
     public partial ConnectionChoiceList Types { get; private set; }
     public partial ConnectionChoiceList Organizations { get; private set; }
 
@@ -82,7 +82,7 @@ public partial class ProfessionalContactReport : ReadOnlyBase<ProfessionalContac
 
     [Fetch]
     private async Task Fetch(DateTime from, DateTime to, Guid? professionalTypeId, string? organizationKind, Guid? organizationId,
-        [Inject] IProfessionalReportDal dal, [Inject] IProfessionalDal professionals, [Inject] IAuditDal audit,
+        [Inject] IProfessionalReportDal dal, [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<ProfessionalReportLineList> linesPortal,
         [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
@@ -99,21 +99,24 @@ public partial class ProfessionalContactReport : ReadOnlyBase<ProfessionalContac
         var data = await dal.GetAsync(new ProfessionalReportCriteria(start, end, professionalTypeId,
                 string.IsNullOrEmpty(organizationKind) ? null : organizationKind, organizationId))
             ?? throw new RecordNotFoundException("This report is for Directors.");
-        var choices = await professionals.GetChoicesAsync(null);
         LoadProperty(FromProperty, start.ToDateTime(TimeOnly.MinValue));
         LoadProperty(ToProperty, end.ToDateTime(TimeOnly.MinValue));
         LoadProperty(LinesProperty, await linesPortal.FetchChildAsync(data.Rows));
-        LoadProperty(TypesProperty, await choicePortal.FetchChildAsync(choices.Types));
-        LoadProperty(OrganizationsProperty, await choicePortal.FetchChildAsync(choices.Organizations));
-        // Names people and case numbers: logged against every person, organization and case in it,
-        // one entry for each kind of record.
+        LoadProperty(TypesProperty, await choicePortal.FetchChildAsync(data.Types));
+        LoadProperty(OrganizationsProperty, await choicePortal.FetchChildAsync(data.Organizations));
+        // Names people and case numbers: logged against every person, organization (its own line,
+        // or one a professional's connections name) and case in it, one entry for each kind of
+        // record; a run that names nothing is logged once.
         var detail = $"professional contact report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}";
-        foreach (var (recordType, ids) in new (string, Guid[])[]
+        var named = new (string RecordType, Guid[] Ids)[]
         {
             ("person", [.. data.Rows.Where(r => r.Kind == ProfessionalReportRowKinds.Professional && r.Id is not null).Select(r => r.Id!.Value)]),
-            ("organization", [.. data.Rows.Where(r => r.Kind == ProfessionalReportRowKinds.Organization && r.Id is not null).Select(r => r.Id!.Value)]),
+            ("organization", [.. data.Rows.SelectMany(r => r.OrganizationIds).Distinct()]),
             ("case", [.. data.Rows.SelectMany(r => r.CaseIds).Distinct()]),
-        })
+        };
+        if (named.All(n => n.Ids.Length == 0))
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, RecordType: "professional", Detail: detail));
+        foreach (var (recordType, ids) in named.Where(n => n.Ids.Length > 0))
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, RecordType: recordType, RecordIds: ids, Detail: detail));
         await session.CommitAsync();
     }
