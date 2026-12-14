@@ -1,0 +1,197 @@
+@page "/reports/access-review"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Audit
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<AccessReview> ReviewPortal
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+@* AUD-5: the quarterly access review. Who has which roles and case assignments, when they last
+   signed in, what to look at, and every access change in the period (ADM-10). Directors only. *@
+
+<PageTitle>Access review · MCM Case Manager</PageTitle>
+
+<h1>Access review</h1>
+<p class="text-muted">
+    Every quarter, check that each person still needs the access they have. Users are shown as they
+    are now; changes and sign-in counts are for the period. Roles and accounts are changed by the
+    Administrator (Users).
+</p>
+
+<form class="row g-2 align-items-end mb-3 access-review-period" @onsubmit="RunAsync">
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="r-from">From</label>
+        <input id="r-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-6 col-md-3">
+        <label class="form-label" for="r-to">To</label>
+        <input id="r-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-auto d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => QuarterAsync(-1)">Last quarter</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => QuarterAsync(0)">This quarter</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+@if (review is null)
+{
+    @if (error is null)
+    {
+        <p>Loading…</p>
+    }
+}
+else
+{
+    var flagged = review.Users.Count(u => u.Concerns.Length > 0);
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h5 mb-0 me-auto access-review-summary">
+            @review.Users.Count(u => u.IsActive) active @(review.Users.Count(u => u.IsActive) == 1 ? "user" : "users"),
+            @flagged to look at
+        </h2>
+        @if (canExport)
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm access-review-export" disabled="@busy" @onclick="ExportAsync">Download CSV</button>
+        }
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm align-middle small access-review-users">
+            <thead>
+                <tr>
+                    <th scope="col">User</th>
+                    <th scope="col">Roles and permissions</th>
+                    <th scope="col">Sign-in accounts</th>
+                    <th scope="col">Second step</th>
+                    <th scope="col">Last sign-in</th>
+                    <th scope="col" class="text-end">Sign-ins in period</th>
+                    <th scope="col">Cases assigned</th>
+                    <th scope="col">To look at</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in review.Users)
+                {
+                    <tr class="@(u.IsActive ? null : "text-muted")">
+                        <td>@u.Name@(u.IsActive ? null : " (disabled)")</td>
+                        <td>@u.RoleNames</td>
+                        <td>@u.Accounts</td>
+                        <td>@u.SecondStep</td>
+                        <td class="text-nowrap">@(u.LastSignIn is { } at ? InquiryText.DateTime(at) : "Never")</td>
+                        <td class="text-end">@u.SignInsInPeriod</td>
+                        <td>@(u.Cases.Length == 0 ? "—" : u.Cases)</td>
+                        <td>
+                            @if (u.Concerns.Length > 0)
+                            {
+                                <span class="text-warning-emphasis fw-semibold">@u.Concerns</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <h2 class="h5 mt-4">Access changes, @review.From.ToString("d") to @review.To.ToString("d")</h2>
+    @if (review.ChangesTruncated)
+    {
+        <div class="alert alert-info small">Only the newest @Mcm.CaseManager.Dal.AccessReviewLimits.Changes changes are shown. Choose a shorter period to see everything.</div>
+    }
+    @if (review.Changes.Count == 0)
+    {
+        <p class="text-muted">No access changes in this period.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm small access-review-changes">
+                <thead><tr><th scope="col">When</th><th scope="col">Whose access</th><th scope="col">What</th><th scope="col">Changed by</th></tr></thead>
+                <tbody>
+                    @foreach (var c in review.Changes)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@InquiryText.DateTime(c.At)</td>
+                            <td>@c.UserName</td>
+                            <td>@c.What</td>
+                            <td>@c.By</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private AccessReview? review;
+    private DateTime from;
+    private DateTime to;
+    private string? error;
+    private bool busy;
+    private bool canExport;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canExport = McmPermissions.Has((await AuthenticationStateProvider.GetAuthenticationStateAsync()).User, McmPermissions.Export);
+        await QuarterAsync(-1);
+    }
+
+    /// <summary>A calendar quarter: 0 is the current one (to today), -1 the one before.</summary>
+    private async Task QuarterAsync(int back)
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        var start = new DateTime(today.Year, (today.Month - 1) / 3 * 3 + 1, 1).AddMonths(3 * back);
+        from = start;
+        to = back == 0 ? today.ToDateTime(TimeOnly.MinValue) : start.AddMonths(3).AddDays(-1);
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        // Nothing of the earlier period stays on screen to export by mistake.
+        review = null;
+        try
+        {
+            review = await ReviewPortal.PortalFetchAsync(from.Date, to.Date, false);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex, "The review couldn't be made. Check the dates and try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (busy || review is null)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            // The period on screen, read again so the export is logged as one.
+            var csv = (await ReviewPortal.PortalFetchAsync(review.From, review.To, true)).ToCsv();
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
+            await module.InvokeVoidAsync("saveText", $"access-review-{review.From:yyyy-MM-dd}-to-{review.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or JSException)
+        {
+            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

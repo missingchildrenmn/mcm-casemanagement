@@ -992,6 +992,16 @@ Reports built on the two logs:
   a row's case from the row's own case column (`tip_case.case` for a tip, so a tip shows under every case it was ever attached to).
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
+- **Access review** (AUD-5, stage 11, `AccessReviewDal`, no schema change; Directors,
+  `/reports/access-review`): every user as they are now (status, roles and permissions,
+  sign-in accounts by provider, whether a second step is set up, last sign-in, sign-ins in the
+  period, open case assignments) with what to look at (disabled but still assigned, no roles,
+  no sign-in account, never signed in or not for 90 days, second step not set up), and the
+  access changes of the period from the change log (ADM-10): roles, sign-in accounts and second
+  steps added or removed, users added, disabled, enabled or their second step reset, with who
+  made each change. Case numbers are shown only for cases the Director can see (TEAM-11; the
+  rest are counted). Logged as a report, or an export (CSV, Export permission), naming the cases
+  listed.
 
 Built in stage 5 (`AuditReportDal`, no schema change):
 
