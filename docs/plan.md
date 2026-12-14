@@ -142,7 +142,7 @@ Phase 3 and 4.
 | 10 | Reports with small-count suppression, tag reports, de-identified exports, full data export, content-free reminders, Director task view; volunteer hours (quick entry, offer from activities, reports); PEP reports and the printable consolidated file; professional contact report | RPT-1–6, ADM-3, TASK-3–4, VOL-1–6, PEP-8, PEP-15, PRO-3 | 4 |
 | 11 | Relationships, do-not-disclose; malware scanning; access review report | PER-7–8, DOC-5, AUD-5 | 4 |
 | 12 | Azure deployment tested; handover documentation; device policy; pilot with real users on synthetic data; usability fixes; go-live checklist; repo moved to MCM's GitHub organization | MNT-4–6, SEC-10 | 5–6 |
-| Later | Back-entry of historical paper records (if MCM decides to); retention and destruction (when the policy is adopted); case task templates; KidsIdKit import | HIST-1–3, RET-1–6, CASE-10, DOC-6 | 5+ |
+| Later | Back-entry of historical paper records (if MCM decides to); retention and destruction (when the policy is adopted); case task templates; KidsIdKit import | HIST-1–3, RET-1–9, CASE-10, DOC-6 | 5+ |
 
 Stages 1–6 are the POC. Real data goes in only after stage 12 and MCM's go-live decision.
 
@@ -209,7 +209,7 @@ installing and managing VPN software on every personal device. The POC stays tai
 | Volumes | About 100 inquiries and 40 cases a year, about 5 people per case. Historical entry undecided; if done, probably a couple of years. | Data model; HIST-1–3 |
 | Microsoft 365 administration | Teresa and/or Rocky. | Section 8 |
 | Sensitivity | Case-level isolation is required; all case records are sensitive; inquiries are less so. | Section 2 of requirements; CASE-8, INQ-7, HOME-3 |
-| Retention | Under review; records currently kept indefinitely. | Section 4.14 of requirements; RET-1–4 later |
+| Retention | Under review; records currently kept indefinitely. Decided: open cases are never destroyed; closed cases will be destroyed or de-identified to statistics. | Section 4.14 of requirements; RET-1–4 later |
 | Email capture | Manual uploads, not automatic gathering. | DOC-7 |
 | Approvals | A 2–3 person intake team works together on new inquiries, cases, tips and repeat callers. Closure: open question → see section 8. | Intake team role; CASE-2, CASE-7, TIP-4 |
 | Reports | All de-identified, board included. Case workers see their own cases; the Director sees all cases and details. | RPT-3, RPT-5; Director role |

@@ -464,7 +464,14 @@ departed users still show in history.
 can move between hosts or restart without signing everyone out (MNT-4).
 
 **retention_policy** and **legal_hold**: added when MCM adopts a retention policy (RET-1 to
-RET-4).
+RET-4). The destruction procedure checks `case.status` itself and refuses an open case (RET-7),
+so no policy setting can override it.
+
+**case_statistic** (RET-8, RET-9): the de-identified remains of a closed case: year and month
+opened and closed, opening and closing category, tags, adult or minor, age band, closure reason,
+outcome, days open, counts by activity type, tips, referrals, volunteer hours by type, services
+provided. No key back to the destroyed case and no free text. Written in the same transaction
+that destroys the case; report queries union it with live cases.
 
 ### Audit
 
