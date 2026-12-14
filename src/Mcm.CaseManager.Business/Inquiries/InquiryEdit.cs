@@ -1,0 +1,286 @@
+using System.ComponentModel.DataAnnotations;
+using Csla;
+using Csla.Rules;
+using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.People;
+using Mcm.CaseManager.Business.Security;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Business.Inquiries;
+
+/// <summary>
+/// One incoming contact (INQ-1 to INQ-5, INQ-8, INQ-9, TIP-1): the main tab, plus a help
+/// request tab and a tip tab that are kept whatever the type is, so changing the type loses
+/// nothing (INQ-2). Only the date and time received is required.
+/// </summary>
+[CslaImplementProperties]
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class InquiryEdit : BusinessBase<InquiryEdit>
+{
+    public partial Guid Id { get; private set; }
+
+    /// <summary>I-YY-MMDD-NN, given when first saved; empty until then.</summary>
+    public partial string Number { get; private set; }
+
+    [Display(Name = "Received")]
+    public partial DateTimeOffset ReceivedAt { get; set; }
+
+    [Display(Name = "How they contacted us")]
+    public partial string? Channel { get; set; }
+
+    [Display(Name = "Type")]
+    public partial Guid TypeId { get; private set; }
+
+    /// <summary>The type's fixed code (help_request, tip, ...), which says which tab is its own.</summary>
+    public partial string? TypeCode { get; private set; }
+
+    public partial string TypeName { get; private set; }
+
+    /// <summary>What the inquiry was first recorded as (INQ-2).</summary>
+    public partial string FirstTypeName { get; private set; }
+
+    public partial DateTimeOffset RecordedAt { get; private set; }
+
+    public partial string? RecordedByName { get; private set; }
+
+    [Display(Name = "Caller's name, as given")]
+    [StringLength(200)]
+    public partial string? CallerName { get; set; }
+
+    [Display(Name = "Caller's phone, as given")]
+    [StringLength(100)]
+    public partial string? CallerPhone { get; set; }
+
+    public partial Guid? CallerPersonId { get; private set; }
+
+    public partial string? CallerPersonName { get; private set; }
+
+    [Display(Name = "Who it is about")]
+    [StringLength(200)]
+    public partial string? AboutName { get; set; }
+
+    [Display(Name = "Their age or date of birth, if known")]
+    [StringLength(100)]
+    public partial string? AboutAge { get; set; }
+
+    [Display(Name = "Police agency")]
+    [StringLength(200)]
+    public partial string? PoliceAgency { get; set; }
+
+    [Display(Name = "Police case number")]
+    [StringLength(100)]
+    public partial string? PoliceCaseNumber { get; set; }
+
+    [Display(Name = "What they told us")]
+    [StringLength(20000)]
+    public partial string? Description { get; set; }
+
+    [Display(Name = "Source of this account")]
+    public partial string? DescriptionSource { get; set; }
+
+    public partial string Status { get; private set; }
+
+    /// <summary>Why the status is being changed, saved with the change (INQ-8).</summary>
+    public partial string? StatusChangeReason { get; private set; }
+
+    /// <summary>The inquiry this one was split from, when one call was two inquiries (INQ-9).</summary>
+    public partial Guid? RelatedInquiryId { get; private set; }
+
+    public partial long Version { get; private set; }
+
+    public partial HelpRequestEdit HelpRequest { get; private set; }
+
+    public partial TipEdit Tip { get; private set; }
+
+    public partial LinkedInquiryList Linked { get; private set; }
+
+    public bool IsClosed => Status == InquiryValues.StatusClosed;
+
+    /// <summary>Changes the type; nothing entered on any tab is lost (INQ-2).</summary>
+    public void SetType(LookupInfo type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        TypeId = type.Id;
+        LoadProperty(TypeCodeProperty, type.Code);
+        LoadProperty(TypeNameProperty, type.Name);
+    }
+
+    /// <summary>Links the caller to a person record, or clears the link (the name and phone as given stay).</summary>
+    public void SetCallerPerson(Guid? personId, string? name)
+    {
+        CallerPersonId = personId;
+        LoadProperty(CallerPersonNameProperty, personId is null ? null : name);
+    }
+
+    /// <summary>Closes the inquiry; the reason is kept in its status history.</summary>
+    public void Close(string? reason) => ChangeStatus(InquiryValues.StatusClosed, reason);
+
+    /// <summary>Reopens a closed inquiry, for example when new information arrives (INQ-8).</summary>
+    public void Reopen(string? reason) => ChangeStatus(InquiryValues.StatusOpen, reason);
+
+    private void ChangeStatus(string status, string? reason)
+    {
+        if (!CanWriteProperty(StatusProperty))
+            throw new Csla.Security.SecurityException("You can't change this inquiry.");
+        SetProperty(StatusProperty, status);
+        SetProperty(StatusChangeReasonProperty, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim());
+    }
+
+    protected override void AddBusinessRules()
+    {
+        base.AddBusinessRules();
+        BusinessRules.AddRule(new NotInFutureRule(ReceivedAtProperty, "The time received can't be in the future."));
+        BusinessRules.AddRule(new ChosenRule(TypeIdProperty, "Choose a type."));
+        BusinessRules.AddRule(new OneOfRule(ChannelProperty, InquiryValues.Channels, allowEmpty: true, "Choose how they contacted us."));
+        BusinessRules.AddRule(new OneOfRule(DescriptionSourceProperty, InquiryValues.Sources, allowEmpty: true, "Choose where this came from."));
+    }
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+    {
+        // Which inquiries a user may see or change is decided in SQL (mcm.can_see_inquiry).
+        BusinessRules.AddRule(typeof(InquiryEdit), new IsInRole(AuthorizationActions.CreateObject, McmRoles.RecordRoles));
+        BusinessRules.AddRule(typeof(InquiryEdit), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
+        BusinessRules.AddRule(typeof(InquiryEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.RecordRoles));
+    }
+
+    [Create]
+    private async Task Create(
+        [Inject] IInquiryDal dal,
+        [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
+        [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
+    {
+        var unclassified = (await dal.ListTypesAsync()).First(t => t.Code == InquiryValues.TypeUnclassified);
+        LoadProperty(ReceivedAtProperty, TruncateToMinute(DateTimeOffset.UtcNow));
+        LoadProperty(TypeIdProperty, unclassified.Id);
+        LoadProperty(TypeCodeProperty, unclassified.Code);
+        LoadProperty(TypeNameProperty, unclassified.Name);
+        LoadProperty(FirstTypeNameProperty, unclassified.Name);
+        LoadProperty(StatusProperty, InquiryValues.StatusOpen);
+        LoadProperty(HelpRequestProperty, await helpPortal.CreateChildAsync());
+        LoadProperty(TipProperty, await tipPortal.CreateChildAsync());
+        LoadProperty(LinkedProperty, await linkedPortal.CreateChildAsync());
+        await BusinessRules.CheckRulesAsync();
+    }
+
+    /// <summary>
+    /// A second inquiry from the same call (INQ-9): same caller and time, linked to the first.
+    /// </summary>
+    [Create]
+    private async Task CreateFromCall(
+        Guid relatedInquiryId,
+        [Inject] IInquiryDal dal,
+        [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
+        [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
+    {
+        await Create(dal, helpPortal, tipPortal, linkedPortal);
+        var first = await dal.GetAsync(relatedInquiryId)
+            ?? throw new RecordNotFoundException("The first inquiry doesn't exist, or you can't see it.");
+        LoadProperty(RelatedInquiryIdProperty, first.Id);
+        LoadProperty(ReceivedAtProperty, first.ReceivedAt);
+        LoadProperty(ChannelProperty, first.Channel);
+        LoadProperty(CallerNameProperty, first.CallerName);
+        LoadProperty(CallerPhoneProperty, first.CallerPhone);
+        LoadProperty(CallerPersonIdProperty, first.CallerPersonId);
+        LoadProperty(CallerPersonNameProperty, first.CallerPersonName);
+        LoadProperty(LinkedProperty, await linkedPortal.FetchChildAsync(
+            (IReadOnlyList<LinkedInquiryData>)[new LinkedInquiryData(first.Id, first.Number, first.TypeName)]));
+        await BusinessRules.CheckRulesAsync();
+    }
+
+    [Fetch]
+    private async Task Fetch(
+        Guid id,
+        [Inject] IInquiryDal dal,
+        [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
+        [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
+    {
+        await using var session = await sessions.BeginAsync();
+        var data = await dal.GetAsync(id);
+        if (data is null)
+        {
+            await audit.WriteAccessAsync(new AccessLogEntry(
+                AccessAction.AccessDenied, RecordType: "inquiry", RecordIds: [id], Detail: "not found or not visible"));
+            await session.CommitAsync();
+            throw new RecordNotFoundException("This inquiry doesn't exist, or you can't see it.");
+        }
+
+        LoadProperty(IdProperty, data.Id);
+        LoadProperty(NumberProperty, data.Number);
+        LoadProperty(ReceivedAtProperty, data.ReceivedAt);
+        LoadProperty(ChannelProperty, data.Channel);
+        LoadProperty(TypeIdProperty, data.TypeId);
+        LoadProperty(TypeCodeProperty, data.TypeCode);
+        LoadProperty(TypeNameProperty, data.TypeName);
+        LoadProperty(FirstTypeNameProperty, data.FirstTypeName);
+        LoadProperty(RecordedAtProperty, data.RecordedAt);
+        LoadProperty(RecordedByNameProperty, data.RecordedByName);
+        LoadProperty(CallerNameProperty, data.CallerName);
+        LoadProperty(CallerPhoneProperty, data.CallerPhone);
+        LoadProperty(CallerPersonIdProperty, data.CallerPersonId);
+        LoadProperty(CallerPersonNameProperty, data.CallerPersonName);
+        LoadProperty(AboutNameProperty, data.AboutName);
+        LoadProperty(AboutAgeProperty, data.AboutAge);
+        LoadProperty(PoliceAgencyProperty, data.PoliceAgency);
+        LoadProperty(PoliceCaseNumberProperty, data.PoliceCaseNumber);
+        LoadProperty(DescriptionProperty, data.Description);
+        LoadProperty(DescriptionSourceProperty, data.DescriptionSource);
+        LoadProperty(StatusProperty, data.Status);
+        LoadProperty(RelatedInquiryIdProperty, data.RelatedInquiryId);
+        LoadProperty(VersionProperty, data.Version);
+        LoadProperty(HelpRequestProperty, await helpPortal.FetchChildAsync(data.HelpRequest ?? HelpRequestEdit.None));
+        LoadProperty(TipProperty, await tipPortal.FetchChildAsync(data.Tip ?? TipEdit.None));
+        LoadProperty(LinkedProperty, await linkedPortal.FetchChildAsync(data.Linked));
+
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "inquiry", RecordIds: [id]));
+        await session.CommitAsync();
+        await BusinessRules.CheckRulesAsync();
+    }
+
+    [Insert]
+    private async Task Insert([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
+    {
+        await using var session = await sessions.BeginAsync();
+        var result = await dal.InsertAsync(ToData());
+        LoadProperty(IdProperty, result.Id);
+        LoadProperty(NumberProperty, result.Number);
+        LoadProperty(RecordedAtProperty, result.RecordedAt);
+        LoadProperty(FirstTypeNameProperty, ReadProperty(TypeNameProperty));
+        await FieldManager.UpdateChildrenAsync(result.Id);
+        LoadProperty(VersionProperty, result.Version);
+        LoadProperty(StatusChangeReasonProperty, null);
+        await session.CommitAsync();
+    }
+
+    [Update]
+    private async Task Update([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
+    {
+        // The inquiry row is always updated, so the version check covers its tabs too.
+        await using var session = await sessions.BeginAsync();
+        var version = await dal.UpdateAsync(ToData(), ReadProperty(StatusChangeReasonProperty));
+        await FieldManager.UpdateChildrenAsync(ReadProperty(IdProperty));
+        LoadProperty(VersionProperty, version);
+        LoadProperty(StatusChangeReasonProperty, null);
+        await session.CommitAsync();
+    }
+
+    private InquiryData ToData() => new(
+        ReadProperty(IdProperty), ReadProperty(NumberProperty), ReadProperty(ReceivedAtProperty),
+        HelpRequestEdit.Blank(ReadProperty(ChannelProperty)), ReadProperty(TypeIdProperty), ReadProperty(TypeCodeProperty),
+        ReadProperty(TypeNameProperty), ReadProperty(FirstTypeNameProperty), ReadProperty(RecordedAtProperty), null,
+        HelpRequestEdit.Clean(ReadProperty(CallerNameProperty)), HelpRequestEdit.Clean(ReadProperty(CallerPhoneProperty)),
+        ReadProperty(CallerPersonIdProperty), null,
+        HelpRequestEdit.Clean(ReadProperty(AboutNameProperty)), HelpRequestEdit.Clean(ReadProperty(AboutAgeProperty)),
+        HelpRequestEdit.Clean(ReadProperty(PoliceAgencyProperty)), HelpRequestEdit.Clean(ReadProperty(PoliceCaseNumberProperty)),
+        HelpRequestEdit.Clean(ReadProperty(DescriptionProperty)), HelpRequestEdit.Blank(ReadProperty(DescriptionSourceProperty)),
+        ReadProperty(StatusProperty), ReadProperty(RelatedInquiryIdProperty), ReadProperty(VersionProperty),
+        null, null, []);
+
+    private static DateTimeOffset TruncateToMinute(DateTimeOffset value)
+        => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, 0, value.Offset);
+}

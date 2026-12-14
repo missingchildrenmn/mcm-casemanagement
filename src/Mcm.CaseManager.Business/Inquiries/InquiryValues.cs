@@ -1,0 +1,61 @@
+namespace Mcm.CaseManager.Business.Inquiries;
+
+/// <summary>The fixed value lists for inquiries and activities, as stored, with display names.</summary>
+public static class InquiryValues
+{
+    public const string TypeUnclassified = "unclassified";
+    public const string TypeHelpRequest = "help_request";
+    public const string TypeTip = "tip";
+
+    public const string StatusOpen = "open";
+    public const string StatusClosed = "closed";
+
+    public static readonly IReadOnlyList<(string Value, string Display)> Channels =
+    [
+        ("phone", "Phone"),
+        ("email", "Email"),
+        ("web", "Web form"),
+        ("in_person", "In person"),
+        ("other", "Other"),
+    ];
+
+    /// <summary>Where a fact came from (INQ-5).</summary>
+    public static readonly IReadOnlyList<(string Value, string Display)> Sources =
+    [
+        ("caller", "Caller-reported"),
+        ("documented", "Documented"),
+        ("law_enforcement", "Confirmed by law enforcement"),
+        ("mcm_verified", "Verified by MCM"),
+    ];
+
+    public static readonly IReadOnlyList<(string Value, string Display)> Priorities =
+    [
+        ("urgent", "Urgent"),
+        ("high", "High"),
+        ("normal", "Normal"),
+        ("low", "Low"),
+    ];
+
+    public static readonly IReadOnlyList<(string Value, string Display)> Dispositions =
+    [
+        ("information_given", "Information given"),
+        ("referred", "Referred"),
+        ("intake_started", "Intake started"),
+        ("insufficient_information", "Insufficient actionable information"),
+        ("duplicate", "Duplicate"),
+        ("out_of_scope", "Out of scope"),
+        ("other", "Other"),
+    ];
+
+    public static readonly IReadOnlyList<(string Value, string Display)> Verification =
+    [
+        ("unverified", "Unverified"),
+        ("corroborated", "Corroborated"),
+        ("verified", "Verified"),
+        ("discounted", "Discounted"),
+        ("could_not_verify", "Could not be verified"),
+    ];
+
+    public static string Display(IReadOnlyList<(string Value, string Display)> list, string? value)
+        => People.PersonValues.Display(list, value);
+}
