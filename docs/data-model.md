@@ -187,6 +187,20 @@ The **member timeline** (TEAM-28) is a query, not a table: a union of dated rows
 `case_assignment`, `person_incident` and `person_milestone`, filtered by who is looking
 (TEAM-30).
 
+In SQL (0013): `incident_type` and `milestone_type` are Administrator lists (seeded with the
+requirement's examples). `person_incident` has `informed_on` and `acknowledged_on` as separate
+dates, `resolved_on` exactly when resolved, and `case_id` chosen by case number; the case link
+shows the entry to nobody else. The application's login has no DELETE on `person_incident`
+(TEAM-27), and an edit keeps the earlier text in the change log. Incidents and their files are
+read and changed only by Directors, never on their own record, and only for someone who is or
+was on the team (`MemberDal`); every view is access-logged with the incidents' ids. Files on an
+incident are a fourth team-record kind (`team_kind = 'incident'`), Directors only.
+`mcm.can_see_milestones` (Directors and the person) guards milestones; Directors record them,
+never their own. The timeline (`MemberDal.GetTimelineAsync`) is the full union for a Director
+looking at someone else, and positions, trainings (completed and expired, unless renewed by
+then) and milestones for the member themselves; anyone else gets nothing. Volunteer hours
+(VOL-6) join it with time entries in a later stage.
+
 **time_entry**: person, date, period end (optional, for an entry covering a period), hours, time
 type (admin-maintained list), case (optional, only one the person is assigned to), activity
 (optional, when created from an activity's duration), note, entered by (VOL-1 to VOL-6).

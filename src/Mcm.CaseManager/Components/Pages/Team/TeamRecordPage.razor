@@ -61,6 +61,7 @@ else
     /// <summary>A screening's or reference's own page is for Directors; a training's, the person's page or their own list.</summary>
     private string BackHref => record is null ? string.Empty
         : record.Kind == Mcm.CaseManager.Dal.RecordRef.Training ? (record.CanAddFiles ? $"people/{record.PersonId}" : "me/trainings")
+        : record.Kind == Mcm.CaseManager.Dal.RecordRef.Incident ? $"people/{record.PersonId}/incidents"
         : $"people/{record.PersonId}/screenings";
 
     protected override async Task OnParametersSetAsync()

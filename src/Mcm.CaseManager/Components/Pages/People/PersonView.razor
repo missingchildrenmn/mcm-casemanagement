@@ -183,10 +183,16 @@ else
     {
         @* TEAM-18, TEAM-22: Directors only, never on their own record. *@
         <section class="mt-4 screenings-section">
-            <div class="d-flex align-items-center gap-2 mb-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <h2 class="h5 mb-0 me-auto">Screenings and references</h2>
                 <a class="btn btn-outline-primary btn-sm" href="people/@person.Id/screenings">Change</a>
             </div>
+            @* TEAM-26 to TEAM-30: the rest of the member's record, each on its own access-logged page. *@
+            <p class="d-flex flex-wrap gap-2 member-links">
+                <a class="btn btn-outline-secondary btn-sm" href="people/@person.Id/timeline">Timeline</a>
+                <a class="btn btn-outline-secondary btn-sm" href="people/@person.Id/incidents">Incidents and reprimands</a>
+                <a class="btn btn-outline-secondary btn-sm" href="people/@person.Id/milestones">Milestones</a>
+            </p>
             <ScreeningsTable Records="screenings" />
         </section>
     }

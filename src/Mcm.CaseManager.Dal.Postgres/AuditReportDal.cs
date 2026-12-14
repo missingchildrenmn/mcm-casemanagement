@@ -14,7 +14,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         // A person's history is client data: a team member's is for Directors only (TEAM-8, TEAM-11).
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
-             "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference"]),
+             "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.document_link"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -42,7 +42,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              -- Training details are for Directors and the person (TEAM-14).
              AND (x.table_name <> 'mcm.person_training' OR mcm.can_see_training_details(@userId, @id))
              -- Screenings and references are for Directors only (TEAM-18, TEAM-22).
-             AND (x.table_name NOT IN ('mcm.person_screening', 'mcm.person_reference') OR mcm.user_has_role(@userId, 'director'))
+             AND (x.table_name NOT IN ('mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident') OR mcm.user_has_role(@userId, 'director'))
+             AND (x.table_name <> 'mcm.person_milestone' OR mcm.can_see_milestones(@userId, @id))
           """;
 
     public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)
@@ -67,7 +68,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
                AND x.new_values ->> 'team_record_id' IN (
                    SELECT y.record_id::text FROM audit.change_log y
-                    WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference')
+                    WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
                       AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
                AND mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid)
             """ : string.Empty;
@@ -253,7 +254,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
          WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
            AND x.new_values ->> 'team_record_id' IN (
                SELECT y.record_id::text FROM audit.change_log y
-                WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference')
+                WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
                   AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
          WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = @id
@@ -300,10 +301,13 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.skill WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.training_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.screening_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.incident_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.milestone_type WHERE id = ANY(@ids)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
                         FROM (SELECT id, 'training' AS kind FROM mcm.person_training WHERE id = ANY(@ids)
                               UNION ALL SELECT id, 'screening' FROM mcm.person_screening WHERE id = ANY(@ids)
-                              UNION ALL SELECT id, 'reference' FROM mcm.person_reference WHERE id = ANY(@ids)) x
+                              UNION ALL SELECT id, 'reference' FROM mcm.person_reference WHERE id = ANY(@ids)
+                              UNION ALL SELECT id, 'incident' FROM mcm.person_incident WHERE id = ANY(@ids)) x
                        WHERE mcm.can_see_team_record(@userId, x.kind, x.id)
             UNION ALL SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) FROM mcm.person
                        WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)

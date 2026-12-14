@@ -36,6 +36,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITeamDal, TeamDal>();
         services.AddScoped<ITrainingDal, TrainingDal>();
         services.AddScoped<IScreeningDal, ScreeningDal>();
+        services.AddScoped<IMemberDal, MemberDal>();
         services.AddScoped<ISettingsDal, SettingsDal>();
         return services;
     }

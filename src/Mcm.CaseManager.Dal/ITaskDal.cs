@@ -34,6 +34,7 @@ public sealed record RecordRef(string Kind, Guid Id)
     public const string Training = "training";
     public const string Screening = "screening";
     public const string Reference = "reference";
+    public const string Incident = "incident";
 
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId)
         => personId is { } p ? new(Person, p)
@@ -44,7 +45,7 @@ public sealed record RecordRef(string Kind, Guid Id)
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
         => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference;
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident;
 
     /// <summary>A training, screening or reference of a team member.</summary>
     public bool IsTeam => IsTeamKind(Kind);

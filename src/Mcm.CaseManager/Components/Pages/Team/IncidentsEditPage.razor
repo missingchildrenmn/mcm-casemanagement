@@ -1,0 +1,183 @@
+@page "/people/{Id:guid}/incidents"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using System.Runtime.CompilerServices
+@using Mcm.CaseManager.Business.Team
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<IncidentRecordsEdit> IncidentPortal
+@inject IDataPortal<PersonEdit> PersonPortal
+@inject IDataPortal<TeamChoiceList> ChoicePortal
+@inject Csla.Blazor.ViewModel<IncidentRecordsEdit> vm
+@inject IChildDataPortal<PersonIncidentEdit> RowPortal
+@inject NavigationManager Navigation
+
+<PageTitle>Incidents and reprimands · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Incidents and reprimands</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="people/@Id">Back to the person</a>
+}
+else if (vm.Model is null || types is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>Incidents and reprimands: @personName</h1>
+    <p class="text-muted">
+        Only Directors see these; the member doesn't. Record facts, not labels. A correction is an
+        edit: the earlier text stays in the history. Nothing here is deleted.
+    </p>
+    <form class="incidents-form" @onsubmit="SaveAsync">
+        @if (m.Incidents.Count == 0)
+        {
+            <p class="text-muted">None recorded.</p>
+        }
+        @foreach (var x in m.Incidents)
+        {
+            <div class="child-card" @key="x">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label" for="@($"it-{Key(x)}")">Type</label>
+                        <select id="@($"it-{Key(x)}")" class="form-select" value="@x.IncidentTypeId"
+                                @onchange="e => ChooseType(x, e.Value as string)">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var c in Choices(x))
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        </select>
+                        <FieldMessages Property="vm.GetPropertyInfo(() => x.IncidentTypeId, Key(x))" />
+                    </div>
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => x.OccurredOn, Key(x))" Max="@today" />
+                    <TextField Class="col-6 col-md-3" Property="vm.GetPropertyInfo(() => x.ReportedBy, Key(x))" />
+                    <TextField Class="col-md-3" Property="vm.GetPropertyInfo(() => x.CaseNumber, Key(x))" />
+                </div>
+                <TextField Property="vm.GetPropertyInfo(() => x.Description, Key(x))" Rows="3" Hint="Facts only: what happened, when and where." />
+                <div class="row g-2">
+                    <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => x.ActionTaken, Key(x))" Rows="2" />
+                    <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => x.FollowUp, Key(x))" Rows="2" />
+                </div>
+                <div class="row g-2 align-items-end">
+                    <ChoiceField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => x.Status, Key(x))" Items="PersonIncidentEdit.Statuses" />
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => x.ResolvedOn, Key(x))" Max="@today" />
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => x.InformedOn, Key(x))" Max="@today" />
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => x.AcknowledgedOn, Key(x))" Max="@today" />
+                    <div class="col-md-4 child-remove">
+                        @if (x.IsNew)
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => m.Incidents.Remove(x)">Remove</button>
+                        }
+                        else
+                        {
+                            <a class="small" href="team-records/incident/@x.Id">Files (@x.FileCount)</a>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddAsync">Add an incident or reprimand</button>
+        <div class="form-text">Save first, then attach documents from each entry's files link.</div>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger mt-3" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="people/@Id">Cancel</a>
+            @if (!m.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TeamChoiceList? types;
+    private string personName = string.Empty;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private readonly string today = Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private readonly ConditionalWeakTable<object, string> rowKeys = [];
+
+    private string Key(object row) => rowKeys.GetValue(row, _ => Guid.NewGuid().ToString("N"));
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        try
+        {
+            types = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.IncidentTypes);
+            var person = await PersonPortal.PortalFetchAsync(Id);
+            personName = person.FullName;
+            if (!person.CanEdit)
+            {
+                loadError = "Nobody can see or change their own incidents and reprimands.";
+                return;
+            }
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await IncidentPortal.PortalFetchAsync(Id));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private IEnumerable<(Guid Id, string Name)> Choices(PersonIncidentEdit row)
+    {
+        var choices = types!.Select(t => (t.Id, t.Name)).ToList();
+        if (row.IncidentTypeId != Guid.Empty && choices.All(c => c.Id != row.IncidentTypeId))
+            choices.Insert(0, (row.IncidentTypeId, row.TypeName + " (no longer on the list)"));
+        return choices;
+    }
+
+    private async Task AddAsync() => vm.Model!.Incidents.Add(await RowPortal.CreateChildAsync());
+
+    private void ChooseType(PersonIncidentEdit row, string? value)
+    {
+        if (!Guid.TryParse(value, out var id) || id == row.IncidentTypeId)
+            return;
+        row.SetType(id, types!.Find(id)?.Name ?? string.Empty);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"people/{Id}/timeline");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

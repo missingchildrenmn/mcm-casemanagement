@@ -33,8 +33,11 @@ public static class LookupLists
     public const string Skills = "skill";
     public const string TrainingTypes = "training_type";
     public const string ScreeningTypes = "screening_type";
+    public const string IncidentTypes = "incident_type";
+    public const string MilestoneTypes = "milestone_type";
 
-    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages, AffiliationTypes, Skills, TrainingTypes, ScreeningTypes];
+    public static readonly IReadOnlyList<string> All =
+        [InquiryTypes, ActivityTypes, CaseCategories, Languages, AffiliationTypes, Skills, TrainingTypes, ScreeningTypes, IncidentTypes, MilestoneTypes];
 
     /// <summary>Lists whose entries carry a standard validity period (TEAM-13, TEAM-19).</summary>
     public static bool HasValidity(string list) => list is TrainingTypes or ScreeningTypes;
