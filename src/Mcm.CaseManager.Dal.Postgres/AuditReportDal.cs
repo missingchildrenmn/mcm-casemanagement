@@ -84,7 +84,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
     private const string AccessRowsSql = """
         SELECT 'access' AS "Log", a.id AS "Id", a.at AS "At", a.user_id AS "UserId", u.display_name AS "UserName",
                a.action AS "What", a.record_type AS "Subject", coalesce(a.record_ids, '{}') AS "RecordIds",
-               a.case_id AS "CaseId", a.detail AS "Detail"
+               a.case_id AS "CaseId",
+               CASE WHEN @isDirector OR a.action IN ('sign-in', 'sign-out', 'session-timeout') THEN a.detail END AS "Detail"
           FROM audit.access_log a
           LEFT JOIN mcm.app_user u ON u.id = a.user_id
         """;
@@ -110,9 +111,12 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         var includeAccess = criteria.Log is null or "access" && !changeAction;
         var includeChange = criteria.Log is null or "change" && (criteria.Action is null || changeAction);
         await using var s = await sessions.BeginAsync(ct);
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT mcm.user_has_role(@userId, 'director') OR mcm.user_has_role(@userId, 'administrator')",
-                new { userId = s.UserId }, ct)))
+        // The Administrator may search, but an access entry's detail (search words, for example)
+        // can hold client data, so only Directors see it.
+        var isDirector = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct));
+        if (!isDirector && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'administrator')", new { userId = s.UserId }, ct)))
             throw new ChangeRefusedException("Only Directors and the Administrator can search the audit logs.");
 
         var parts = new List<string>();
@@ -147,6 +151,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             from = criteria.From?.UtcDateTime,
             to = criteria.To?.UtcDateTime,
             limit = Math.Clamp(criteria.Limit, 1, 1000),
+            isDirector,
         }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => r.ToData())];
@@ -185,8 +190,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                   WHERE (@user::uuid IS NULL OR c.user_id = @user)
                     AND (@from::timestamptz IS NULL OR c.at >= @from) AND (@to::timestamptz IS NULL OR c.at < @to))
             ) x
-            ORDER BY "At", "Id"
-            LIMIT 2000
+            ORDER BY "At" DESC, "Id" DESC
+            LIMIT @limit
             """, new
         {
             table = k.Table,
@@ -196,9 +201,12 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             user = userId,
             from = from?.UtcDateTime,
             to = to?.UtcDateTime,
+            limit = AuditLimits.AccessReport,
+            isDirector = true,
         }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => r.ToData())];
+        // The newest entries are kept when there are too many; they are shown in date order.
+        return [.. rows.Reverse().Select(r => r.ToData())];
     }
 
     public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,

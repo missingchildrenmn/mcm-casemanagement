@@ -52,11 +52,11 @@ else
     <table class="table table-sm small">
         <thead><tr><th>Who</th><th>Last sign-in</th><th class="text-end">Sign-ins</th><th class="text-end">Typical session</th></tr></thead>
         <tbody>
-            @foreach (var g in sessions.GroupBy(s => s.Who).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
+            @foreach (var g in sessions.GroupBy(s => s.UserId).OrderBy(g => g.First().Who, StringComparer.CurrentCultureIgnoreCase))
             {
                 var lengths = g.Where(s => s.Duration is not null).Select(s => s.Duration!.Value).Order().ToList();
                 <tr>
-                    <td>@g.Key</td>
+                    <td>@g.First().Who</td>
                     <td>@InquiryText.DateTime(g.Max(s => s.SignedInAt))</td>
                     <td class="text-end">@g.Count()</td>
                     <td class="text-end">@(lengths.Count == 0 ? "—" : Length(lengths[lengths.Count / 2]))</td>
@@ -89,7 +89,7 @@ else
 @code {
     private IReadOnlyList<LookupInfo>? users;
     private Guid userId;
-    private DateTime? from = DateTime.Today.AddDays(-30);
+    private DateTime? from = McmTime.LocalDate(DateTimeOffset.UtcNow).AddDays(-30).ToDateTime(TimeOnly.MinValue);
     private DateTime? to;
     private SignInHistory? sessions;
     private bool running;

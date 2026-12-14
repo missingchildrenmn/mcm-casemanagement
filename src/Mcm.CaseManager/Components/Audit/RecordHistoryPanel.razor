@@ -14,11 +14,15 @@
             @(loading ? "Loading…" : "Show the history of changes")
         </button>
     }
-    else if (history.Count == 0)
+    else
+    {
+        <button type="button" class="btn btn-link btn-sm p-0 mb-2" @onclick="LoadHistoryAsync" disabled="@loading">Refresh</button>
+    }
+    @if (history is { Count: 0 })
     {
         <p class="text-muted">No changes recorded.</p>
     }
-    else
+    else if (history is not null)
     {
         <ol class="history-list list-unstyled">
             @foreach (var entry in history.GroupBy(h => h.EntryId).Reverse())
@@ -36,13 +40,17 @@
                             {
                                 <dt>@h.Field</dt>
                                 <dd>
-                                    @if (h.OldValue is not null && first.What.StartsWith("Changed", StringComparison.Ordinal))
+                                    @if (first.What.StartsWith("Changed", StringComparison.Ordinal))
                                     {
-                                        <span class="history-old">@h.OldValue</span>
+                                        <span class="history-old">@(h.OldValue ?? "(empty)")</span>
                                         <span aria-hidden="true"> → </span>
                                         <span class="visually-hidden"> changed to </span>
+                                        <span>@(h.NewValue ?? "(empty)")</span>
                                     }
-                                    <span>@(h.NewValue ?? h.OldValue ?? "(empty)")</span>
+                                    else
+                                    {
+                                        <span>@(h.NewValue ?? h.OldValue ?? "(empty)")</span>
+                                    }
                                 </dd>
                             }
                         </dl>
@@ -125,6 +133,7 @@
         try
         {
             history = await HistoryPortal.PortalFetchAsync(Kind, Id);
+            viewers = null;
         }
         catch (DataPortalException ex)
         {

@@ -108,6 +108,20 @@ public sealed class AuditReportTests
             "access", intake, Guid.Empty, AccessAction.View, string.Empty, string.Empty);
         Assert.IsTrue(views.All(r => r.Log == "access"));
 
+        // An access entry's detail (here, words typed into a search) is for Directors only.
+        var audit = new AuditDal(TestDatabase.SessionsFor(intake), new FixedUserContext(intake, null), TestDatabase.AppDataSource);
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "person", Detail: "people search: Quillon"));
+        var searches = await adminHost.GetDataPortal<AuditSearch>().PortalFetchAsync(
+            "access", intake, Guid.Empty, AccessAction.Search, string.Empty, string.Empty);
+        Assert.IsTrue(searches.Count > 0 && searches.All(r => r.Detail is null));
+        var director = await TestData.CreateUserAsync("director");
+        await using (var directorHost = HostFor(await SignInAsync(director)))
+        {
+            var seen = await directorHost.GetDataPortal<AuditSearch>().PortalFetchAsync(
+                "access", intake, Guid.Empty, AccessAction.Search, string.Empty, string.Empty);
+            Assert.IsTrue(seen.Any(r => r.Detail == "people search: Quillon"));
+        }
+
         var intakeHost = HostFor(await SignInAsync(intake));
         await using (intakeHost)
             await Assert.ThrowsAsync<Csla.Security.SecurityException>(() => intakeHost.GetDataPortal<AuditSearch>().PortalFetchAsync(
@@ -141,6 +155,14 @@ public sealed class AuditReportTests
         var none = await directorHost.GetDataPortal<RecordAccessReport>().PortalFetchAsync(
             HistoryKinds.Inquiry, inquiryId, director, string.Empty, string.Empty);
         Assert.IsTrue(none.All(r => r.Who != null));
+    }
+
+    [TestMethod]
+    public void ADaylightSavingDayEndsAtTheNextLocalMidnight()
+    {
+        var end = AuditText.DayEnd("2026-11-01")!.Value;
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 2, 6, 0, 0, TimeSpan.Zero), end.ToUniversalTime());
+        Assert.AreEqual(TimeSpan.FromHours(25), end - AuditText.DayStart("2026-11-01")!.Value);
     }
 
     /// <summary>AUD-10: sign-ins paired with how the session ended.</summary>

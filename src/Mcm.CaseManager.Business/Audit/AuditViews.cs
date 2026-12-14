@@ -179,7 +179,7 @@ public partial class AuditSearch : ReadOnlyListBase<AuditSearch, AuditRowInfo>
     {
         var criteria = new AuditSearchCriteria(
             log is "change" or "access" ? log : null, Nullable(userId), Nullable(recordId), AuditText.CheckAction(action),
-            AuditText.DayStart(from), AuditText.DayStart(to)?.AddDays(1), Limit);
+            AuditText.DayStart(from), AuditText.DayEnd(to), Limit);
         var rows = await dal.SearchAsync(criteria);
         using (LoadListMode)
         {
@@ -209,7 +209,7 @@ public partial class RecordAccessReport : ReadOnlyListBase<RecordAccessReport, A
     private async Task Fetch(string kind, Guid id, Guid userId, string from, string to,
         [Inject] IAuditReportDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<AuditRowInfo> childPortal)
     {
-        var rows = await dal.GetRecordAccessReportAsync(kind, id, AuditText.DayStart(from), AuditText.DayStart(to)?.AddDays(1),
+        var rows = await dal.GetRecordAccessReportAsync(kind, id, AuditText.DayStart(from), AuditText.DayEnd(to),
             AuditSearch.Nullable(userId));
         using (LoadListMode)
         {
@@ -266,7 +266,7 @@ public partial class SignInHistory : ReadOnlyListBase<SignInHistory, SignInInfo>
     private async Task Fetch(Guid userId, string from, string to, [Inject] IAuditReportDal dal, [Inject] IAuditDal audit,
         [Inject] IChildDataPortal<SignInInfo> childPortal)
     {
-        var rows = await dal.GetSignInsAsync(AuditSearch.Nullable(userId), AuditText.DayStart(from), AuditText.DayStart(to)?.AddDays(1));
+        var rows = await dal.GetSignInsAsync(AuditSearch.Nullable(userId), AuditText.DayStart(from), AuditText.DayEnd(to));
         using (LoadListMode)
         {
             foreach (var row in rows)
@@ -377,13 +377,18 @@ public static class AuditText
     }
 
     /// <summary>The start of a day in America/Chicago, from "yyyy-MM-dd"; null when blank.</summary>
-    public static DateTimeOffset? DayStart(string? day)
+    public static DateTimeOffset? DayStart(string? day) => ParseDay(day) is { } date ? McmTime.StartOfDay(date) : null;
+
+    /// <summary>The end of a day (the next local midnight, so a daylight-saving day is 23 or 25 hours).</summary>
+    public static DateTimeOffset? DayEnd(string? day) => ParseDay(day) is { } date ? McmTime.StartOfDay(date.AddDays(1)) : null;
+
+    private static DateOnly? ParseDay(string? day)
     {
         if (string.IsNullOrWhiteSpace(day))
             return null;
         if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             throw new ArgumentException("A date is written yyyy-MM-dd.", nameof(day));
-        return McmTime.StartOfDay(date);
+        return date;
     }
 }
 

@@ -80,3 +80,9 @@ public sealed record AuditSearchRowData(
 public sealed record SignInSessionData(
     Guid? UserId, string? UserName, string? SessionId, DateTimeOffset SignedInAt, DateTimeOffset? EndedAt,
     string? EndedBy, string? Device);
+
+public static class AuditLimits
+{
+    /// <summary>The most entries an access report holds; past this, the oldest are left out.</summary>
+    public const int AccessReport = 2000;
+}
