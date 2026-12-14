@@ -119,6 +119,12 @@ public sealed class FullExportTests
         }
         Assert.IsNull(await DalFor(linked).RefusalAsync());
         Assert.IsTrue(await DalFor(linked).IncludesHiddenAsync());
+        // The export itself goes ahead, and tells the caller (for the access log) from its own snapshot.
+        bool? startedWithHidden = null;
+        var linkedManifest = await DalFor(linked).ExportAsync(_ => Stream.Null, hidden => { startedWithHidden = hidden; return Task.CompletedTask; });
+        Assert.IsTrue(startedWithHidden);
+        Assert.IsTrue(linkedManifest.IncludesHidden);
+        Assert.IsFalse(await DalFor(worker).IncludesHiddenAsync(), "Only an exporting Director's own records count.");
         Assert.IsFalse(await DalFor(await TestData.CreateUserAsync("director", "export")).IncludesHiddenAsync(), "Nothing is hidden from an unlinked Director.");
 
         Assert.AreEqual("_CON.txt", FullExportDal.SafeName("CON.txt"));

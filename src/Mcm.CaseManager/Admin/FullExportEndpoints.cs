@@ -17,6 +17,9 @@ public static class FullExportEndpoints
 {
     public const string Path = "/admin/export/full";
 
+    /// <summary>The access-log detail of an export that held records hidden from its maker elsewhere.</summary>
+    public const string ExportDetailWithOwnRecords = "full export (includes records hidden from the user: their own)";
+
     public static IEndpointRouteBuilder MapFullExportEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(Path, ExportAsync).RequireAuthorization();
@@ -40,11 +43,6 @@ public static class FullExportEndpoints
             await http.Response.WriteAsync(refusal, http.RequestAborted);
             return;
         }
-        // Logged before anything leaves: a download cut short has still taken data with it. When
-        // it holds records hidden from the user elsewhere (TEAM-11, PEP-10), the entry says so.
-        var detail = await dal.IncludesHiddenAsync(http.RequestAborted)
-            ? "full export (includes records hidden from the user: their own)" : "full export";
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export", Detail: detail));
 
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
         var disposition = new ContentDispositionHeaderValue("attachment");
@@ -59,7 +57,13 @@ public static class FullExportEndpoints
         var zip = new ZipArchive(http.Response.Body, ZipArchiveMode.Create, leaveOpen: true);
         try
         {
-            var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(), http.RequestAborted);
+            // Logged before anything leaves (a download cut short has still taken data with it),
+            // from the exported snapshot: when it holds records hidden from the user elsewhere
+            // (TEAM-11, PEP-10), the entry says so.
+            var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(),
+                hidden => audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export",
+                    Detail: hidden ? ExportDetailWithOwnRecords : "full export")),
+                http.RequestAborted);
             await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
                 await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
         }

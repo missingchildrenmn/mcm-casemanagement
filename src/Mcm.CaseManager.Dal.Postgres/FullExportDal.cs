@@ -23,9 +23,11 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
                END
         """;
 
-    // Records the user can't see anywhere else in the app (all of them about the user: TEAM-11, PEP-10).
+    // Records an exporting Director can't see anywhere else in the app (all of them about the
+    // Director: TEAM-11, PEP-10). False for anyone else, who may not export at all.
     private const string HiddenSql = """
-        SELECT EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
+        SELECT mcm.user_has_role(@userId, 'director') AND mcm.user_has_role(@userId, 'export')
+           AND (EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
             OR EXISTS (SELECT 1 FROM mcm.inquiry i WHERE NOT mcm.can_see_inquiry(@userId, i.id))
             OR EXISTS (SELECT 1 FROM mcm.person p WHERE NOT mcm.can_see_client_data(@userId, p.id))
             OR EXISTS (SELECT 1 FROM mcm.document d WHERE NOT mcm.can_see_document(@userId, d.id))
@@ -34,7 +36,7 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
             OR EXISTS (SELECT 1 FROM mcm.person_incident x WHERE NOT mcm.can_see_team_record(@userId, 'incident', x.id))
             OR EXISTS (SELECT 1 FROM mcm.person_training x WHERE NOT mcm.can_see_team_record(@userId, 'training', x.id))
             OR EXISTS (SELECT 1 FROM mcm.person_milestone x WHERE NOT mcm.can_see_milestones(@userId, x.person_id))
-            OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id))
+            OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id)))
         """;
 
     public async Task<bool> IncludesHiddenAsync(CancellationToken ct = default)
@@ -53,12 +55,17 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         return refusal;
     }
 
-    public async Task<FullExportManifest> ExportAsync(Func<string, Stream> createEntry, CancellationToken ct = default)
+    public async Task<FullExportManifest> ExportAsync(Func<string, Stream> createEntry, Func<bool, Task>? starting = null,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(createEntry);
         await using var s = await sessions.BeginSnapshotAsync(ct);
         if (await s.Connection.ExecuteScalarAsync<string?>(s.Command(RefusalSql, new { userId = s.UserId }, ct)) is { } refusal)
             throw new ChangeRefusedException(refusal);
+        // Decided in the snapshot that is exported, so what the access log says matches what goes out.
+        var hidden = await s.Connection.ExecuteScalarAsync<bool>(s.Command(HiddenSql, new { userId = s.UserId }, ct));
+        if (starting is not null)
+            await starting(hidden);
         var snapshotAt = await s.Connection.ExecuteScalarAsync<DateTime>(s.Command("SELECT now()", null, ct));
 
         // Every table in MCM's schemas, except the ones left out on purpose. One the application
@@ -107,7 +114,7 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
             files++;
         }
         await s.CommitAsync(ct);
-        return new FullExportManifest([.. tables.Select(t => t.Name)], files, missing, new DateTimeOffset(DateTime.SpecifyKind(snapshotAt, DateTimeKind.Utc)));
+        return new FullExportManifest([.. tables.Select(t => t.Name)], files, missing, new DateTimeOffset(DateTime.SpecifyKind(snapshotAt, DateTimeKind.Utc)), hidden);
     }
 
     private static async Task CopyAsync(DbSession s, string copySql, Stream entry, Encoding encoding, CancellationToken ct)
