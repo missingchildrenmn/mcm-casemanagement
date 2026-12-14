@@ -36,6 +36,10 @@ else if (list is { Count: 0 })
 }
 else if (list is not null)
 {
+    @if (list.Count >= MatchLimits.List)
+    {
+        <p class="alert alert-info">Showing the newest @MatchLimits.List. Decide some to see the rest.</p>
+    }
     @foreach (var m in list)
     {
         <article class="card mb-3 match-candidate" @key="m.Id">
@@ -106,15 +110,15 @@ else if (list is not null)
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.SamePerson)">Same person</button>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.NotSame)">Not the same person</button>
-                                @if (m.PersonA.Cases.Count > 0 && m.PersonB.Cases.Count > 0)
+                                @if (m.PersonA.Cases.Any(c => c.CanSee) && m.PersonB.Cases.Any(c => c.CanSee))
                                 {
                                     <select class="form-select form-select-sm w-auto" aria-label="Case of the first person" @bind="caseA">
                                         <option value="">Case…</option>
-                                        @foreach (var c in m.PersonA.Cases) { <option value="@c.CaseId">@c.Number</option> }
+                                        @foreach (var c in m.PersonA.Cases.Where(c => c.CanSee)) { <option value="@c.CaseId">@c.Number</option> }
                                     </select>
                                     <select class="form-select form-select-sm w-auto" aria-label="Case of the second person" @bind="caseB">
                                         <option value="">Case…</option>
-                                        @foreach (var c in m.PersonB.Cases) { <option value="@c.CaseId">@c.Number</option> }
+                                        @foreach (var c in m.PersonB.Cases.Where(c => c.CanSee)) { <option value="@c.CaseId">@c.Number</option> }
                                     </select>
                                     <button type="button" class="btn btn-outline-primary btn-sm"
                                             disabled="@(busy || caseA is null || caseB is null || string.IsNullOrWhiteSpace(note))"

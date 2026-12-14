@@ -48,6 +48,21 @@ AS $$
     SELECT a.name FROM mcm.person_alias a WHERE a.person_id = p_person
 $$;
 
+-- Two people already on one case or one inquiry together: that record's team sees both, so the
+-- pair isn't a cross-case connection (PER-5's duplicate warning covers it).
+CREATE FUNCTION mcm.people_share_record(p_a uuid, p_b uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog
+AS $$
+    SELECT EXISTS (SELECT 1 FROM mcm.case_participant x JOIN mcm.case_participant y ON y.case_id = x.case_id
+                    WHERE x.person_id = p_a AND y.person_id = p_b)
+        OR EXISTS (SELECT 1 FROM mcm.inquiry i
+                     LEFT JOIN mcm.inquiry_help_request h ON h.inquiry_id = i.id
+                    WHERE (i.caller_person_id = p_a AND h.subject_person_id = p_b)
+                       OR (i.caller_person_id = p_b AND h.subject_person_id = p_a))
+$$;
+
 -- LINK-2: the people who are likely the same as p_person, with what matched. Deterministic SQL:
 -- another record sharing at least one identifier (phone, email, address, social account, plate,
 -- date of birth, or a birth year within one of an approximate one), whose name or other name is
@@ -61,7 +76,7 @@ SET search_path = pg_catalog
 SET jit = off
 AS $$
     WITH me AS (
-        SELECT p.id, p.birth_date, coalesce(extract(year FROM p.birth_date)::int, p.birth_year) AS year, p.birth_year
+        SELECT p.id, p.birth_date, coalesce(extract(year FROM p.birth_date)::int, p.birth_year) AS year, p.birth_year, p.family_name
           FROM mcm.person p WHERE p.id = p_person AND p.merged_into IS NULL
     ), ids AS (
         SELECT c2.person_id AS other, c1.kind AS what
@@ -83,6 +98,8 @@ AS $$
           FROM me JOIN mcm.person o ON o.id <> me.id
          WHERE (me.birth_year IS NOT NULL OR o.birth_year IS NOT NULL)
            AND abs(coalesce(extract(year FROM o.birth_date)::int, o.birth_year) - me.year) <= 1
+           -- A weak identifier: only worth comparing all names for when the family names are close.
+           AND public.similarity(mcm.search_text(o.family_name), mcm.search_text(me.family_name)) >= 0.4
     ), scored AS (
         SELECT i.other,
                (SELECT max(mcm.name_similarity(a, b)) FROM mcm.person_names(p_person) a, mcm.person_names(i.other) b) AS sim,
@@ -118,8 +135,7 @@ DECLARE
     v_count integer := 0;
 BEGIN
     FOR r IN SELECT * FROM mcm.match_people(p_person) LOOP
-        CONTINUE WHEN EXISTS (SELECT 1 FROM mcm.case_participant x JOIN mcm.case_participant y ON y.case_id = x.case_id
-                               WHERE x.person_id = p_person AND y.person_id = r.other);
+        CONTINUE WHEN mcm.people_share_record(p_person, r.other);
         v_raise := false;
         v_id := NULL;
         SELECT m.id, m.status, m.matched_on INTO v_id, v_status, v_known
@@ -127,10 +143,12 @@ BEGIN
          WHERE m.person_a = least(p_person, r.other) AND m.person_b = greatest(p_person, r.other)
            FOR UPDATE;
         IF v_id IS NULL THEN
+            -- Another transaction may be adding the same pair: whoever inserts it raises it.
             INSERT INTO mcm.match_candidate (person_a, person_b, score, name_similarity, matched_on)
             VALUES (least(p_person, r.other), greatest(p_person, r.other), r.score, r.name_similarity, r.matched_on)
+            ON CONFLICT (person_a, person_b) DO NOTHING
             RETURNING id INTO v_id;
-            v_raise := true;
+            v_raise := v_id IS NOT NULL;
         ELSIF NOT (r.matched_on <@ v_known) THEN
             -- Something new matched: keep it, and a "not the same person" pair opens again (LINK-3).
             v_raise := v_status = 'not_same';
@@ -157,7 +175,8 @@ BEGIN
 END
 $$;
 
--- The nightly run (LINK-2): every person who isn't merged away. Returns the pairs raised.
+-- Every person who isn't merged away, in one transaction (the app's nightly run instead checks one
+-- person per transaction). Returns the pairs raised.
 CREATE FUNCTION mcm.check_all_matches()
 RETURNS integer
 LANGUAGE plpgsql

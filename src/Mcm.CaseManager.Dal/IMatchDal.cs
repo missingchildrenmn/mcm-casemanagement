@@ -20,6 +20,12 @@ public interface IMatchDal
     Task<int> CheckAllAsync(CancellationToken ct = default);
 }
 
+public static class MatchLimits
+{
+    /// <summary>The most pairs the review lists at once, newest first.</summary>
+    public const int List = 500;
+}
+
 public static class MatchDecisions
 {
     public const string Open = "open";

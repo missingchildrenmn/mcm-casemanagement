@@ -21,12 +21,14 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
               FROM mcm.match_candidate m
               LEFT JOIN mcm.app_user d ON d.id = m.decided_by
              WHERE (m.status = 'open') = NOT @decided
+               -- A waiting pair already on one case or inquiry together is that record's team's to see.
+               AND (@decided OR NOT mcm.people_share_record(m.person_a, m.person_b))
                AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = @userId AND u.person_id IN (m.person_a, m.person_b))
                -- An open pair whose person was merged away is no longer a question.
                AND (@decided OR NOT EXISTS (SELECT 1 FROM mcm.person p WHERE p.id IN (m.person_a, m.person_b) AND p.merged_into IS NOT NULL))
              ORDER BY coalesce(m.decided_at, m.last_found_at) DESC, m.id DESC
-             LIMIT 200
-            """, new { decided, userId = s.UserId }, ct))).ToList();
+             LIMIT @limit
+            """, new { decided, userId = s.UserId, limit = MatchLimits.List }, ct))).ToList();
         Guid[] personIds = [.. pairs.SelectMany(p => new[] { p.PersonA, p.PersonB }).Distinct()];
         var people = (await s.Connection.QueryAsync<PersonRow>(s.Command("""
             SELECT p.id AS "Id",
@@ -89,16 +91,34 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
              LIMIT 1
             """, new { candidateId, caseId, otherCaseId }, ct))
             ?? throw new ChangeRefusedException("Choose one case of each person.");
-        await related.LinkAsync(caseId, otherNumber, reason, ct);
+        // Cases already linked (from a case page) need no second link.
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.related_case
+                                WHERE case_a = least(@caseId, @otherCaseId) AND case_b = greatest(@caseId, @otherCaseId)
+                                  AND unlinked_at IS NULL)
+                """, new { caseId, otherCaseId }, ct)))
+            await related.LinkAsync(caseId, otherNumber, reason, ct);
         await DecideRowAsync(s, candidateId, MatchDecisions.RelatedCases, Clean(reason), ct);
         await s.CommitAsync(ct);
     }
 
     public async Task<int> CheckAllAsync(CancellationToken ct = default)
     {
-        await using var s = await sessions.BeginAsync(ct);
-        var raised = await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.check_all_matches()", null, ct));
-        await s.CommitAsync(ct);
+        Guid[] people;
+        await using (var s = await sessions.BeginAsync(ct))
+        {
+            people = [.. await s.Connection.QueryAsync<Guid>(s.Command("SELECT id FROM mcm.person WHERE merged_into IS NULL ORDER BY id", null, ct))];
+            await s.CommitAsync(ct);
+        }
+        // One person per transaction: short locks, and one slow check can't time out the rest.
+        var raised = 0;
+        foreach (var person in people)
+        {
+            ct.ThrowIfCancellationRequested();
+            await using var s = await sessions.BeginAsync(ct);
+            raised += await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.check_person_matches(@person)", new { person }, ct));
+            await s.CommitAsync(ct);
+        }
         return raised;
     }
 

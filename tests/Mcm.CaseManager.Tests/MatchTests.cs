@@ -79,6 +79,10 @@ public sealed class MatchTests
         {
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await host.GetDataPortal<MatchDecisionCommand>().PortalExecuteAsync(m.Id, caseA, caseA, "Synthetic"));
+            // Already linked from a case page: the decision is still recorded, with no second link.
+            await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+                _ = await host.GetDataPortal<RelatedCaseCommand>().PortalExecuteAsync(caseA,
+                    await conn.ExecuteScalarAsync<string>("SELECT number FROM mcm.case_file WHERE id = @caseB", new { caseB }) ?? "", "Synthetic");
             _ = await host.GetDataPortal<MatchDecisionCommand>().PortalExecuteAsync(m.Id, caseA, caseB, "Synthetic: same family's phone");
             var links = await host.GetDataPortal<RelatedCases>().PortalFetchAsync(caseA);
             Assert.AreEqual(caseB, links.Links.Single().OtherCaseId);
