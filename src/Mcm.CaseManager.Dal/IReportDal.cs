@@ -27,7 +27,6 @@ public static class ReportTables
     public const string ActivitiesByType = "activities_type";
     public const string ReferralsByAgency = "referrals_agency";
     public const string ReferralsByStatus = "referrals_status";
-    public const string Tips = "tips";
     public const string InterpretersByLanguage = "interpreters_language";
     public const string TaskTimeliness = "task_timeliness";
 }

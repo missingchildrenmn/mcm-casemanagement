@@ -11,7 +11,10 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
 {
     private const string Local = "AT TIME ZONE 'America/Chicago')::date BETWEEN @from::date AND @to::date";
 
-    // Each table lists every current lookup value (0 included), and a retired one only when it has a count.
+    // Tables over a lookup list (inquiry and activity types, categories) and fixed lists (decisions,
+    // referral statuses, task timeliness) list every current value, 0 included, and a retired one
+    // only when it has a count; the others (channels, age groups, agencies, languages) list only
+    // values that have a count.
     private const string StatisticsSql = $"""
         WITH case_age AS (
             SELECT c.id,
@@ -24,6 +27,8 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
               FROM mcm.case_file c
               LEFT JOIN mcm.case_participant cp ON cp.case_id = c.id AND cp.role = 'subject'
               LEFT JOIN LATERAL (SELECT mcm.subject_age_group(c.id, cp.person_id) AS grp) a ON cp.id IS NOT NULL
+             -- Only cases opened or closed in the period are counted by age.
+             WHERE (c.opened_at {Local} OR (c.closed_at {Local}
              GROUP BY c.id
         )
         SELECT 'inquiries_type' AS "Table", t.name AS "Row", NULL AS "Column", t.sort_order AS "Sort", count(i.id)::int AS "Count"
@@ -83,11 +88,9 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
           LEFT JOIN mcm.referral r ON r.status = s.status AND r.referred_on BETWEEN @from::date AND @to::date
          GROUP BY s.status, s.ord
         UNION ALL
-        -- Tips received are inquiries of type tip, counted in inquiries_type.
-        SELECT 'tips', 'passed_to_agency', NULL, 2, count(a.id)::int
-          FROM mcm.activity a JOIN mcm.activity_type t ON t.id = a.type_id AND t.code = 'passed_to_agency'
-         WHERE (a.occurred_at {Local}
-        UNION ALL
+        -- Tips (RPT-1) aren't a table of their own: received tips are the tip row of inquiries_type,
+        -- and tips passed on the passed_to_agency row of activities_type. Repeating a row in a second
+        -- table would show a count the first table withholds (RPT-5).
         SELECT 'interpreters_language', l.name, NULL, l.sort_order, count(*)::int
           FROM mcm.activity a JOIN mcm.language l ON l.id = a.interpreter_language_id
          WHERE (a.occurred_at {Local}

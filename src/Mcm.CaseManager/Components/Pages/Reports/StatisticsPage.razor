@@ -106,6 +106,7 @@ else
                 ? "Cases closed in the period, counted by the tags they had when they closed."
                 : "Cases open at any time in the period, counted by every tag applied during the case.")
             A tag's count includes cases with any tag below it; each case is counted once per tag.
+            Tips received are under inquiries by type, and tips passed to an agency under activities by type.
         </p>
         @if (tags is { Count: > 0 })
         {
@@ -114,7 +115,7 @@ else
                 <tbody>
                     @foreach (var tag in tags)
                     {
-                        <tr><td style="padding-left: @((tag.Depth - 1) * 1.5 + 0.25)rem">@tag.Path</td><td class="text-end">@tag.Value</td></tr>
+                        <tr><td style="padding-left: @(((tag.Depth - 1) * 24 + 4).ToString(System.Globalization.CultureInfo.InvariantCulture))px">@tag.Path</td><td class="text-end">@tag.Value</td></tr>
                     }
                 </tbody>
             </table>

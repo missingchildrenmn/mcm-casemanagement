@@ -71,6 +71,8 @@ public sealed class StatisticsTests
             Assert.AreEqual("–", opened.Rows.Single(r => r.Label == "Runaway").Value, "Withheld, or 5 - 4 gives the family away.");
             Assert.AreEqual("0", opened.Rows.Single(r => r.Label == "Non-family abduction").Value);
             Assert.AreEqual("5", opened.Total);
+            Assert.AreEqual("5", report.Tables.Single(t => t.Key == ReportTables.CasesOpenedByAge).Rows.Single(r => r.Label == "Not recorded").Value);
+            Assert.IsFalse(report.Tables.Any(t => t.Key == "tips"), "Tips are rows of other tables, never repeated.");
             StringAssert.Contains(report.ToCsv(), "\"Cases opened, by opening category\",\"Family abduction\",\"\",\"<3\"");
         }
         var worker = await TestData.CreateUserAsync("case_worker");

@@ -85,7 +85,7 @@ public sealed record StatTableShown(string Key, bool TwoWay, IReadOnlyList<(stri
     public static StatTableShown Make(string key, IReadOnlyList<StatCount> counts, int min, IReadOnlySet<string>? hiddenColumns = null)
     {
         var twoWay = key == ReportTables.OpeningVsClosing;
-        var hasTotal = !twoWay && key is not (ReportTables.TaskTimeliness or ReportTables.Tips);
+        var hasTotal = !twoWay && key != ReportTables.TaskTimeliness;
         var ordered = counts.OrderBy(c => c.Sort).ThenBy(c => StatisticsText.Row(key, c.Row), StringComparer.CurrentCulture).ToList();
         var forced = ordered.Select((c, i) => (c, i))
             .Where(x => x.c.Count > 0 && x.c.Column is not null && hiddenColumns?.Contains(x.c.Column) == true)
@@ -271,7 +271,7 @@ public static class ReportPeriod
         var end = DateOnly.FromDateTime(to);
         if (end < start)
             throw new ArgumentException("The period ends before it starts.");
-        if (end.DayNumber - start.DayNumber > 3660)
+        if (end > start.AddYears(10))
             throw new ArgumentException("Choose a period of ten years or less.");
         return (start, end);
     }
@@ -298,7 +298,7 @@ public static class StatisticsText
         ReportTables.InquiriesByType, ReportTables.InquiriesByChannel, ReportTables.IntakeDecisions,
         ReportTables.CasesOpenedByCategory, ReportTables.CasesOpenedByAge, ReportTables.CasesClosedByCategory, ReportTables.CasesClosedByAge,
         ReportTables.OpeningVsClosing, ReportTables.ActivitiesByType, ReportTables.ReferralsByAgency, ReportTables.ReferralsByStatus,
-        ReportTables.Tips, ReportTables.InterpretersByLanguage, ReportTables.TaskTimeliness,
+        ReportTables.InterpretersByLanguage, ReportTables.TaskTimeliness,
     ];
 
     public static string Title(string key) => key switch
@@ -314,7 +314,6 @@ public static class StatisticsText
         ReportTables.ActivitiesByType => "Activities by type",
         ReportTables.ReferralsByAgency => "Referrals by agency",
         ReportTables.ReferralsByStatus => "Referrals by status",
-        ReportTables.Tips => "Tips passed to an agency (received tips are under inquiries by type)",
         ReportTables.InterpretersByLanguage => "Interpreter use by language",
         ReportTables.TaskTimeliness => "Follow-up tasks with a due date",
         _ => key,
@@ -335,7 +334,6 @@ public static class StatisticsText
         (ReportTables.ReferralsByStatus, "accepted") => "Accepted",
         (ReportTables.ReferralsByStatus, "declined") => "Declined",
         (ReportTables.ReferralsByStatus, "completed") => "Completed",
-        (ReportTables.Tips, "passed_to_agency") => "Times a tip was passed to an agency",
         (ReportTables.TaskTimeliness, "on_time") => "Done on time (in the period)",
         (ReportTables.TaskTimeliness, "late") => "Done late (in the period)",
         (ReportTables.TaskTimeliness, "overdue") => "Open and overdue (today)",
