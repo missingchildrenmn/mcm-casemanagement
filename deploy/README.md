@@ -9,7 +9,7 @@ database backs up everything.
 | `compose/` | Local development only: PostgreSQL and the app on localhost, development sign-in. |
 | `compose-prod/` | Single-host deployment with Docker Compose: Caddy (automatic TLS), the app, PostgreSQL with pgBackRest (continuous, client-side encrypted backups to offsite S3 storage), and a backup service. |
 | `helm/` | Kubernetes: the `mcm-casemanager` chart (the app, a CloudNativePG cluster, Barman Cloud backups to offsite S3 storage, ingress, network policies) and `values-lhotkalake.yaml` for the tailnet-only POC. |
-| `db/` | `bootstrap.sql`: the database roles and settings, used by both Compose files. The Helm chart does the same in the cluster's bootstrap SQL. |
+| `db/` | `bootstrap.sql`: the database roles and settings, used by both Compose files. The Helm chart does the same in the cluster's bootstrap SQL. `bootstrap-managed.sql`: the same for a managed server without a superuser (Azure Database for PostgreSQL), which keeps the environment in a table instead of a database setting. |
 | `runbooks/` | Step-by-step operations for volunteers: deploy, upgrade, back up, restore, test a restore, rotate secrets, certificates, move. |
 | `test/` | `compose-restore-test.sh`: builds the Compose deployment, fills it with synthetic data, deletes the database and restores it from the backups (with WAL replay), and checks counts and the audit chains. |
 
