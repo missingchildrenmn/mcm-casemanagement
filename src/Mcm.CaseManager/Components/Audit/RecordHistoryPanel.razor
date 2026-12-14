@@ -84,6 +84,10 @@
                             }
                         </tbody>
                     </table>
+                    @if (viewers.Count >= AuditLimits.Viewers)
+                    {
+                        <p class="small text-muted">Showing the newest @AuditLimits.Viewers. The access report has the rest.</p>
+                    }
                 }
             }
             @if (AccessReportHref is not null)
@@ -133,7 +137,6 @@
         try
         {
             history = await HistoryPortal.PortalFetchAsync(Kind, Id);
-            viewers = null;
         }
         catch (DataPortalException ex)
         {

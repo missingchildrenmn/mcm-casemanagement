@@ -85,4 +85,10 @@ public static class AuditLimits
 {
     /// <summary>The most entries an access report holds; past this, the oldest are left out.</summary>
     public const int AccessReport = 2000;
+
+    /// <summary>The most entries "who has opened this" lists.</summary>
+    public const int Viewers = 500;
+
+    /// <summary>The most sessions the sign-in history lists.</summary>
+    public const int SignIns = 1000;
 }

@@ -1,6 +1,7 @@
 using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Audit;
+using Mcm.CaseManager.Business.Documents;
 using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.People;
 using Mcm.CaseManager.Business.Tasks;
@@ -38,6 +39,40 @@ public sealed class AuditReportTests
         Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM audit.access_log WHERE user_id = @intake AND detail = 'history' AND @id = ANY(record_ids)",
             new { intake, id = person.Id }));
+    }
+
+    /// <summary>A file's History leaves out links to records the reader can't see; a person's shows its file links.</summary>
+    [TestMethod]
+    public async Task FileLinksShowOnlyWhereTheReaderCanSeeThem()
+    {
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        var intake = await TestData.CreateUserAsync("intake");
+        var person = await TestData.CreatePersonAsync("Ilsabet", "Moorcroft");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, worker);
+        Guid documentId;
+        await using (var host = HostFor(await SignInAsync(worker)))
+        {
+            var document = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Case, caseId);
+            var token = Guid.NewGuid();
+            document.AttachFile(token, "case-note.txt", 3);
+            Uploads.Register(token, worker, new MemoryStream([1, 2, 3]), 3);
+            documentId = (await document.SaveAsync()).Id;
+        }
+        await using (var host = HostFor(await SignInAsync(director)))
+            await host.GetDataPortal<DocumentLinkCommand>().PortalExecuteAsync(documentId, RecordRef.Person, person, true);
+
+        await using var intakeHost = HostFor(await SignInAsync(intake));
+        var fileHistory = await intakeHost.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Document, documentId);
+        var links = fileHistory.Where(h => h.What == "Added file link").Select(h => h.EntryId).Distinct().ToList();
+        Assert.HasCount(1, links, "only the link to the person, not the one to the case");
+        var personHistory = await intakeHost.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, person);
+        Assert.IsTrue(personHistory.Any(h => h.What == "Added file link" && h.Field == "File" && h.NewValue == "case-note.txt"));
+
+        var missing = await Assert.ThrowsAsync<DataPortalException>(
+            () => intakeHost.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, Guid.NewGuid()));
+        Assert.IsInstanceOfType<RecordNotFoundException>(missing.BusinessException);
     }
 
     [TestMethod]

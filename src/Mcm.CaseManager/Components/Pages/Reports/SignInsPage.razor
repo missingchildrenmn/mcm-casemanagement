@@ -48,6 +48,10 @@ else if (sessions.Count == 0)
 }
 else
 {
+    @if (sessions.Count >= AuditLimits.SignIns)
+    {
+        <div class="alert alert-info small">Only the newest @AuditLimits.SignIns sign-ins are shown, so the summary covers those. Choose a shorter period to see everything.</div>
+    }
     <h2 class="h5">By person</h2>
     <table class="table table-sm small">
         <thead><tr><th>Who</th><th>Last sign-in</th><th class="text-end">Sign-ins</th><th class="text-end">Typical session</th></tr></thead>

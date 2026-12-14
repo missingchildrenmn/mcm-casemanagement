@@ -12,9 +12,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
     private static readonly Dictionary<string, KindInfo> Kinds = new()
     {
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_person", "person_id",
-            ["mcm.person_alias", "mcm.person_language", "mcm.contact_method"]),
+            ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
-            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip"]),
+            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.document_link"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
         [HistoryKinds.Task] = new("mcm.task", "mcm.can_see_task", null, []),
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
@@ -31,13 +31,21 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
           UNION
           SELECT x.table_name, x.record_id FROM audit.change_log x
            WHERE x.table_name = ANY(@children) AND x.operation = 'insert' AND x.new_values ->> '{k.ParentColumn}' = @idText
+             -- A file link to a record the reader can't see (a protected tip, a case) stays hidden.
+             AND (x.table_name <> 'mcm.document_link'
+                  OR mcm.can_see_link(@userId, (x.new_values ->> 'person_id')::uuid, (x.new_values ->> 'inquiry_id')::uuid,
+                                      (x.new_values ->> 'case_id')::uuid))
           """;
 
     public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)
     {
         var k = Kinds[HistoryKinds.Check(kind)];
         await using var s = await sessions.BeginAsync(ct);
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
+        // The record must exist (a person merged into another is no longer shown) and be visible.
+        var exists = kind == HistoryKinds.Person ? "id = @id AND merged_into IS NULL" : "id = @id";
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                $"SELECT EXISTS (SELECT 1 FROM {k.Table} WHERE {exists}) AND {k.CanSee}(@userId, @id)",
+                new { userId = s.UserId, id }, ct)))
         {
             await s.CommitAsync(ct);
             return null;
@@ -51,7 +59,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
               JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
               LEFT JOIN mcm.app_user u ON u.id = c.user_id
              ORDER BY c.id
-            """, new { table = k.Table, id, idText = id.ToString(), children = k.Children }, ct));
+            """, new { table = k.Table, id, idText = id.ToString(), children = k.Children, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new ChangeEntryData(r.Id, InquiryDal.Utc(r.At), r.Table, r.RecordId, r.Operation,
             r.UserName, r.DbLogin, r.OldValues, r.NewValues))];
@@ -67,11 +75,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                    a.record_type AS "RecordType", a.detail AS "Detail"
               FROM audit.access_log a
               LEFT JOIN mcm.app_user u ON u.id = a.user_id
-             WHERE @id = ANY(a.record_ids) AND a.action IN ('view', 'view-file', 'download')
+             WHERE a.record_ids @> ARRAY[@id]::uuid[] AND a.action IN ('view', 'view-file', 'download')
                AND {k.CanSee}(@userId, @id)
              ORDER BY a.id DESC
-             LIMIT 500
-            """, new { userId = s.UserId, id }, ct));
+             LIMIT @limit
+            """, new { userId = s.UserId, id, limit = AuditLimits.Viewers }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new AccessEntryData(r.Id, InquiryDal.Utc(r.At), r.UserName, r.Action, r.RecordType, r.Detail))];
     }
@@ -123,7 +131,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         if (includeAccess)
             parts.Add($"""
                 {AccessRowsSql}
-                 WHERE (@user::uuid IS NULL OR a.user_id = @user) AND (@record::uuid IS NULL OR @record = ANY(a.record_ids) OR a.case_id = @record)
+                 WHERE (@user::uuid IS NULL OR a.user_id = @user) AND (@record::uuid IS NULL OR a.record_ids @> ARRAY[@record::uuid] OR a.case_id = @record)
                    AND (@action::text IS NULL OR a.action = @action)
                    AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to)
                 """);
@@ -167,16 +175,17 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         await EnsureDirectorAsync(s, ct);
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
         // its activities, tasks and files; for a person their tasks and files.
-        var related = kind == HistoryKinds.Inquiry
-            ? """
-              UNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id
-              UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.inquiry_id = @id
-              UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.inquiry_id = @id
-              """
-            : """
-              UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.person_id = @id
-              UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.person_id = @id
-              """;
+        // From the change log as well as the current tables, so something unlinked or moved
+        // later still counts: every row's insert entry holds the record it was made under.
+        var column = kind == HistoryKinds.Inquiry ? "inquiry_id" : "person_id";
+        var related = $"""
+            UNION SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name IN ('mcm.activity', 'mcm.task') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+            UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
+             WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+            UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
+            UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
+            """ + (kind == HistoryKinds.Inquiry ? "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id" : string.Empty);
         var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)} {related}),
                  ids AS (SELECT array_agg(DISTINCT record_id) AS all_ids FROM rows)
@@ -203,6 +212,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             to = to?.UtcDateTime,
             limit = AuditLimits.AccessReport,
             isDirector = true,
+            userId = s.UserId,
         }, ct));
         await s.CommitAsync(ct);
         // The newest entries are kept when there are too many; they are shown in date order.
@@ -226,8 +236,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE a.action = 'sign-in' AND (@user::uuid IS NULL OR a.user_id = @user)
                AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to)
              ORDER BY a.at DESC
-             LIMIT 1000
-            """, new { user = userId, from = from?.UtcDateTime, to = to?.UtcDateTime }, ct));
+             LIMIT @limit
+            """, new { user = userId, from = from?.UtcDateTime, to = to?.UtcDateTime, limit = AuditLimits.SignIns }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new SignInSessionData(r.UserId, r.UserName, r.SessionId, InquiryDal.Utc(r.SignedInAt),
             r.EndedAt is { } end ? InquiryDal.Utc(end) : null, r.EndedBy, r.Device))];
@@ -250,6 +260,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                        WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)
             UNION ALL SELECT id, number FROM mcm.inquiry WHERE id = ANY(@ids) AND mcm.can_see_inquiry(@userId, id)
             UNION ALL SELECT id, number FROM mcm.case_file WHERE id = ANY(@ids) AND mcm.can_see_case(@userId, id)
+            UNION ALL SELECT id, file_name FROM mcm.document WHERE id = ANY(@ids) AND mcm.can_see_document(@userId, id)
             """, new { ids = ids.ToArray(), userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         var labels = new Dictionary<Guid, string>();
