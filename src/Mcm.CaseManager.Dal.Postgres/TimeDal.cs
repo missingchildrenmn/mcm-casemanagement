@@ -119,6 +119,11 @@ public sealed class TimeDal(DbSessionFactory sessions) : ITimeDal
     {
         Check(entry);
         await using var s = await sessions.BeginAsync(ct);
+        // Whether the user may change it first, so the choices' checks tell nobody else anything.
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @Id AND person_id = @PersonId AND mcm.can_see_time(@userId, person_id))",
+                new { entry.Id, entry.PersonId, userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("This entry doesn't exist, or you can't change it.");
         await CheckChoicesAsync(s, entry, ct);
         // The person and the activity an entry came from don't change.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
@@ -130,10 +135,7 @@ public sealed class TimeDal(DbSessionFactory sessions) : ITimeDal
             """, Args(entry, s.UserId), ct));
         if (version is null)
         {
-            var mine = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @Id AND mcm.can_see_time(@userId, person_id))",
-                new { entry.Id, userId = s.UserId }, ct));
-            throw mine
+            throw await CanTouchAsync(s, entry.Id, ct)
                 ? new ConcurrencyException("Someone else saved this entry after you opened it. Reload to see their changes, then make yours again.")
                 : new RecordNotFoundException("This entry doesn't exist, or you can't change it.");
         }
@@ -141,14 +143,24 @@ public sealed class TimeDal(DbSessionFactory sessions) : ITimeDal
         return version.Value;
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid id, long version, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         if (await s.Connection.ExecuteAsync(s.Command(
-                "DELETE FROM mcm.time_entry WHERE id = @id AND mcm.can_see_time(@userId, person_id)", new { id, userId = s.UserId }, ct)) == 0)
-            throw new RecordNotFoundException("This entry doesn't exist, or you can't remove it.");
+                "DELETE FROM mcm.time_entry WHERE id = @id AND xmin::text::bigint = @version AND mcm.can_see_time(@userId, person_id)",
+                new { id, version, userId = s.UserId }, ct)) == 0)
+        {
+            throw await CanTouchAsync(s, id, ct)
+                ? new ConcurrencyException("Someone else changed this entry after you opened it. Reload it, then decide again.")
+                : new RecordNotFoundException("This entry doesn't exist, or you can't remove it.");
+        }
         await s.CommitAsync(ct);
     }
+
+    private static Task<bool> CanTouchAsync(DbSession s, Guid id, CancellationToken ct)
+        => s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @id AND mcm.can_see_time(@userId, person_id))",
+            new { id, userId = s.UserId }, ct));
 
     public async Task<ActivityTimeOfferData?> GetActivityOfferAsync(Guid activityId, CancellationToken ct = default)
     {

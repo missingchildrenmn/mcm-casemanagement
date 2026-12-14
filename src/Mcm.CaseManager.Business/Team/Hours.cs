@@ -251,9 +251,14 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
         {
             if (context.InputPropertyValues[PrimaryProperty!] is not decimal hours)
                 return;
-            if (hours <= 0 || hours > TimeLimits.MaxHours)
+            if (hours <= 0)
             {
                 context.AddErrorResult("Enter more than 0 hours.");
+                return;
+            }
+            if (hours > TimeLimits.MaxHours)
+            {
+                context.AddErrorResult($"At most {TimeLimits.MaxHours:0} hours in one entry.");
                 return;
             }
             if (context.InputPropertyValues[workedOn] is not DateTime start)
@@ -286,9 +291,10 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
     /// <param name="personId">Whose hours: the user's own, or a team member's for a Director.</param>
     /// <param name="activityId">VOL-4: the activity whose duration is logged, or <see cref="Guid.Empty"/>.</param>
     [Create]
-    private async Task Create(Guid personId, Guid activityId, [Inject] ITimeDal dal,
-        [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
+    private async Task Create(Guid personId, Guid activityId, [Inject] ITimeDal dal, [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
+        await using var session = await sessions.BeginAsync();
         if (!await dal.CanEnterAsync(personId))
             throw new RecordNotFoundException("You can't enter hours for this person.");
         var context = await dal.GetLogContextAsync();
@@ -317,6 +323,10 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
         LoadProperty(CanChangeProperty, true);
         LoadProperty(TypesProperty, await choicePortal.FetchChildAsync(await dal.ListTypesAsync(null)));
         LoadProperty(CasesProperty, await choicePortal.FetchChildAsync(await dal.ListCasesAsync(personId)));
+        // A Director entering someone else's hours sees their name and cases.
+        if (!own)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "time_entry", RecordIds: [personId], Detail: "new"));
+        await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -367,7 +377,7 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
 
     [DeleteSelf]
     private async Task DeleteSelf([Inject] ITimeDal dal)
-        => await dal.DeleteAsync(ReadProperty(IdProperty));
+        => await dal.DeleteAsync(ReadProperty(IdProperty), ReadProperty(VersionProperty));
 
     private TimeEntryUpdate ToUpdate()
     {

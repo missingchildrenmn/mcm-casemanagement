@@ -295,10 +295,12 @@ else
         saveError = null;
         try
         {
+            var wasNew = vm.Model.IsNew;
             await vm.SaveAsync();
             if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
             {
-                offerHours = await TimeOfferAsync(vm.Model!.Id);
+                // Offered when the activity is recorded, not again on each correction.
+                offerHours = wasNew ? await TimeOfferAsync(vm.Model!.Id) : null;
                 if (offerHours is null)
                     Navigation.NavigateTo(BackUrl);
             }

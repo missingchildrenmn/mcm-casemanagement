@@ -128,6 +128,26 @@ public sealed class TimeTests
     }
 
     [TestMethod]
+    public async Task AStaleDeleteIsRefused()
+    {
+        var (worker, person) = await VolunteerAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        var id = await LogAsync(worker, person, 2m);
+
+        await using var workerHost = HostFor(await SignInAsync(worker));
+        var stale = await workerHost.GetDataPortal<TimeEntryEdit>().PortalFetchAsync(id);
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var e = await host.GetDataPortal<TimeEntryEdit>().PortalFetchAsync(id);
+            e.Hours = 3m;
+            _ = await e.SaveAsync();
+        }
+        stale.Delete();
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await stale.SaveAsync());
+        Assert.AreEqual(3m, (await SheetAsync(worker, person)).Total, "The Director's correction stays.");
+    }
+
+    [TestMethod]
     public async Task DirectorsEnterHoursForTeamMembersWithoutAccounts()
     {
         var director = await TestData.CreateUserAsync("director");

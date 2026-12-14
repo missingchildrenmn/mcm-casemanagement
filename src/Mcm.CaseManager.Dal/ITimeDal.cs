@@ -23,7 +23,8 @@ public interface ITimeDal
 
     Task<long> UpdateAsync(TimeEntryUpdate entry, CancellationToken ct = default);
 
-    Task DeleteAsync(Guid id, CancellationToken ct = default);
+    /// <summary>Removes the entry if it is still at <paramref name="version"/>.</summary>
+    Task DeleteAsync(Guid id, long version, CancellationToken ct = default);
 
     /// <summary>
     /// VOL-4: what to offer after an activity is saved: its duration in hours when the user recorded

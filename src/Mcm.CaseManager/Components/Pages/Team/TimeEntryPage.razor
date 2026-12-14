@@ -100,7 +100,8 @@ else
     {
         get
         {
-            if (Back is { Length: > 0 } b && Uri.TryCreate(b, UriKind.Relative, out _) && !b.StartsWith('/') && !b.StartsWith('\\') && !b.Contains(':'))
+            // Only an inquiry's or a case's page, as the activity page sends: never anything off the site.
+            if (Back is { } b && System.Text.RegularExpressions.Regex.IsMatch(b, @"^(inquiries|cases)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z"))
                 return b;
             var person = vm.Model?.PersonId ?? PersonQuery;
             return person is { } p && p != Guid.Empty ? $"hours?person={p}" : "hours";
@@ -141,9 +142,9 @@ else
                     }
                     person = context.PersonId;
                 }
-                catch (DataPortalException ex)
+                catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
                 {
-                    loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+                    loadError = UiMessages.For(ex as DataPortalException, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
                     return;
                 }
             }
@@ -183,10 +184,20 @@ else
         saveError = null;
         try
         {
+            var id = vm.Model.Id;
             vm.Model.Delete();
             await vm.SaveAsync();
             if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
-                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            {
+                var error = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+                // Read it again, so a later Save is an edit and not this delete again.
+                confirmDelete = false;
+                await vm.RefreshAsync(async () => await EntryPortal.PortalFetchAsync(id));
+                if (vm.Model is null)
+                    loadError = error;
+                else
+                    saveError = error;
+            }
             else
                 Navigation.NavigateTo(BackUrl);
         }

@@ -2,7 +2,8 @@
 @*
     A number box for a decimal? CSLA property (such as hours); empty means no value. Text that
     isn't a number is passed to the object as -1, so the object's own rule marks it invalid and
-    Save stays disabled; the typed text stays in the box so it can be corrected.
+    Save stays disabled; the typed text stays in the box so it can be corrected. No group
+    separators: "1,5" is refused rather than read as 15.
 *@
 @if (Property.CanRead)
 {
@@ -39,7 +40,7 @@
             badText = null;
             if (string.IsNullOrWhiteSpace(value))
                 Property.Value = null;
-            else if (decimal.TryParse(value.Trim(), NumberStyles.Number, CultureInfo.CurrentCulture, out var n)
+            else if (decimal.TryParse(value.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.CurrentCulture, out var n)
                 && decimal.Round(n, 2) == n)
                 Property.Value = n;
             else

@@ -119,7 +119,7 @@ else
     private DateTime from;
     private DateTime to;
     private string? error;
-    private bool loading;
+    private bool loading = true;
     private (DateTime From, DateTime To) shown;
 
     protected override async Task OnInitializedAsync()
@@ -137,6 +137,7 @@ else
         catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             error = UiMessages.For(ex as DataPortalException, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            loading = false;
         }
     }
 
@@ -158,10 +159,14 @@ else
         sheet = null;
         error = null;
         if (person is null)
+        {
+            loading = false;
             return;
+        }
         if (to < from)
         {
             error = "The period ends before it starts.";
+            loading = false;
             return;
         }
         loading = true;
