@@ -1,6 +1,7 @@
 using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Audit;
+using Mcm.CaseManager.Business.Cases;
 using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Dal;
 using static Mcm.CaseManager.Tests.PeopleTests;
@@ -120,6 +121,23 @@ public sealed class TipSourceTests
             var q = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(tip);
             Assert.IsTrue(q.SourceHidden);
             Assert.IsTrue(string.IsNullOrEmpty(q.CallerName));
+
+            // A case opened from it doesn't name the protected caller as its reporting party.
+            var intakeRecord = await host.GetDataPortal<IntakeEdit>().PortalCreateAsync(tip);
+            intakeRecord.Decision = IntakeDecisions.Accept;
+            intakeRecord.Reason = "Meets MCM's criteria.";
+            await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+            {
+                intakeRecord.OpeningCategoryId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                    "SELECT id FROM mcm.case_category WHERE NOT retired ORDER BY sort_order, name LIMIT 1", null));
+                await s.CommitAsync();
+            }
+            intakeRecord.MissingSince = DateTime.Today.AddDays(-3);
+            intakeRecord.ReportedOn = DateTime.Today.AddDays(-2);
+            intakeRecord = await intakeRecord.SaveAsync();
+            await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+            Assert.AreEqual(0, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM mcm.case_participant WHERE case_id = @caseId AND role = 'reporting_party'", new { caseId = intakeRecord.CaseId }));
         }
     }
 }

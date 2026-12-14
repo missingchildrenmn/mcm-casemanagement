@@ -68,7 +68,7 @@ else
                     {
                         @* TIP-2: kept as it is; this user may not see or change it. *@
                         <p class="protected-source"><span class="badge text-bg-warning">Protected source</span>
-                            <span class="text-muted small">Only Directors and the case workers working this tip can see who gave it.</span></p>
+                            <span class="text-muted small">Who gave this tip is protected: you can't see it.</span></p>
                     }
                     else
                     {
@@ -151,7 +151,7 @@ else
                 <TextField Property="vm.GetPropertyInfo(() => t.InformationWhere, TipKey)" Rows="2" />
                 @* TIP-2: who may see the caller. *@
                 <CheckField Property="vm.GetPropertyInfo(() => t.SourceProtected, TipKey)"
-                            Hint="The caller's name, phone and person record are then seen only by Directors, the intake team during the tip's intake window, and after that the case workers with edit access to the tip's cases. The tip won't show in the caller's history for anyone else." />
+                            Hint="The caller's name, phone and person record are then seen only by Directors, the intake team during the tip's intake window, and after it by case workers: all of them while the tip has no case, then only those with edit access to one of its cases. The tip won't show in the caller's history for anyone else, and the caller won't be added to a case opened from it." />
                 <div class="row g-3">
                     <ChoiceField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.Verification, TipKey)" Items="InquiryValues.Verification" />
                     <LookupField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.FollowUpUserId, TipKey)" Items="users"
