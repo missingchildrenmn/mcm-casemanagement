@@ -6,7 +6,10 @@ namespace Mcm.CaseManager.Dal.Postgres;
 
 /// <summary>
 /// Professionals (PRO-1, PRO-4 to PRO-7). Reading needs the intake role, checked in SQL; no
-/// query here joins a case table (PRO-7).
+/// query here joins a case table (PRO-7). Connections and general notes are work information
+/// shared with everyone who uses the directory (PRO-5, PRO-6), so they show for a protected
+/// person too (TEAM-8); what follows the person rules is their non-work contact details and
+/// anything about them as a client (PRO-7).
 /// </summary>
 public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDal
 {
@@ -139,7 +142,9 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.person p
                                 WHERE p.id = @personId AND p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
-                                  AND mcm.is_professional(p.id))
+                                  AND mcm.is_professional(p.id)
+                                  -- Nobody writes about themselves (TEAM-11).
+                                  AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = @userId AND u.person_id = p.id))
                 """, new { personId, userId = s.UserId }, ct)))
             throw new RecordNotFoundException("That professional doesn't exist, or you can't see them.");
         var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
@@ -208,8 +213,10 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
             SELECT c.person_id AS "PersonId", c.person_organization_id AS "PersonOrganizationId", c.kind AS "Kind", c.value AS "Value"
               FROM mcm.contact_method c
              WHERE c.person_id = ANY(@ids) AND c.person_organization_id IS NOT NULL AND c.is_current AND c.safety <> 'unsafe'
+               -- For a protected person (TEAM-9), only what the team directory shows: phones and emails.
+               AND (c.kind IN ('phone', 'email') OR mcm.can_see_client_data(@userId, c.person_id))
              ORDER BY c.is_preferred DESC, c.kind, c.value
-            """, new { ids }, ct))).ToList();
+            """, new { ids, userId = s.UserId }, ct))).ToList();
         var notes = (await s.Connection.QueryAsync<NoteRow>(s.Command($"""
             SELECT {NoteColumns} FROM mcm.professional_note n JOIN mcm.app_user u ON u.id = n.written_by
              WHERE n.person_id = ANY(@ids) ORDER BY n.written_at DESC

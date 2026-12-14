@@ -183,6 +183,9 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
 
     public partial long Version { get; private set; }
 
+    /// <summary>The user may change the person's connections.</summary>
+    public partial bool CanEdit { get; private set; }
+
     public partial ConnectionChoiceList Organizations { get; private set; }
     public partial ConnectionChoiceList Types { get; private set; }
 
@@ -211,6 +214,7 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
         if (person is null || !person.CanEdit)
             throw new RecordNotFoundException("That person doesn't exist, or you can't change their record.");
         LoadProperty(PersonIdProperty, personId);
+        LoadProperty(CanEditProperty, true);
         LoadProperty(OrganizationIdProperty, null);
         LoadProperty(TitleProperty, null);
         LoadProperty(ProfessionalTypeIdProperty, null);
@@ -235,6 +239,7 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
         LoadProperty(FromOnProperty, data.FromOn?.ToDateTime(TimeOnly.MinValue));
         LoadProperty(ToOnProperty, data.ToOn?.ToDateTime(TimeOnly.MinValue));
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(CanEditProperty, (await dal.GetForPersonAsync(data.PersonId))?.CanEdit == true);
         await LoadChoicesAsync(dal, choicePortal, id);
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();

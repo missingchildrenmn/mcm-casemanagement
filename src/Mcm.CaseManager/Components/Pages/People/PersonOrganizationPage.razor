@@ -29,7 +29,12 @@ else
     var m = vm.Model;
     <h1>@(m.IsNew ? "Add an organization connection" : "Organization connection")</h1>
     <p class="text-muted"><a href="people/@m.PersonId">Back to the person</a></p>
+    @if (!m.CanEdit)
+    {
+        <div class="alert alert-info" role="note">You can see this connection but not change it.</div>
+    }
     <form class="connection-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanEdit)">
         <div class="row g-3">
             <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.OrganizationId)" Items="m.Organizations.Choices" EmptyText="Choose…" />
             <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.ProfessionalTypeId)" Items="m.Types.Choices" EmptyText="Not given" />
@@ -52,10 +57,11 @@ else
         {
             <div class="alert alert-danger" role="alert">@saveError</div>
         }
+        </fieldset>
         <div class="form-actions">
-            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            <button type="submit" class="btn btn-primary" disabled="@(!m.CanEdit || !vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             <a class="btn btn-outline-secondary" href="people/@m.PersonId">Cancel</a>
-            @if (!m.IsNew)
+            @if (!m.IsNew && m.CanEdit)
             {
                 @if (confirmingDelete)
                 {
