@@ -220,6 +220,12 @@ public static class AlertKinds
 
     /// <summary>The match check found a possible connection between two people (LINK-2); Directors only.</summary>
     public const string PossibleMatch = "possible_match";
+
+    /// <summary>Someone asked the Directors to designate a person as a PEP (PEP-1); linked to the person.</summary>
+    public const string PepRequest = "pep_request";
+
+    /// <summary>A PEP was linked to a case or an inquiry (PEP-5); linked to the link, which names the cases.</summary>
+    public const string PepLinked = "pep_linked";
 }
 
 public sealed record AlertData(
@@ -229,4 +235,6 @@ public sealed record AlertData(
     Guid? RecordId,
     string? RecordLabel,
     DateTime RaisedAt,
-    DateTime? ReadAt);
+    DateTime? ReadAt,
+    Guid? PersonId = null,
+    IReadOnlyList<Guid>? LookedUpCaseIds = null);

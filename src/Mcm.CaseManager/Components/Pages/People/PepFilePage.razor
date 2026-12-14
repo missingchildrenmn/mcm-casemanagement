@@ -1,0 +1,189 @@
+@page "/people/{Id:guid}/pep"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepFile> FilePortal
+@inject IDataPortal<PepDesignationCommand> DesignatePortal
+
+@* PEP-2, PEP-6: the PEP file. Directors see all of it; case workers assigned to a linked case see
+   the linked cases' numbers, categories, status and leads (never what is inside a case they
+   aren't on). Every view is logged (PEP-9). *@
+
+<PageTitle>PEP file · MCM Case Manager</PageTitle>
+
+@if (error is not null)
+{
+    <h1>PEP file</h1>
+    <div class="alert alert-warning">@error</div>
+    <a href="people/@Id">Back to the person</a>
+}
+else if (file is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0 me-auto">PEP file: @file.Name</h1>
+        <span class="badge @(file.IsOpen ? "text-bg-warning" : "text-bg-secondary")">@(file.IsOpen ? "Designated" : "Designation closed")</span>
+    </div>
+    <p class="text-muted small">
+        Being a previously encountered person says nothing about guilt. To learn more about a case you aren't on, contact its lead.
+    </p>
+
+    <section class="mb-4 pep-designations">
+        <h2 class="h5">Designation</h2>
+        <ul class="list-unstyled">
+            @foreach (var d in file.Designations)
+            {
+                <li class="mb-2">
+                    Designated @AccessText.When(d.DesignatedAt)@(d.DesignatedBy is null ? "" : $" by {d.DesignatedBy}")@(d.Reason is null ? "" : $": {d.Reason}")
+                    @if (d.ClosedAt is { } closedAt)
+                    {
+                        <div class="small text-muted">Closed @AccessText.When(closedAt)@(d.ClosedBy is null ? "" : $" by {d.ClosedBy}")@(d.CloseReason is null ? "" : $": {d.CloseReason}")</div>
+                    }
+                </li>
+            }
+        </ul>
+        @if (changeError is not null)
+        {
+            <div class="alert alert-warning">@changeError</div>
+        }
+        @if (file.Full)
+        {
+            @if (closing)
+            {
+                <div class="border rounded p-2 pep-close">
+                    <label class="form-label small" for="pep-close-reason">@(file.IsOpen ? "Why the designation is closed" : "Why this person is designated again")</label>
+                    <input id="pep-close-reason" class="form-control form-control-sm mb-2" maxlength="2000" @bind="reason" @bind:event="oninput" />
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason))" @onclick="ChangeAsync">
+                        @(file.IsOpen ? "Close the designation" : "Designate again")
+                    </button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => closing = false">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm pep-change" @onclick="() => closing = true">
+                    @(file.IsOpen ? "Close the designation…" : "Designate again…")
+                </button>
+            }
+        }
+    </section>
+
+    <section class="mb-4 pep-cases">
+        <h2 class="h5">Cases</h2>
+        @if (file.Cases.Count == 0)
+        {
+            <p class="text-muted">None.</p>
+        }
+        else
+        {
+            <table class="table table-sm">
+                <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Lead</th><th>Their part</th></tr></thead>
+                <tbody>
+                    @foreach (var c in file.Cases)
+                    {
+                        <tr @key="c.CaseId">
+                            <td>
+                                @if (c.CanOpen)
+                                {
+                                    <a href="cases/@c.CaseId">@c.Number</a>
+                                }
+                                else
+                                {
+                                    @c.Number
+                                }
+                            </td>
+                            <td>@(c.Category ?? "—")</td>
+                            <td>@(c.IsOpen ? "Open" : "Closed")</td>
+                            <td>@(c.Lead ?? "none")</td>
+                            <td>@Roles(c.Roles)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="mb-4 pep-inquiries">
+        <h2 class="h5">Inquiries and tips</h2>
+        @if (file.Inquiries.Count == 0)
+        {
+            <p class="text-muted">@(file.Full ? "None." : "None that you can see.")</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var i in file.Inquiries)
+                {
+                    <li @key="i.InquiryId">
+                        <a href="inquiries/@i.InquiryId">@i.Number</a>
+                        <span class="text-muted small"> · @i.Type · @AccessText.When(i.ReceivedAt) · @Roles(i.Role)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <p><a href="people/@Id">Back to the person</a></p>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private PepFile? file;
+    private string? error;
+    private string? changeError;
+    private bool closing;
+    private bool busy;
+    private string? reason;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            file = await FilePortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            file = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task ChangeAsync()
+    {
+        if (file is null)
+            return;
+        busy = true;
+        changeError = null;
+        try
+        {
+            _ = await DesignatePortal.PortalExecuteAsync(Id, !file.IsOpen, reason ?? "");
+            closing = false;
+            reason = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            changeError = UiMessages.For(ex, "The designation couldn't be changed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Roles(string roles) => string.Join(", ", roles.Split(',', StringSplitOptions.RemoveEmptyEntries)
+        .Select(r => r switch
+        {
+            "caller" => "caller",
+            "subject" => "subject",
+            "tip" => "in a tip",
+            _ => ParticipantRoles.DisplayName(r).ToLowerInvariant(),
+        }));
+}

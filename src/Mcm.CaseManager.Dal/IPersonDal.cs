@@ -92,7 +92,8 @@ public sealed record PersonSearchData(
     bool InterpreterNeeded,
     string MatchedOn,
     string? MatchedText,
-    double Score);
+    double Score,
+    bool IsPep = false);
 
 public sealed record DuplicateCheckData(
     Guid? ExcludePersonId,
@@ -109,7 +110,8 @@ public sealed record PersonDuplicateData(
     DateTime? BirthDate,
     int? BirthYear,
     double NameScore,
-    string Reasons);
+    string Reasons,
+    bool IsPep = false);
 
 /// <summary>Someone else saved the record after it was read (data-model.md "Conventions").</summary>
 public sealed class ConcurrencyException(string message) : Exception(message);

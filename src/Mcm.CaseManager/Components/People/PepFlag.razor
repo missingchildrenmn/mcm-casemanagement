@@ -1,0 +1,24 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PepStatus> StatusPortal
+
+@* PEP-6: the intake team and case workers see that a person on an inquiry is a PEP, not the file. *@
+<PepBadge IsPep="isPep" />
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    private bool isPep;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            isPep = (await StatusPortal.PortalFetchAsync(PersonId)).IsPep;
+        }
+        catch (DataPortalException)
+        {
+            // A flag the user can't be shown is simply not shown.
+            isPep = false;
+        }
+    }
+}
