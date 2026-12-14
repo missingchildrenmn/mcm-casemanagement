@@ -966,9 +966,13 @@ count from 1 up to one less than the `report_min_count` setting (default 3, 2 to
 "<N", and a row or column with exactly one hidden count also withholds its next smallest ("–"),
 repeated until nothing changes. The tag report (RPT-6) counts each case once per tag, a tag
 including the tags below it, by the tags at closure (cases closed in the period; tags removed at
-closure don't count) or by any tag applied during the case (cases open at any time in the period);
-its counts are hidden when small but not cross-checked between a tag and the tags below it, since a
-case can carry several of them. Every run is logged as a report and every CSV as an export.
+closure don't count) or by any tag applied during the case (cases open at any time in the period).
+A parent tag and the tags below it are checked as a line: with exactly one hidden child, the next
+smallest child is withheld, or the parent itself when no other child has a count. Counts shared
+between tables are kept consistent: a closing category hidden in "cases closed" is withheld in the
+opening-and-closing table, and tips received are counted once, under inquiries by type. Only tables
+whose total means something show one (not task timeliness or tips passed on), and only those are
+checked against their total. Every run is logged as a report and every CSV as an export.
 
 ## Mapping from MCM's planning document
 

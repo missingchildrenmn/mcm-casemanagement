@@ -24,6 +24,24 @@ public sealed class StatisticsTests
         CollectionAssert.AreEqual(new[] { true, true, true, true }, twoWay);
     }
 
+    [TestMethod]
+    public void ASmallTagCantBeWorkedOutFromTheTagAboveIt()
+    {
+        Guid p = Guid.NewGuid(), a = Guid.NewGuid(), b = Guid.NewGuid(), q = Guid.NewGuid(), c = Guid.NewGuid();
+        TagCountData[] tags =
+        [
+            new(p, null, "P", 1, 6), new(a, p, "P › A", 2, 1), new(b, p, "P › B", 2, 5),
+            // Q's only counted child is small: Q itself is withheld (Q - 0 = the child).
+            new(q, null, "Q", 1, 4), new(c, q, "Q › C", 2, 2), new(Guid.NewGuid(), q, "Q › D", 2, 0),
+        ];
+        var hidden = TagSuppression.Suppress(tags, 3);
+        CollectionAssert.AreEquivalent(new[] { a, b, c, q }, hidden.ToArray());
+
+        // A table with no total withholds nothing beyond its small counts.
+        CollectionAssert.AreEqual(new[] { true, false, false },
+            SmallCounts.Suppress([("on_time", "", 1), ("late", "", 10), ("overdue", "", 4)], 3, checkColumns: false));
+    }
+
     /// <summary>Cases opened in a year no other test uses.</summary>
     private static async Task<int> BackdatedYearAsync(int cases, string category, int year)
     {

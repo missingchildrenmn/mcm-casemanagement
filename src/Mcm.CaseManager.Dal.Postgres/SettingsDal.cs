@@ -13,6 +13,11 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
     public const int MinReportMinCount = 2;
     public const int MaxReportMinCount = 10;
 
+    /// <summary>The stored smallest count, or 3 when it is missing or out of range (the same everywhere).</summary>
+    public static int ReportMinCount(string? value)
+        => int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v)
+           && v is >= MinReportMinCount and <= MaxReportMinCount ? v : 3;
+
     public async Task<SettingsData> GetAsync(CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
@@ -29,7 +34,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             string.Equals(values.GetValueOrDefault("second_factor_skip_mcm_tenant")?.Trim(), "true", StringComparison.OrdinalIgnoreCase),
             // On unless set to false: closing without approval is the exception (CASE-7).
             !string.Equals(values.GetValueOrDefault("closure_needs_approval")?.Trim(), "false", StringComparison.OrdinalIgnoreCase),
-            Parse(values.GetValueOrDefault("report_min_count"), 3));
+            ReportMinCount(values.GetValueOrDefault("report_min_count")));
     }
 
     public async Task UpdateAsync(SettingsData settings, CancellationToken ct = default)

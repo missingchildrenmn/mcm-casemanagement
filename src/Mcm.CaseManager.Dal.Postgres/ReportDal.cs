@@ -16,9 +16,10 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         WITH case_age AS (
             SELECT c.id,
                    CASE WHEN count(cp.id) = 0 THEN 'Not recorded'
+                        -- Checked first: bool_and skips an unknown age.
+                        WHEN bool_or(a.grp IS NULL) THEN 'Age not known'
                         WHEN bool_and(a.grp = 'adult') THEN 'Adult'
                         WHEN bool_and(a.grp = 'minor') THEN 'Minor'
-                        WHEN bool_or(a.grp IS NULL) THEN 'Age not known'
                         ELSE 'Adults and minors' END AS age
               FROM mcm.case_file c
               LEFT JOIN mcm.case_participant cp ON cp.case_id = c.id AND cp.role = 'subject'
@@ -31,7 +32,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
          GROUP BY t.id HAVING NOT t.retired OR count(i.id) > 0
         UNION ALL
         SELECT 'inquiries_channel', coalesce(i.channel, 'not_recorded'), NULL,
-               array_position(ARRAY['phone', 'email', 'web', 'in_person', 'other'], i.channel), count(*)::int
+               coalesce(array_position(ARRAY['phone', 'email', 'web', 'in_person', 'other'], i.channel), 6), count(*)::int
           FROM mcm.inquiry i WHERE (i.received_at {Local}
          GROUP BY i.channel
         UNION ALL
@@ -82,10 +83,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
           LEFT JOIN mcm.referral r ON r.status = s.status AND r.referred_on BETWEEN @from::date AND @to::date
          GROUP BY s.status, s.ord
         UNION ALL
-        SELECT 'tips', 'received', NULL, 1, count(i.id)::int
-          FROM mcm.inquiry i JOIN mcm.inquiry_type t ON t.id = i.type_id AND t.code = 'tip'
-         WHERE (i.received_at {Local}
-        UNION ALL
+        -- Tips received are inquiries of type tip, counted in inquiries_type.
         SELECT 'tips', 'passed_to_agency', NULL, 2, count(a.id)::int
           FROM mcm.activity a JOIN mcm.activity_type t ON t.id = a.type_id AND t.code = 'passed_to_agency'
          WHERE (a.occurred_at {Local}
@@ -132,7 +130,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
               FROM tagged JOIN up ON up.tag_id = tagged.tag_id
              GROUP BY up.ancestor_id
         )
-        SELECT t.id AS "TagId", mcm.tag_path(t.id) AS "Path",
+        SELECT t.id AS "TagId", t.parent_id AS "ParentId", mcm.tag_path(t.id) AS "Path",
                (SELECT count(*) FROM up WHERE up.tag_id = t.id)::int AS "Depth",
                coalesce(c.n, 0) AS "Count"
           FROM mcm.tag t LEFT JOIN counts c ON c.tag_id = t.id
@@ -168,7 +166,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         var rows = await s.Connection.QueryAsync<TagRow>(s.Command(TagSql,
             new { from = Date(from), to = Date(to), mode }, ct));
         await s.CommitAsync(ct);
-        return new TagCountsData(min.Value, [.. rows.Select(r => new TagCountData(r.TagId, r.Path, r.Depth, r.Count))]);
+        return new TagCountsData(min.Value, [.. rows.Select(r => new TagCountData(r.TagId, r.ParentId, r.Path, r.Depth, r.Count))]);
     }
 
     /// <summary>The smallest count shown (RPT-5), or null when the user may not run reports.</summary>
@@ -179,8 +177,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
             """, new { userId = s.UserId }, ct));
         if (!row.May)
             return null;
-        return int.TryParse(row.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v)
-               && v is >= SettingsDal.MinReportMinCount and <= SettingsDal.MaxReportMinCount ? v : 3;
+        return SettingsDal.ReportMinCount(row.Value);
     }
 
     private static object Period(DateOnly from, DateOnly to) => new { from = Date(from), to = Date(to) };
@@ -199,6 +196,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
     private sealed class TagRow
     {
         public Guid TagId { get; set; }
+        public Guid? ParentId { get; set; }
         public string Path { get; set; } = string.Empty;
         public int Depth { get; set; }
         public int Count { get; set; }

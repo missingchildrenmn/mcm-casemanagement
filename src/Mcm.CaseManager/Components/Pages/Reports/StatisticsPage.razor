@@ -157,8 +157,11 @@ else
         try
         {
             var f = (from.Date, to.Date, tagMode);
-            report = await ReportPortal.PortalFetchAsync(f.Item1, f.Item2, false);
-            tags = await TagPortal.PortalFetchAsync(f.Item1, f.Item2, f.tagMode, false);
+            // Both, then shown together, so an export is always of the period on screen.
+            var newReport = await ReportPortal.PortalFetchAsync(f.Item1, f.Item2, false);
+            var newTags = await TagPortal.PortalFetchAsync(f.Item1, f.Item2, f.tagMode, false);
+            report = newReport;
+            tags = newTags;
             shown = f;
             shownMode = f.tagMode;
         }

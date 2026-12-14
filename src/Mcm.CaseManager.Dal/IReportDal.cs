@@ -47,6 +47,6 @@ public sealed record StatCount(string Table, string Row, string? Column, int Sor
 public sealed record StatisticsData(int MinCount, IReadOnlyList<StatCount> Counts);
 
 /// <param name="Count">Cases with the tag or any tag below it, each counted once.</param>
-public sealed record TagCountData(Guid TagId, string Path, int Depth, int Count);
+public sealed record TagCountData(Guid TagId, Guid? ParentId, string Path, int Depth, int Count);
 
 public sealed record TagCountsData(int MinCount, IReadOnlyList<TagCountData> Tags);

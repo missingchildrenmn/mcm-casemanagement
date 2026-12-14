@@ -25,14 +25,16 @@ public static class SmallCounts
 
     /// <summary>
     /// Which cells of a table to hide. Cells are (row, column, count); a one-way table has one
-    /// column. Every row and every column whose total is known or shown elsewhere is checked.
+    /// column. Every row is checked, and every column when <paramref name="checkColumns"/> (its
+    /// total is shown here or elsewhere). <paramref name="forced"/> cells are hidden whatever their count.
     /// </summary>
-    public static bool[] Suppress(IReadOnlyList<(string Row, string Column, int Count)> cells, int min)
+    public static bool[] Suppress(IReadOnlyList<(string Row, string Column, int Count)> cells, int min,
+        bool checkColumns = true, IReadOnlySet<int>? forced = null)
     {
         ArgumentNullException.ThrowIfNull(cells);
-        var hidden = cells.Select(c => IsSmall(c.Count, min)).ToArray();
+        var hidden = cells.Select((c, i) => IsSmall(c.Count, min) || forced?.Contains(i) == true).ToArray();
         var lines = cells.Select((c, i) => (Key: "r:" + c.Row, i))
-            .Concat(cells.Select((c, i) => (Key: "c:" + c.Column, i)))
+            .Concat(checkColumns ? cells.Select((c, i) => (Key: "c:" + c.Column, i)) : [])
             .GroupBy(x => x.Key, x => x.i)
             .Where(g => g.Count() > 1)
             .Select(g => g.ToArray())

@@ -61,19 +61,42 @@ public partial class StatTableInfo : ReadOnlyBase<StatTableInfo>
     public partial string? Total { get; private set; }
 
     [FetchChild]
-    private async Task FetchChild(string key, IReadOnlyList<StatCount> counts, int min, [Inject] IChildDataPortal<StatRowList> rowsPortal)
+    private async Task FetchChild(StatTableShown shown, [Inject] IChildDataPortal<StatRowList> rowsPortal)
     {
-        var twoWay = counts.Any(c => c.Column is not null);
+        LoadProperty(KeyProperty, shown.Key);
+        LoadProperty(TitleProperty, StatisticsText.Title(shown.Key));
+        LoadProperty(IsTwoWayProperty, shown.TwoWay);
+        LoadProperty(RowsProperty, await rowsPortal.FetchChildAsync(shown.Rows));
+        LoadProperty(TotalProperty, shown.Total);
+    }
+}
+
+/// <summary>A table as it is shown: small counts hidden (RPT-5).</summary>
+/// <param name="HiddenRows">The rows (as stored, not as shown) hidden or withheld.</param>
+public sealed record StatTableShown(string Key, bool TwoWay, IReadOnlyList<(string Label, string? Column, string Value)> Rows, string? Total,
+    IReadOnlySet<string> HiddenRows)
+{
+    /// <summary>
+    /// Hides a table's small counts. A total is shown only where it means something; a one-way
+    /// table's counts are checked against it only then. <paramref name="hiddenColumns"/> are columns
+    /// whose total is hidden in another table: their counts are withheld here too, or they would add
+    /// back up to it.
+    /// </summary>
+    public static StatTableShown Make(string key, IReadOnlyList<StatCount> counts, int min, IReadOnlySet<string>? hiddenColumns = null)
+    {
+        var twoWay = key == ReportTables.OpeningVsClosing;
+        var hasTotal = !twoWay && key is not (ReportTables.TaskTimeliness or ReportTables.Tips);
         var ordered = counts.OrderBy(c => c.Sort).ThenBy(c => StatisticsText.Row(key, c.Row), StringComparer.CurrentCulture).ToList();
-        var hidden = SmallCounts.Suppress([.. ordered.Select(c => (c.Row, c.Column ?? string.Empty, c.Count))], min);
-        LoadProperty(KeyProperty, key);
-        LoadProperty(TitleProperty, StatisticsText.Title(key));
-        LoadProperty(IsTwoWayProperty, twoWay);
+        var forced = ordered.Select((c, i) => (c, i))
+            .Where(x => x.c.Count > 0 && x.c.Column is not null && hiddenColumns?.Contains(x.c.Column) == true)
+            .Select(x => x.i).ToHashSet();
+        var hidden = SmallCounts.Suppress([.. ordered.Select(c => (c.Row, c.Column ?? string.Empty, c.Count))], min,
+            checkColumns: twoWay || hasTotal, forced: forced);
         // A two-way table lists only the pairs that happened.
-        LoadProperty(RowsProperty, await rowsPortal.FetchChildAsync((IReadOnlyList<(string, string?, string)>)
-            [.. ordered.Select((c, i) => (c, i)).Where(x => !twoWay || x.c.Count > 0)
-                .Select(x => (StatisticsText.Row(key, x.c.Row), x.c.Column, SmallCounts.Show(x.c.Count, min, hidden[x.i])))]));
-        LoadProperty(TotalProperty, twoWay || key == ReportTables.TaskTimeliness ? null : SmallCounts.Show(counts.Sum(c => c.Count), min));
+        IReadOnlyList<(string, string?, string)> rows = [.. ordered.Select((c, i) => (c, i)).Where(x => !twoWay || x.c.Count > 0)
+            .Select(x => (StatisticsText.Row(key, x.c.Row), x.c.Column, SmallCounts.Show(x.c.Count, min, hidden[x.i])))];
+        return new StatTableShown(key, twoWay, rows, hasTotal ? SmallCounts.Show(counts.Sum(c => c.Count), min) : null,
+            ordered.Where((c, i) => hidden[i]).Select(c => c.Row).ToHashSet(StringComparer.Ordinal));
     }
 }
 
@@ -84,8 +107,13 @@ public partial class StatTableList : ReadOnlyListBase<StatTableList, StatTableIn
     {
         using (LoadListMode)
         {
+            // A closing category hidden in its own table is withheld in the two-way table too, or
+            // its counts there would add back up to it.
+            var closed = StatTableShown.Make(ReportTables.CasesClosedByCategory, [.. counts.Where(c => c.Table == ReportTables.CasesClosedByCategory)], min);
             foreach (var key in StatisticsText.Order)
-                Add(await childPortal.FetchChildAsync(key, (IReadOnlyList<StatCount>)[.. counts.Where(c => c.Table == key)], min));
+                Add(await childPortal.FetchChildAsync(key == ReportTables.CasesClosedByCategory ? closed
+                    : StatTableShown.Make(key, [.. counts.Where(c => c.Table == key)], min,
+                        key == ReportTables.OpeningVsClosing ? closed.HiddenRows : null)));
         }
         IsReadOnly = true;
     }
@@ -150,11 +178,11 @@ public partial class TagCountInfo : ReadOnlyBase<TagCountInfo>
     public partial string Value { get; private set; }
 
     [FetchChild]
-    private void FetchChild(TagCountData data, int min)
+    private void FetchChild(TagCountData data, string value)
     {
         LoadProperty(PathProperty, data.Path);
         LoadProperty(DepthProperty, data.Depth);
-        LoadProperty(ValueProperty, SmallCounts.Show(data.Count, min));
+        LoadProperty(ValueProperty, value);
     }
 }
 
@@ -180,10 +208,11 @@ public partial class TagReport : ReadOnlyListBase<TagReport, TagCountInfo>
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetTagCountsAsync(start, end, mode)
             ?? throw new Csla.Security.SecurityException("Reports are for Directors and Reporters.");
+        var hidden = TagSuppression.Suppress(data.Tags, data.MinCount);
         using (LoadListMode)
         {
             foreach (var tag in data.Tags)
-                Add(await childPortal.FetchChildAsync(tag, data.MinCount));
+                Add(await childPortal.FetchChildAsync(tag, SmallCounts.Show(tag.Count, data.MinCount, hidden.Contains(tag.TagId))));
         }
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(forExport ? AccessAction.Export : AccessAction.Report, RecordType: "statistics",
@@ -197,6 +226,39 @@ public partial class TagReport : ReadOnlyListBase<TagReport, TagCountInfo>
         foreach (var t in this)
             csv.Append(Csv.Field(t.Path)).Append(',').Append(Csv.Field(t.Value)).Append("\r\n");
         return csv.ToString();
+    }
+}
+
+/// <summary>
+/// RPT-5 for the tag report: a tag's small count is hidden, and so that it can't be worked out
+/// from the tag above it, a parent with exactly one hidden child withholds its next smallest
+/// child, or the parent itself when no other child has a count. Repeated up the tree.
+/// </summary>
+public static class TagSuppression
+{
+    public static HashSet<Guid> Suppress(IReadOnlyList<TagCountData> tags, int min)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        var hidden = tags.Where(t => SmallCounts.IsSmall(t.Count, min)).Select(t => t.TagId).ToHashSet();
+        var children = tags.Where(t => t.ParentId is not null).GroupBy(t => t.ParentId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+        var byId = tags.ToDictionary(t => t.TagId);
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var (parentId, kids) in children)
+            {
+                if (kids.Count(k => hidden.Contains(k.TagId)) != 1)
+                    continue;
+                var next = kids.Where(k => !hidden.Contains(k.TagId) && k.Count > 0).OrderBy(k => k.Count).ThenBy(k => k.Path, StringComparer.Ordinal).FirstOrDefault();
+                if (next is not null)
+                    changed |= hidden.Add(next.TagId);
+                else if (byId.TryGetValue(parentId, out var parent) && parent.Count > 0)
+                    changed |= hidden.Add(parentId);
+            }
+        }
+        while (changed);
+        return hidden;
     }
 }
 
@@ -252,7 +314,7 @@ public static class StatisticsText
         ReportTables.ActivitiesByType => "Activities by type",
         ReportTables.ReferralsByAgency => "Referrals by agency",
         ReportTables.ReferralsByStatus => "Referrals by status",
-        ReportTables.Tips => "Tips",
+        ReportTables.Tips => "Tips passed to an agency (received tips are under inquiries by type)",
         ReportTables.InterpretersByLanguage => "Interpreter use by language",
         ReportTables.TaskTimeliness => "Follow-up tasks with a due date",
         _ => key,
@@ -273,8 +335,7 @@ public static class StatisticsText
         (ReportTables.ReferralsByStatus, "accepted") => "Accepted",
         (ReportTables.ReferralsByStatus, "declined") => "Declined",
         (ReportTables.ReferralsByStatus, "completed") => "Completed",
-        (ReportTables.Tips, "received") => "Received",
-        (ReportTables.Tips, "passed_to_agency") => "Passed to an agency (times)",
+        (ReportTables.Tips, "passed_to_agency") => "Times a tip was passed to an agency",
         (ReportTables.TaskTimeliness, "on_time") => "Done on time (in the period)",
         (ReportTables.TaskTimeliness, "late") => "Done late (in the period)",
         (ReportTables.TaskTimeliness, "overdue") => "Open and overdue (today)",
