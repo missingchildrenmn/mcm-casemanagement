@@ -16,6 +16,9 @@ public interface IFindingDal
 
     Task<(Guid Id, long Version)> AddAsync(FindingUpdate finding, CancellationToken ct = default);
     Task<long> UpdateAsync(FindingUpdate finding, CancellationToken ct = default);
+
+    /// <summary>Who may be named as having checked: active case workers and Directors, plus <paramref name="current"/>.</summary>
+    Task<IReadOnlyList<LookupData>> ListCheckersAsync(Guid? current, CancellationToken ct = default);
 }
 
 public static class FindingValues

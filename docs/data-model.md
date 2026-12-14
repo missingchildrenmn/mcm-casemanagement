@@ -487,7 +487,7 @@ checked by (the user who recorded it), checked on, notes. Seen by whoever sees t
 changed by whoever may change it (mcm.can_see_finding, mcm.can_edit_finding); no query
 outside the case reads this table (BGC-1 to BGC-6). Findings are corrected, never deleted, and a
 participant with findings can't be taken off the case. Copies of the records found are files with
-	eam_kind 'finding', seen with the case like a consent form's (BGC-4); their label names the
+`team_kind` 'finding', seen with the case like a consent form's (BGC-4); their label names the
 case, not the person. The case timeline lists each finding on its checked-on date.
 
 **external_reference**: case, kind (law-enforcement report, NCIC, NCMEC, NamUs, other), agency,

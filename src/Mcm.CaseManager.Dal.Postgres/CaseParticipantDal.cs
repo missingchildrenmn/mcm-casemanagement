@@ -131,7 +131,10 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, caseId, ct);
         await EnsureKeepsConsentPeopleAsync(s, caseId, participantId, null, ct);
-        // BGC-1: findings belong to the participation; it stays while it has any.
+        // BGC-1: findings belong to the participation; it stays while it has any. The lock makes a
+        // finding being saved at the same moment wait, or be seen here.
+        await s.Connection.ExecuteAsync(s.Command(
+            "SELECT 1 FROM mcm.case_participant WHERE id = @participantId FOR UPDATE", new { participantId }, ct));
         if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT EXISTS (SELECT 1 FROM mcm.background_finding WHERE case_participant_id = @participantId)", new { participantId }, ct)))
             throw new ChangeRefusedException("This person has background findings on this case, so they stay on it. Set an end date on their part instead.");

@@ -61,13 +61,13 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
                    f.record_number AS "RecordNumber", f.record_date AS "RecordDate", f.description AS "Description",
                    f.disposition AS "Disposition", f.matched_on AS "MatchedOn", f.match_confidence AS "MatchConfidence",
                    f.checked_by AS "CheckedById", u.display_name AS "CheckedByName", f.checked_on AS "CheckedOn", f.notes AS "Notes",
-                   {FileCountSql} AS "FileCount", mcm.can_edit_case(@userId, f.case_id) AS "CanEdit", f.xmin::text::bigint AS "Version"
+                   {FileCountSql} AS "FileCount", mcm.can_edit_finding(@userId, f.id) AS "CanEdit", f.xmin::text::bigint AS "Version"
               FROM mcm.background_finding f
               JOIN mcm.case_participant cp ON cp.id = f.case_participant_id
               JOIN mcm.case_file c ON c.id = f.case_id
               JOIN mcm.person p ON p.id = cp.person_id
               LEFT JOIN mcm.app_user u ON u.id = f.checked_by
-             WHERE f.id = @findingId AND mcm.can_see_case(@userId, f.case_id)
+             WHERE f.id = @findingId AND mcm.can_see_finding(@userId, f.id)
             """, new { findingId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return row is null ? null : new FindingData(row.Id,
@@ -136,13 +136,17 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
         return version.Value;
     }
 
-    /// <summary>The participation is on the case, and the user may change the case.</summary>
+    /// <summary>
+    /// The participation is on the case, and the user may change the case. Locks the participation
+    /// so it can't be taken off the case while the finding is saved.
+    /// </summary>
     private static async Task EnsureCanEditAsync(DbSession s, FindingUpdate f, CancellationToken ct)
     {
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
-                SELECT EXISTS (SELECT 1 FROM mcm.case_participant cp
-                                WHERE cp.id = @ParticipantId AND cp.case_id = @CaseId AND mcm.can_edit_case(@userId, cp.case_id))
-                """, new { f.ParticipantId, f.CaseId, userId = s.UserId }, ct)))
+        if (await s.Connection.QuerySingleOrDefaultAsync<bool?>(s.Command("""
+                SELECT true FROM mcm.case_participant cp
+                 WHERE cp.id = @ParticipantId AND cp.case_id = @CaseId AND mcm.can_edit_case(@userId, cp.case_id)
+                   FOR SHARE OF cp
+                """, new { f.ParticipantId, f.CaseId, userId = s.UserId }, ct)) is null)
             throw new RecordNotFoundException("That person isn't on this case, or you can't change the case.");
     }
 
@@ -156,6 +160,20 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
                     OR EXISTS (SELECT 1 FROM mcm.background_finding WHERE id = @findingId AND checked_by = @checker)
                 """, new { checker, findingId }, ct)))
             throw new ChangeRefusedException("Choose who checked from the list.");
+    }
+
+    public async Task<IReadOnlyList<LookupData>> ListCheckersAsync(Guid? current, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
+            SELECT u.id AS "Id", u.display_name AS "Name", NULL::text AS "Code"
+              FROM mcm.app_user u
+             WHERE (u.status = 'active' AND (mcm.user_has_role(u.id, 'case_worker') OR mcm.user_has_role(u.id, 'director')))
+                OR u.id = @current
+             ORDER BY u.display_name
+            """, new { current }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows];
     }
 
     private static FindingUpdate Check(FindingUpdate f)

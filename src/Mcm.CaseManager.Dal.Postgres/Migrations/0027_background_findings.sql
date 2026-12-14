@@ -88,7 +88,8 @@ AS $$
            END
 $$;
 
--- A finding's label never names the person: it is shown only where its case is seen.
+-- A finding's label never names the person: it is shown only where its case is seen. An
+-- unconfirmed one says it is a possible match wherever the label appears (BGC-2).
 CREATE OR REPLACE FUNCTION mcm.team_record_label(p_kind text, p_id uuid)
 RETURNS text
 LANGUAGE sql STABLE
@@ -99,7 +100,8 @@ AS $$
                                         FROM mcm.publicity x
                                         JOIN mcm.publicity_type pt ON pt.id = x.type_id
                                         JOIN mcm.case_file c ON c.id = x.case_id WHERE x.id = p_id)
-               WHEN 'finding' THEN (SELECT 'Background finding, case ' || c.number || ', checked ' || to_char(f.checked_on, 'YYYY-MM-DD')
+               WHEN 'finding' THEN (SELECT 'Background finding' || CASE WHEN f.match_confidence = 'confirmed' THEN '' ELSE ' (possible match)' END
+                                         || ', case ' || c.number || ', checked ' || to_char(f.checked_on, 'YYYY-MM-DD')
                                       FROM mcm.background_finding f
                                       JOIN mcm.case_file c ON c.id = f.case_id WHERE f.id = p_id)
                ELSE

@@ -1,6 +1,7 @@
 @page "/cases/{CaseId:guid}/participants/{ParticipantId:guid}/findings/new"
 @page "/findings/{FindingId:guid}"
-@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@* Intake sees a finding on a case it can see (BGC-3); only those who may change the case change it. *@
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker},{McmRoles.Intake}")]
 @using Mcm.CaseManager.Business.Cases
 @using Mcm.CaseManager.Business.Documents
 @using Mcm.CaseManager.Dal
@@ -69,6 +70,9 @@ else
             </fieldset>
             <div class="row g-3">
                 <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.MatchConfidence)" Items="FindingText.Confidence" EmptyText="Choose…" />
+            </div>
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.CheckedBy)" Items="m.Checkers.Choices" EmptyText="Choose…" />
                 <DateField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.CheckedOn)" />
             </div>
             @if (m.MatchConfidence is "likely" or "possible")
@@ -77,10 +81,6 @@ else
             }
             <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
         </fieldset>
-        @if (!m.IsNew)
-        {
-            <p class="small text-muted">Checked by @(m.CheckedByName ?? "—").</p>
-        }
 
         @if (saveError is not null)
         {

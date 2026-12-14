@@ -415,7 +415,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                        'Background finding: ' || CASE f.record_type WHEN 'criminal_case' THEN 'criminal case' WHEN 'arrest' THEN 'arrest'
                                                      WHEN 'warrant' THEN 'warrant' WHEN 'protection_order' THEN 'protection order'
                                                      WHEN 'registry_entry' THEN 'registry entry' ELSE 'other record' END,
-                       CASE f.match_confidence WHEN 'confirmed' THEN 'Confirmed match' WHEN 'likely' THEN 'Likely match' ELSE 'Possible match only' END,
+                       CASE f.match_confidence WHEN 'confirmed' THEN 'Confirmed match' WHEN 'likely' THEN 'Possible match: likely, not confirmed' ELSE 'Possible match only' END,
                        f.checked_by, f.id, 15
                   FROM mcm.background_finding f
                  WHERE f.case_id = @caseId

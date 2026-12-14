@@ -57,7 +57,7 @@ public sealed class FindingTests
 
         var f = await RecordAsync(host, caseId, participantId);
         f = await host.GetDataPortal<FindingEdit>().PortalFetchAsync(f.Id);
-        Assert.AreEqual(editor, f.CheckedById, "Who checked is whoever recorded it.");
+        Assert.AreEqual(editor.ToString(), f.CheckedBy, "Who checked is whoever recorded it, by default.");
         Assert.IsTrue(f.MatchedName);
         Assert.IsFalse(f.MatchedDateOfBirth);
         Assert.IsTrue(f.CanChange);
@@ -121,11 +121,20 @@ public sealed class FindingTests
                 await host.GetDataPortal<ParticipantFindings>().PortalFetchAsync(caseId, participantId));
         }
 
-        // Intake can't open findings at all.
+        // Intake sees a finding on a case it can see (BGC-3), and nothing else.
         var intake = await TestData.CreateUserAsync("intake");
         await using (var host = HostFor(await SignInAsync(intake)))
-            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await host.GetDataPortal<FindingEdit>().PortalFetchAsync(findingId));
+        await TestData.AssignAsync(caseId, intake, "read");
+        await using (var host = HostFor(await SignInAsync(intake)))
+        {
+            var f = await host.GetDataPortal<FindingEdit>().PortalFetchAsync(findingId);
+            Assert.IsFalse(f.CanChange);
+            var timeline = await host.GetDataPortal<CaseTimeline>().PortalFetchAsync(caseId);
+            Assert.AreEqual("Possible match only", timeline.Entries.Single(e => e.Kind == CaseTimelineKinds.Finding).Detail,
+                "An unconfirmed finding says so wherever it appears (BGC-2).");
+        }
     }
 
     [TestMethod]
@@ -174,5 +183,38 @@ public sealed class FindingTests
         f.MatchConfidence = "likely";
         f.CheckedOn = DateTime.Today.AddDays(5);
         Assert.IsFalse(f.IsValid, "The check can't be in the future.");
+
+        // The data layer makes the same checks whatever the business object says.
+        var dal = new Mcm.CaseManager.Dal.Postgres.FindingDal(TestDatabase.SessionsFor(editor));
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        var good = new FindingUpdate(Guid.Empty, caseId, participantId, "Synthetic registry", "registry_entry", null, null, null,
+            null, null, ["photo"], "likely", null, today, null, 0);
+        foreach (var bad in new[]
+        {
+            good with { CheckedOn = today.AddDays(5) },
+            good with { RecordDate = today.AddDays(1) },
+            good with { MatchedOn = [] },
+            good with { MatchedOn = ["shoe size"] },
+            good with { RecordType = "rumor" },
+            good with { MatchConfidence = "certain" },
+            good with { Source = " " },
+        })
+            await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(bad));
+
+        var disabled = await TestData.CreateUserAsync("case_worker");
+        await TestData.DisableAsync(disabled);
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(good with { CheckedById = disabled }));
+
+        var (id, version) = await dal.AddAsync(good);
+        var newer = await dal.UpdateAsync(good with { Id = id, Version = version, Notes = "Synthetic note" });
+        await Assert.ThrowsExactlyAsync<ConcurrencyException>(async () =>
+            await dal.UpdateAsync(good with { Id = id, Version = version, Notes = "Stale" }));
+        await Assert.ThrowsExactlyAsync<RecordNotFoundException>(async () =>
+            await dal.UpdateAsync(good with { Id = Guid.NewGuid(), Version = newer }));
+
+        // Someone who can't change the case can't add one.
+        var stranger = await TestData.CreateUserAsync("case_worker");
+        await Assert.ThrowsExactlyAsync<RecordNotFoundException>(async () =>
+            await new Mcm.CaseManager.Dal.Postgres.FindingDal(TestDatabase.SessionsFor(stranger)).AddAsync(good));
     }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Csla;
 using Csla.Rules;
 using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.People;
 using Mcm.CaseManager.Business.Security;
 using Mcm.CaseManager.Dal;
 
@@ -35,7 +36,7 @@ public static class FindingText
     public static string ConfidenceShort(string? value) => value switch
     {
         "confirmed" => "Confirmed",
-        "likely" => "Likely",
+        "likely" => "Possible match: likely",
         "possible" => "Possible match",
         _ => value ?? string.Empty,
     };
@@ -110,7 +111,7 @@ public partial class ParticipantFindings : ReadOnlyBase<ParticipantFindings>
 
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
-        => BusinessRules.AddRule(typeof(ParticipantFindings), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.CaseWorker));
+        => BusinessRules.AddRule(typeof(ParticipantFindings), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
 
     [Fetch]
     private async Task Fetch(Guid caseId, Guid participantId, [Inject] IFindingDal dal, [Inject] IAuditDal audit,
@@ -197,9 +198,11 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
     [StringLength(4000)]
     public partial string? Notes { get; set; }
 
-    /// <summary>Who checked: the user who recorded it, kept as it was on later changes.</summary>
-    public partial Guid? CheckedById { get; private set; }
-    public partial string? CheckedByName { get; private set; }
+    /// <summary>Who checked (BGC-1), as a Guid string for the drop-down; whoever records it by default.</summary>
+    [Display(Name = "Checked by")]
+    public partial string? CheckedBy { get; set; }
+
+    public partial ConnectionChoiceList Checkers { get; private set; }
     public partial int FileCount { get; private set; }
     public partial bool CanChange { get; private set; }
     public partial long Version { get; private set; }
@@ -211,6 +214,7 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
         BusinessRules.AddRule(new Required(RecordTypeProperty) { MessageText = "Choose the kind of record." });
         BusinessRules.AddRule(new Required(MatchConfidenceProperty) { MessageText = "Choose how sure the match is (BGC-2)." });
         BusinessRules.AddRule(new Required(CheckedOnProperty) { MessageText = "Give the date it was checked." });
+        BusinessRules.AddRule(new Required(CheckedByProperty) { MessageText = "Choose who checked." });
         BusinessRules.AddRule(new NotInFuture(CheckedOnProperty));
         BusinessRules.AddRule(new NotInFuture(RecordDateProperty));
         BusinessRules.AddRule(new MatchedOnRule(MatchedNameProperty,
@@ -254,12 +258,14 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
     public static void AddObjectAuthorizationRules()
     {
         BusinessRules.AddRule(typeof(FindingEdit), new IsInRole(AuthorizationActions.CreateObject, McmRoles.Director, McmRoles.CaseWorker));
-        BusinessRules.AddRule(typeof(FindingEdit), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.CaseWorker));
+        // BGC-3: seen by whoever sees the case (checked in SQL), Intake included.
+        BusinessRules.AddRule(typeof(FindingEdit), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
         BusinessRules.AddRule(typeof(FindingEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director, McmRoles.CaseWorker));
     }
 
     [Create]
-    private async Task Create(Guid caseId, Guid participantId, [Inject] IFindingDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
+    private async Task Create(Guid caseId, Guid participantId, [Inject] IFindingDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IUserContext user, [Inject] IChildDataPortal<ConnectionChoiceList> choicesPortal)
     {
         await using var session = await sessions.BeginAsync();
         var parent = await dal.GetParentAsync(caseId, participantId);
@@ -280,15 +286,18 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
         LoadProperty(MatchConfidenceProperty, null);
         LoadProperty(CheckedOnProperty, McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue));
         LoadProperty(NotesProperty, null);
-        LoadProperty(CheckedByIdProperty, null);
-        LoadProperty(CheckedByNameProperty, null);
+        LoadProperty(CheckersProperty, await choicesPortal.FetchChildAsync(await dal.ListCheckersAsync(null)));
+        LoadProperty(CheckedByProperty, Checkers.Any(c => c.Id == user.UserId) ? user.UserId.ToString() : null);
         LoadProperty(CanChangeProperty, true);
+        // The page shows who the finding will be about.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId, Detail: "new background finding"));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
 
     [Fetch]
-    private async Task Fetch(Guid findingId, [Inject] IFindingDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
+    private async Task Fetch(Guid findingId, [Inject] IFindingDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<ConnectionChoiceList> choicesPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(findingId);
@@ -315,8 +324,8 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
         LoadProperty(MatchConfidenceProperty, data.MatchConfidence);
         LoadProperty(CheckedOnProperty, data.CheckedOn.ToDateTime(TimeOnly.MinValue));
         LoadProperty(NotesProperty, data.Notes);
-        LoadProperty(CheckedByIdProperty, data.CheckedById);
-        LoadProperty(CheckedByNameProperty, data.CheckedByName);
+        LoadProperty(CheckersProperty, await choicesPortal.FetchChildAsync(await dal.ListCheckersAsync(data.CheckedById)));
+        LoadProperty(CheckedByProperty, data.CheckedById?.ToString());
         LoadProperty(FileCountProperty, data.FileCount);
         LoadProperty(CanChangeProperty, data.CanEdit);
         LoadProperty(VersionProperty, data.Version);
@@ -359,7 +368,8 @@ public partial class FindingEdit : BusinessBase<FindingEdit>
             ReadProperty(JurisdictionProperty), ReadProperty(RecordNumberProperty),
             ReadProperty(RecordDateProperty) is { } rd ? DateOnly.FromDateTime(rd) : null,
             ReadProperty(DescriptionProperty), ReadProperty(DispositionProperty), matched,
-            ReadProperty(MatchConfidenceProperty) ?? string.Empty, ReadProperty(CheckedByIdProperty),
+            ReadProperty(MatchConfidenceProperty) ?? string.Empty,
+            Guid.TryParse(ReadProperty(CheckedByProperty), out var checker) ? checker : null,
             DateOnly.FromDateTime(ReadProperty(CheckedOnProperty) ?? DateTime.MinValue),
             ReadProperty(NotesProperty), ReadProperty(VersionProperty));
     }
