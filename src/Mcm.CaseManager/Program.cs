@@ -37,6 +37,7 @@ var migrationConnectionString = builder.Configuration.GetConnectionString("Migra
 var malwareOptions = builder.Configuration.GetSection(MalwareScanOptions.Section).Get<MalwareScanOptions>() ?? new MalwareScanOptions();
 if (!string.IsNullOrWhiteSpace(malwareOptions.Host))
 {
+    malwareOptions.Validate();
     builder.Services.AddSingleton(malwareOptions);
     builder.Services.AddSingleton<IMalwareScanner, ClamAvScanner>();
 }

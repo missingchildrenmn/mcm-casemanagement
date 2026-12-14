@@ -192,7 +192,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
             // DOC-5: the refusal is recorded against the record the file was for, with the
             // scanner's name for what it found (never the file name or its content).
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: link.Kind,
-                RecordIds: [link.Id], CaseId: link.Kind == RecordRef.Case ? link.Id : null, Detail: "upload refused: malware " + ex.Threat));
+                RecordIds: [link.Id], CaseId: await dal.GetCaseOfAsync(link), Detail: "upload refused: malware " + ex.Threat));
             throw new ChangeRefusedException(ex.Message);
         }
         catch (MalwareScanFailedException ex)

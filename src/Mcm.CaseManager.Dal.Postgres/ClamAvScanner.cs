@@ -16,8 +16,26 @@ public sealed class MalwareScanOptions
 
     public int Port { get; set; } = 3310;
 
-    /// <summary>How long one file may take, in seconds, before the upload is refused.</summary>
-    public int TimeoutSeconds { get; set; } = 120;
+    /// <summary>
+    /// How long one file may take, in seconds (sending it and clamd's scan, which clamd itself
+    /// stops after its MaxScanTime, 2 minutes by default), before the upload is refused.
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// clamd's StreamMaxLength in MB (105 in the deployments). A larger file is refused as too
+    /// large to check without sending it: clamd would just close the connection.
+    /// </summary>
+    public int MaxStreamMegabytes { get; set; } = 105;
+
+    /// <summary>Throws when a setting can't work.</summary>
+    public void Validate()
+    {
+        if (TimeoutSeconds <= 0)
+            throw new InvalidOperationException("Malware:TimeoutSeconds must be more than 0.");
+        if (MaxStreamMegabytes <= 0)
+            throw new InvalidOperationException("Malware:MaxStreamMegabytes must be more than 0.");
+    }
 }
 
 /// <summary>
@@ -35,6 +53,9 @@ public sealed partial class ClamAvScanner(MalwareScanOptions options, ILogger<Cl
         ArgumentNullException.ThrowIfNull(content);
         try
         {
+            if (content.CanSeek && content.Length - content.Position > (long)options.MaxStreamMegabytes * 1024 * 1024)
+                throw new MalwareScanFailedException($"file over clamd's StreamMaxLength ({options.MaxStreamMegabytes} MB)",
+                    message: MalwareScanFailedException.TooLargeToCheck);
             Interpret(await SendAsync(content, ct));
         }
         catch (MalwareScanFailedException ex)
@@ -105,6 +126,12 @@ public sealed partial class ClamAvScanner(MalwareScanOptions options, ILogger<Cl
             {
                 Answering = await PingAsync();
             }
+#pragma warning disable CA1031 // Any failure means the scanner can't be reached; never leave a stale "answering".
+            catch (Exception)
+            {
+                Answering = false;
+            }
+#pragma warning restore CA1031
             finally
             {
                 Volatile.Write(ref refreshing, 0);
@@ -145,6 +172,8 @@ public sealed partial class ClamAvScanner(MalwareScanOptions options, ILogger<Cl
         if (text.StartsWith("stream: ", StringComparison.Ordinal) && text.EndsWith(" FOUND", StringComparison.Ordinal))
         {
             var name = text["stream: ".Length..^" FOUND".Length];
+            if (name.StartsWith("Heuristics.Limits.Exceeded.MaxScanTime", StringComparison.Ordinal))
+                throw new MalwareScanFailedException("clamd limit reached: " + name, message: MalwareScanFailedException.TookTooLong);
             if (name.StartsWith("Heuristics.Limits.Exceeded", StringComparison.Ordinal))
                 throw new MalwareScanFailedException("clamd limit reached: " + name, message: MalwareScanFailedException.TooLargeToCheck);
             throw new MalwareFoundException(name);
