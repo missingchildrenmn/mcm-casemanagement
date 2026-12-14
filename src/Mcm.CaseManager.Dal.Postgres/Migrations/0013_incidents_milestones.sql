@@ -45,7 +45,9 @@ CREATE TABLE mcm.person_incident (
     updated_at        timestamptz NOT NULL,
     updated_by        uuid,
     CHECK ((status = 'resolved') = (resolved_on IS NOT NULL)),
-    CHECK (resolved_on IS NULL OR resolved_on >= occurred_on)
+    CHECK (resolved_on IS NULL OR resolved_on >= occurred_on),
+    CHECK (informed_on IS NULL OR informed_on >= occurred_on),
+    CHECK (acknowledged_on IS NULL OR acknowledged_on >= coalesce(informed_on, occurred_on))
 );
 CREATE INDEX person_incident_person_idx ON mcm.person_incident (person_id);
 SELECT mcm.enable_standard_triggers('mcm.person_incident');
@@ -139,6 +141,10 @@ AS $$
 $$;
 
 -- can_see_team_record (0012) already gives every kind but training to Directors, never their own.
+
+-- An incident with files is kept even on the retention path, so its files are never orphaned.
+CREATE TRIGGER person_incident_keep_files BEFORE DELETE ON mcm.person_incident
+    FOR EACH ROW EXECUTE FUNCTION mcm.team_record_keep_files('incident');
 
 -- Who sees a person's milestones: as their trainings, Directors and the person (TEAM-30).
 CREATE FUNCTION mcm.can_see_milestones(p_user uuid, p_person uuid)

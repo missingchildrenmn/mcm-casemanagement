@@ -193,7 +193,8 @@ dates, `resolved_on` exactly when resolved, and `case_id` chosen by case number;
 shows the entry to nobody else. The application's login has no DELETE on `person_incident`
 (TEAM-27), and an edit keeps the earlier text in the change log. Incidents and their files are
 read and changed only by Directors, never on their own record, and only for someone who is or
-was on the team (`MemberDal`); every view is access-logged with the incidents' ids. Files on an
+was on the team (`MemberDal`); every view is access-logged against the person's id only, so a Director on the team can't count
+their own incidents from the audit search. Files on an
 incident are a fourth team-record kind (`team_kind = 'incident'`), Directors only.
 `mcm.can_see_milestones` (Directors and the person) guards milestones; Directors record them,
 never their own. The timeline (`MemberDal.GetTimelineAsync`) is the full union for a Director

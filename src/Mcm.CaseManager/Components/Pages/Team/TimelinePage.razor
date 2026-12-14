@@ -77,6 +77,8 @@ else
     {
         timeline = null;
         error = null;
+        personName = string.Empty;
+        canEdit = false;
         if (AuthenticationState is not null)
             isDirector = (await AuthenticationState).User.IsInRole(McmRoles.Director);
         try

@@ -47,12 +47,13 @@ internal static class SyntheticMembers
                 await Exec("""
                     INSERT INTO mcm.person_milestone (person_id, milestone_type_id, occurred_on, note)
                     VALUES (@person, @type, @on::date, @note)
-                    """, new { person, type = milestoneTypes["Recognition"], on = Day(today.AddDays(-random.Int(10, 300))), note = "Thanked at the volunteer meeting." });
+                    """, new { person, type = milestoneTypes["Recognition"], on = Day(Between(since, today.AddDays(-10))), note = "Thanked at the volunteer meeting." });
                 milestones++;
             }
             if (random.Bool(0.25f))
             {
-                var occurred = today.AddDays(-random.Int(40, 400));
+                // Not before they joined; resolved (up to 30 days later) by now.
+                var occurred = Between(since, today.AddDays(-40));
                 var resolved = random.Bool(0.6f);
                 await Exec("""
                     INSERT INTO mcm.person_incident (person_id, incident_type_id, occurred_on, description, reported_by, action_taken,
@@ -73,6 +74,8 @@ internal static class SyntheticMembers
             }
         }
         return (incidents, milestones);
+
+        DateTime Between(DateTime from, DateTime to) => to <= from ? from : from.AddDays(random.Int(0, (int)(to - from).TotalDays));
 
         static string? Day(DateTime? d) => d?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 

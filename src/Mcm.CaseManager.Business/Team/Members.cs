@@ -48,8 +48,10 @@ public partial class IncidentRecordsEdit : BusinessBase<IncidentRecordsEdit>
         }
         LoadProperty(PersonIdProperty, personId);
         LoadProperty(IncidentsProperty, await listPortal.FetchChildAsync(rows));
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person",
-            RecordIds: [personId, .. rows.Select(r => r.Id)], Detail: "incidents and reprimands"));
+        // Only the person's id: a Director who is on the team must not learn from the audit
+        // search how many incidents they have (TEAM-27).
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [personId],
+            Detail: "incidents and reprimands"));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
@@ -139,6 +141,12 @@ public partial class PersonIncidentEdit : BusinessBase<PersonIncidentEdit>
         BusinessRules.AddRule(new NotInFutureRule(ResolvedOnProperty, "It can't be resolved in the future."));
         BusinessRules.AddRule(new NotInFutureRule(InformedOnProperty, "That date is in the future."));
         BusinessRules.AddRule(new NotInFutureRule(AcknowledgedOnProperty, "That date is in the future."));
+        BusinessRules.AddRule(new NotBeforeRule(InformedOnProperty, OccurredOnProperty, "The member can't be told before it happened."));
+        BusinessRules.AddRule(new NotBeforeRule(AcknowledgedOnProperty, OccurredOnProperty, "The member can't acknowledge it before it happened."));
+        BusinessRules.AddRule(new NotBeforeRule(AcknowledgedOnProperty, InformedOnProperty, "The member can't acknowledge it before being told."));
+        BusinessRules.AddRule(new Dependency(OccurredOnProperty, InformedOnProperty));
+        BusinessRules.AddRule(new Dependency(OccurredOnProperty, AcknowledgedOnProperty));
+        BusinessRules.AddRule(new Dependency(InformedOnProperty, AcknowledgedOnProperty));
     }
 
     [CreateChild]
@@ -192,6 +200,29 @@ public partial class PersonIncidentEdit : BusinessBase<PersonIncidentEdit>
         ReadProperty(StatusProperty), PersonScreeningEdit.Day(ReadProperty(ResolvedOnProperty)),
         PersonScreeningEdit.Day(ReadProperty(InformedOnProperty)), PersonScreeningEdit.Day(ReadProperty(AcknowledgedOnProperty)),
         PersonScreeningEdit.Clean(ReadProperty(CaseNumberProperty)), ReadProperty(FileCountProperty), ReadProperty(VersionProperty));
+
+    /// <summary>A date, when given, is not before another one.</summary>
+    private sealed class NotBeforeRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _other;
+        private readonly string _message;
+
+        public NotBeforeRule(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo other, string message)
+            : base(primary)
+        {
+            _other = other;
+            _message = message;
+            InputProperties.Add(primary);
+            InputProperties.Add(other);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[PrimaryProperty!] is DateTime value && context.InputPropertyValues[_other] is DateTime other
+                && value.Date < other.Date)
+                context.AddErrorResult(_message);
+        }
+    }
 
     /// <summary>A resolved entry has its resolution date, not before it happened; an open one has none.</summary>
     private sealed class ResolvedRule : BusinessRule
@@ -268,6 +299,8 @@ public partial class MilestoneRecordsEdit : BusinessBase<MilestoneRecordsEdit>
         var rows = await dal.GetMilestonesAsync(personId);
         if (rows is null)
         {
+            await audit.WriteAccessAsync(new AccessLogEntry(
+                AccessAction.AccessDenied, RecordType: "person", RecordIds: [personId], Detail: "milestones: not found or not visible"));
             await session.CommitAsync();
             throw new RecordNotFoundException("These milestones don't exist, or you can't see them.");
         }

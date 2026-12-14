@@ -95,6 +95,7 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
         var args = new { userId = s.UserId, personId };
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT mcm.can_see_milestones(@userId, @personId)
+                   AND mcm.is_team_person(@personId)
                    AND EXISTS (SELECT 1 FROM mcm.person WHERE id = @personId AND merged_into IS NULL)
                 """, args, ct)))
         {
