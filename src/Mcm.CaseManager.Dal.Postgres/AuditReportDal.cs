@@ -32,13 +32,17 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
     /// The ids of a record and of the rows that belong to it. A child row's parent is found from
     /// its insert entry, which always holds the whole row (an update holds only what changed).
     /// </summary>
+    /// <remarks>
+    /// <c>@ids</c> is the record and, for a person, the records merged into it (PER-6): their
+    /// history is the kept record's history too.
+    /// </remarks>
     private static string RowsSql(KindInfo k) => k.ParentColumn is null
         ? "SELECT @table AS table_name, @id AS record_id"
         : $"""
-          SELECT @table AS table_name, @id AS record_id
+          SELECT @table AS table_name, unnest(@ids) AS record_id
           UNION
           SELECT x.table_name, x.record_id FROM audit.change_log x
-           WHERE x.table_name = ANY(@children) AND x.operation = 'insert' AND x.new_values ->> '{k.ParentColumn}' = @idText
+           WHERE x.table_name = ANY(@children) AND x.operation = 'insert' AND x.new_values ->> '{k.ParentColumn}' = ANY(@idTexts)
              -- A file link to a record the reader can't see (a protected tip, a case) stays hidden.
              AND (x.table_name <> 'mcm.document_link'
                   OR CASE WHEN x.new_values ->> 'team_record_id' IS NOT NULL
@@ -67,6 +71,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             await s.CommitAsync(ct);
             return null;
         }
+        var ids = await IdsAsync(s, kind, id, ct);
         // A person's history includes the files on their trainings, screenings and references,
         // shown to whoever may see each one.
         var teamFiles = kind == HistoryKinds.Person ? """
@@ -77,8 +82,12 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                AND x.new_values ->> 'team_record_id' IN (
                    SELECT y.record_id::text FROM audit.change_log y
                     WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
-                      AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
+                      AND y.operation = 'insert' AND y.new_values ->> 'person_id' = ANY(@idTexts))
                AND mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid)
+            UNION
+            -- Merges into this record (PER-6).
+            SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name = 'mcm.person_merge' AND x.operation = 'insert' AND x.new_values ->> 'kept_person_id' = ANY(@idTexts)
             """ : kind == HistoryKinds.Case ? """
 
             UNION
@@ -98,6 +107,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             WITH rows AS ({RowsSql(k)}{teamFiles})
             SELECT c.id AS "Id", c.at AS "At", c.table_name AS "Table", c.record_id AS "RecordId", c.operation AS "Operation",
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
+                   -- PER-6: a change made to a record later merged into this one.
+                   CASE WHEN c.table_name = 'mcm.person' THEN c.record_id <> @id
+                        ELSE coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') <> @idText
+                             AND coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') = ANY(@idTexts) END AS "FromMerged",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.
                    CASE WHEN hide.caller THEN (c.old_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
                         -- LINK-4: only Directors see why cases are related.
@@ -115,27 +128,36 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE NOT (hide.caller AND c.operation = 'update'
                         AND c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id', 'updated_at', 'updated_by'] = jsonb_build_object())
              ORDER BY c.id
-            """, new { table = k.Table, id, idText = id.ToString(), children = k.Children, userId = s.UserId }, ct));
+            """, new { table = k.Table, id, idText = id.ToString(), ids, idTexts = ids.Select(i => i.ToString()).ToArray(),
+                children = k.Children, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new ChangeEntryData(r.Id, InquiryDal.Utc(r.At), r.Table, r.RecordId, r.Operation,
-            r.UserName, r.DbLogin, r.OldValues, r.NewValues))];
+            r.UserName, r.DbLogin, r.OldValues, r.NewValues, kind == HistoryKinds.Person && r.FromMerged == true))];
     }
+
+    /// <summary>The record, and for a person the records merged into it (PER-6).</summary>
+    private static async Task<Guid[]> IdsAsync(DbSession s, string kind, Guid id, CancellationToken ct)
+        => kind == HistoryKinds.Person
+            ? [id, .. await s.Connection.QueryAsync<Guid>(s.Command(
+                "SELECT id FROM mcm.person WHERE merged_into = @id ORDER BY id", new { id }, ct))]
+            : [id];
 
     public async Task<IReadOnlyList<AccessEntryData>> GetViewersAsync(string kind, Guid id, CancellationToken ct = default)
     {
         var k = Kinds[HistoryKinds.Check(kind)];
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
+        var ids = await IdsAsync(s, kind, id, ct);
         var rows = await s.Connection.QueryAsync<AccessRow>(s.Command($"""
             SELECT a.id AS "Id", a.at AS "At", u.display_name AS "UserName", a.action AS "Action",
                    a.record_type AS "RecordType", a.detail AS "Detail"
               FROM audit.access_log a
               LEFT JOIN mcm.app_user u ON u.id = a.user_id
-             WHERE a.record_ids @> ARRAY[@id]::uuid[] AND a.action IN ('view', 'view-file', 'download')
+             WHERE a.record_ids && @ids AND a.action IN ('view', 'view-file', 'download')
                AND {k.CanSee}(@userId, @id)
              ORDER BY a.id DESC
              LIMIT @limit
-            """, new { userId = s.UserId, id, limit = AuditLimits.Viewers }, ct));
+            """, new { userId = s.UserId, id, ids, limit = AuditLimits.Viewers }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new AccessEntryData(r.Id, InquiryDal.Utc(r.At), r.UserName, r.Action, r.RecordType, r.Detail))];
     }
@@ -232,6 +254,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         // Not on a record the Director can't see: their own (TEAM-11).
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
             throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
+        var ids = await IdsAsync(s, kind, id, ct);
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
         // or a case its activities, referrals, tasks and files; for a person their tasks and files; for a case
         // also the files on its consent forms and publicity.
@@ -240,16 +263,16 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         var column = kind switch { HistoryKinds.Inquiry => "inquiry_id", HistoryKinds.Case => "case_id", _ => "person_id" };
         var related = $"""
             UNION SELECT x.table_name, x.record_id FROM audit.change_log x
-             WHERE x.table_name IN ('mcm.activity', 'mcm.task', 'mcm.referral') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+             WHERE x.table_name IN ('mcm.activity', 'mcm.task', 'mcm.referral') AND x.operation = 'insert' AND x.new_values ->> '{column}' = ANY(@idTexts)
             UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
-             WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
-            UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
+             WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = ANY(@idTexts)
+            UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = ANY(@ids)
             UNION SELECT x.table_name, x.record_id FROM audit.change_log x
              WHERE x.table_name = 'mcm.referral_status_history' AND x.operation = 'insert'
                AND x.new_values ->> 'referral_id' IN (
                    SELECT y.record_id::text FROM audit.change_log y
-                    WHERE y.table_name = 'mcm.referral' AND y.operation = 'insert' AND y.new_values ->> '{column}' = @idText)
-            UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
+                    WHERE y.table_name = 'mcm.referral' AND y.operation = 'insert' AND y.new_values ->> '{column}' = ANY(@idTexts))
+            UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = ANY(@ids)
             """ + kind switch
             {
                 HistoryKinds.Inquiry => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id"
@@ -280,6 +303,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             table = k.Table,
             id,
             idText = id.ToString(),
+            ids,
+            idTexts = ids.Select(i => i.ToString()).ToArray(),
             children = k.Children,
             user = userId,
             from = from?.UtcDateTime,
@@ -304,9 +329,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
            AND x.new_values ->> 'team_record_id' IN (
                SELECT y.record_id::text FROM audit.change_log y
                 WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
-                  AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
+                  AND y.operation = 'insert' AND y.new_values ->> 'person_id' = ANY(@idTexts))
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
-         WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = @id
+         WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = ANY(@ids)
         """;
 
     /// <summary>
@@ -442,6 +467,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         public string DbLogin { get; set; } = string.Empty;
         public string? OldValues { get; set; }
         public string? NewValues { get; set; }
+        public bool? FromMerged { get; set; }
     }
 
     private sealed class AccessRow

@@ -62,6 +62,9 @@ public partial class MatchPersonInfo : ReadOnlyBase<MatchPersonInfo>
     /// <summary>On the MCM team (LINK-6, TEAM-8): only Directors see this pair.</summary>
     public partial bool IsTeamPerson { get; private set; }
 
+    /// <summary>The Director may merge this record (PER-6).</summary>
+    public partial bool CanMerge { get; private set; }
+
     public partial MatchCaseList Cases { get; private set; }
 
     [FetchChild]
@@ -74,6 +77,7 @@ public partial class MatchPersonInfo : ReadOnlyBase<MatchPersonInfo>
         LoadProperty(MergedProperty, data.Merged);
         LoadProperty(CanSeeProperty, data.CanSee);
         LoadProperty(IsTeamPersonProperty, data.IsTeamPerson);
+        LoadProperty(CanMergeProperty, data.CanMerge);
         LoadProperty(CasesProperty, await casesPortal.FetchChildAsync(data.Cases));
     }
 }

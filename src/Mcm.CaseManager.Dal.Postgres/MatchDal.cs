@@ -34,7 +34,8 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
             SELECT p.id AS "Id",
                    coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)') AS "Name",
                    p.birth_date AS "BirthDate", p.birth_year AS "BirthYear", p.merged_into IS NOT NULL AS "Merged",
-                   p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AS "CanSee", mcm.is_team_person(p.id) AS "IsTeamPerson"
+                   p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AS "CanSee", mcm.is_team_person(p.id) AS "IsTeamPerson",
+                   mcm.can_merge_person(@userId, p.id) AS "CanMerge"
               FROM mcm.person p WHERE p.id = ANY(@personIds)
             """, new { personIds, userId = s.UserId }, ct))).ToDictionary(p => p.Id);
         var cases = (await s.Connection.QueryAsync<CaseRow>(s.Command("""
@@ -55,7 +56,7 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
         MatchPersonData Person(Guid id)
         {
             var p = people[id];
-            return new MatchPersonData(p.Id, p.Name, p.BirthDate, p.BirthYear, p.Merged, p.CanSee, p.IsTeamPerson,
+            return new MatchPersonData(p.Id, p.Name, p.BirthDate, p.BirthYear, p.Merged, p.CanSee, p.IsTeamPerson, p.CanMerge,
                 [.. cases[id].Select(c => new MatchCaseData(c.CaseId, c.Number, c.IsOpen, c.Category, c.Lead, c.Role, c.CanSee))]);
         }
 
@@ -174,6 +175,7 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
         public bool Merged { get; set; }
         public bool CanSee { get; set; }
         public bool IsTeamPerson { get; set; }
+        public bool CanMerge { get; set; }
     }
 
     private sealed class CaseRow

@@ -49,7 +49,9 @@ public sealed record MatchCandidateData(
 
 /// <param name="CanSee">Whether the Director may open the person's record.</param>
 /// <param name="IsTeamPerson">Has a team affiliation (LINK-6, TEAM-8): shown to Directors only.</param>
+/// <param name="CanMerge">Whether the Director may merge this record (PER-6): sees it in full and it isn't their own.</param>
 public sealed record MatchPersonData(
-    Guid Id, string Name, DateTime? BirthDate, int? BirthYear, bool Merged, bool CanSee, bool IsTeamPerson, IReadOnlyList<MatchCaseData> Cases);
+    Guid Id, string Name, DateTime? BirthDate, int? BirthYear, bool Merged, bool CanSee, bool IsTeamPerson, bool CanMerge,
+    IReadOnlyList<MatchCaseData> Cases);
 
 public sealed record MatchCaseData(Guid CaseId, string Number, bool IsOpen, string? Category, string? Lead, string Role, bool CanSee);

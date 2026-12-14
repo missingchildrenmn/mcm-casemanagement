@@ -11,6 +11,8 @@
 @inject IDataPortal<ActivityList> ActivityPortal
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<PersonCases> CasesPortal
+@inject IDataPortal<MergedInto> MergedIntoPortal
+@inject NavigationManager Navigation
 
 <PageTitle>Person · MCM Case Manager</PageTitle>
 
@@ -31,6 +33,11 @@ else
         @if (person.CanEdit)
         {
             <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
+        }
+        @if (isDirector && person.ClientDataVisible)
+        {
+            @* PER-6: two records of the same person become one. *@
+            <a class="btn btn-outline-secondary merge-link" href="people/merge?a=@person.Id&back=people/@person.Id">Merge with another record</a>
         }
     </div>
 
@@ -311,6 +318,12 @@ else
         }
         catch (DataPortalException ex)
         {
+            if (ex.BusinessException is RecordNotFoundException && await KeptRecordAsync() is { } kept)
+            {
+                // PER-6: an old link to a merged record leads to the one it was merged into.
+                Navigation.NavigateTo($"people/{kept}", replace: true);
+                return;
+            }
             error = ex.BusinessException switch
             {
                 RecordNotFoundException notFound => notFound.Message,
@@ -368,6 +381,18 @@ else
         catch (DataPortalException ex)
         {
             historyError = UiMessages.For(ex, "Their history couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+    }
+
+    private async Task<Guid?> KeptRecordAsync()
+    {
+        try
+        {
+            return (await MergedIntoPortal.PortalFetchAsync(Id)).KeptId;
+        }
+        catch (DataPortalException)
+        {
+            return null;
         }
     }
 }
