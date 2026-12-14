@@ -60,6 +60,16 @@ public static class FullExportEndpoints
             await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
                 await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
         }
+        catch (ChangeRefusedException refused) when (!http.Response.HasStarted)
+        {
+            // Refused by the snapshot's own check (something changed since the first one): nothing was sent.
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "full_export", Detail: "full export"));
+            http.Response.Clear();
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            http.Response.ContentType = "text/plain; charset=utf-8";
+            await http.Response.WriteAsync(refused.Message, http.RequestAborted);
+            return;
+        }
         catch (Exception ex)
         {
             // Never finish the zip: a cut-off download must not look like a complete export.
@@ -80,7 +90,9 @@ public static class FullExportEndpoints
         text.AppendLine();
         text.AppendLine("data/ holds one CSV file per table (UTF-8, a header row, PostgreSQL's CSV format: empty means null,");
         text.AppendLine("times are UTC, lists are {a,b}). data/_columns.csv says what each column is. Rows refer to each");
-        text.AppendLine("other by id (uuid).");
+        text.AppendLine("other by id (uuid). The text is exactly as recorded, including what callers and the public wrote:");
+        text.AppendLine("load it into a database or an import tool. If you open a file in a spreadsheet, don't let it run");
+        text.AppendLine("formulas or links (a cell starting with =, +, - or @ may be one).");
         text.AppendLine();
         text.AppendLine("files/<document id>/<file name> holds every uploaded file exactly as it was uploaded;");
         text.AppendLine("data/mcm.document.csv has each file's details and data/mcm.document_link.csv what it belongs to.");

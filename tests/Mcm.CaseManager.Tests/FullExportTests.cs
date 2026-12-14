@@ -93,7 +93,7 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseId, @own, 'reporting_party')", new { caseId, own }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(involved).RefusalAsync(), "Ask another Director");
+        StringAssert.Contains(await DalFor(involved).RefusalAsync(), "Ask a Director whose account");
 
         // Their own PEP file (PEP-10) is hidden from them too.
         var pepDirector = await TestData.CreateUserAsync("director", "export");
@@ -105,13 +105,26 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@self, 'Synthetic', @involved)", new { self, involved }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "Ask another Director");
+        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "Ask a Director whose account");
+
+        // Linked to their own person record and nothing else: still hidden from them (TEAM-11).
+        var linked = await TestData.CreateUserAsync("director", "export");
+        var linkedPerson = await TestData.CreatePersonAsync("Tam", "Linked" + Guid.NewGuid().ToString("N")[..6]);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @linkedPerson WHERE id = @linked", new { linkedPerson, linked }));
+            await s.CommitAsync();
+        }
+        StringAssert.Contains(await DalFor(linked).RefusalAsync(), "your own person record");
 
         Assert.AreEqual("_CON.txt", FullExportDal.SafeName("CON.txt"));
+        Assert.AreEqual("_com¹.log", FullExportDal.SafeName("com¹.log"));
+        var longName = FullExportDal.SafeName(new string('a', 300) + ".pdf");
+        Assert.IsTrue(longName.Length <= 150 && longName.EndsWith(".pdf", StringComparison.Ordinal));
         Assert.AreEqual("a_b.pdf", FullExportDal.SafeName("x/y\\a:b.pdf"));
 
         // The page's check, through the business layer.
         await using var host = HostFor(await SignInAsync(involved));
-        StringAssert.Contains((await host.GetDataPortal<FullExportAccess>().PortalFetchAsync()).Refusal, "Ask another Director");
+        StringAssert.Contains((await host.GetDataPortal<FullExportAccess>().PortalFetchAsync()).Refusal, "Ask a Director whose account");
     }
 }

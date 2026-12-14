@@ -9,7 +9,9 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// who may see every record can make one: a Director who takes part in a case, or has a team or
 /// PEP file of their own (TEAM-11, PEP-10), can't, as the export would show it to them. The check
 /// asks the same visibility functions the app uses, for every case, inquiry, person, document,
-/// team record and PEP file. Tables go out with PostgreSQL's COPY as
+/// team record and PEP file, and for every person's client data, so a Director whose account is
+/// linked to their own person record is refused too. The snapshot is one long transaction for the
+/// whole download (it holds a connection, and holds back vacuum, until the last byte is sent). Tables go out with PostgreSQL's COPY as
 /// CSV, files through the document store, all in one repeatable-read snapshot.
 /// </summary>
 public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore store) : IFullExportDal
@@ -20,16 +22,15 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
                  WHEN NOT mcm.user_has_role(@userId, 'export') THEN 'A full export needs the Export permission. Ask the Administrator.'
                  WHEN EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
                    OR EXISTS (SELECT 1 FROM mcm.inquiry i WHERE NOT mcm.can_see_inquiry(@userId, i.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person p WHERE p.merged_into IS NULL AND NOT mcm.can_see_person(@userId, p.id))
+                   OR EXISTS (SELECT 1 FROM mcm.person p WHERE NOT mcm.can_see_client_data(@userId, p.id))
                    OR EXISTS (SELECT 1 FROM mcm.document d WHERE NOT mcm.can_see_document(@userId, d.id))
                    OR EXISTS (SELECT 1 FROM mcm.person_screening x WHERE NOT mcm.can_see_team_record(@userId, 'screening', x.id))
                    OR EXISTS (SELECT 1 FROM mcm.person_reference x WHERE NOT mcm.can_see_team_record(@userId, 'reference', x.id))
                    OR EXISTS (SELECT 1 FROM mcm.person_incident x WHERE NOT mcm.can_see_team_record(@userId, 'incident', x.id))
                    OR EXISTS (SELECT 1 FROM mcm.person_training x WHERE NOT mcm.can_see_team_record(@userId, 'training', x.id))
                    OR EXISTS (SELECT 1 FROM mcm.person_milestone x WHERE NOT mcm.can_see_milestones(@userId, x.person_id))
-                   OR EXISTS (SELECT 1 FROM mcm.pep x JOIN mcm.person p ON p.id = x.person_id
-                               WHERE p.merged_into IS NULL AND NOT mcm.can_see_pep_file(@userId, x.person_id))
-                   THEN 'A full export holds every record, and some are hidden from you (for example, a case you take part in, or your own file). Ask another Director.'
+                   OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id))
+                   THEN 'A full export holds every record, and some are hidden from you: your own person record, a case you take part in, or your own file. Ask a Director whose account isn''t linked to a person record.'
                END
         """;
 
@@ -51,8 +52,8 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
 
         // Every table in MCM's schemas, except the ones left out on purpose. One the application
         // can't read fails the export, rather than leaving a hole in it.
-        var tables = (await s.Connection.QueryAsync<string>(s.Command("""
-            SELECT n.nspname || '.' || c.relname
+        var tables = (await s.Connection.QueryAsync<(string Name, string Quoted)>(s.Command("""
+            SELECT n.nspname || '.' || c.relname, quote_ident(n.nspname) || '.' || quote_ident(c.relname)
               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname IN ('mcm', 'audit') AND c.relkind IN ('r', 'p') AND NOT c.relispartition
                AND NOT (n.nspname || '.' || c.relname) = ANY(@excluded)
@@ -60,16 +61,16 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
             """, new { excluded = FullExportValues.Excluded.ToArray() }, ct))).ToList();
 
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        foreach (var table in tables)
-        {
-            var (schema, name) = (table[..table.IndexOf('.', StringComparison.Ordinal)], table[(table.IndexOf('.', StringComparison.Ordinal) + 1)..]);
-            await CopyAsync(s, $"COPY \"{schema}\".\"{name}\" TO STDOUT WITH (FORMAT csv, HEADER)", createEntry($"data/{table}.csv"), utf8, ct);
-        }
-        // What each column is, so the CSVs can be read without this app.
+        foreach (var (table, quoted) in tables)
+            await CopyAsync(s, $"COPY {quoted} TO STDOUT WITH (FORMAT csv, HEADER)", createEntry($"data/{table}.csv"), utf8, ct);
+        // What each column is, so the CSVs can be read without this app. (COPY takes no
+        // parameters; the names left out are this class's own constants.)
         await CopyAsync(s, $"""
             COPY (SELECT table_schema, table_name, ordinal_position, column_name, data_type, is_nullable
                     FROM information_schema.columns
-                   WHERE (table_schema || '.' || table_name) IN ({string.Join(", ", tables.Select(t => "'" + t + "'"))})
+                   WHERE table_schema IN ('mcm', 'audit')
+                     AND NOT (table_schema || '.' || table_name) = ANY (ARRAY[{string.Join(", ", FullExportValues.Excluded.Select(e => "'" + e + "'"))}])
+                     AND (table_schema, table_name) IN (SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE')
                    ORDER BY 1, 2, 3)
               TO STDOUT WITH (FORMAT csv, HEADER)
             """, createEntry("data/_columns.csv"), utf8, ct);
@@ -95,7 +96,7 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
             files++;
         }
         await s.CommitAsync(ct);
-        return new FullExportManifest(tables, files, missing, new DateTimeOffset(DateTime.SpecifyKind(snapshotAt, DateTimeKind.Utc)));
+        return new FullExportManifest([.. tables.Select(t => t.Name)], files, missing, new DateTimeOffset(DateTime.SpecifyKind(snapshotAt, DateTimeKind.Utc)));
     }
 
     private static async Task CopyAsync(DbSession s, string copySql, Stream entry, Encoding encoding, CancellationToken ct)
@@ -109,8 +110,11 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
     }
 
     private static readonly HashSet<string> ReservedNames = new(
-        ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(1, 9).Select(i => $"COM{i}"), .. Enumerable.Range(1, 9).Select(i => $"LPT{i}")],
+        ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+            .. new[] { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³" }.SelectMany(n => new[] { "COM" + n, "LPT" + n })],
         StringComparer.OrdinalIgnoreCase);
+
+    private const int MaxName = 150;
 
     /// <summary>A file name that is safe in a zip on any system: no folders, no reserved characters or names.</summary>
     public static string SafeName(string fileName)
@@ -120,6 +124,13 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         var safe = new string([.. name.Select(c => invalid.Contains(c) || char.IsControl(c) ? '_' : c)]).Trim(' ', '.');
         if (safe.Length == 0)
             return "file";
+        // Short enough for any system's path limit, keeping the extension.
+        if (safe.Length > MaxName)
+        {
+            var extension = Path.GetExtension(safe);
+            extension = extension.Length > 20 ? "" : extension;
+            safe = safe[..(MaxName - extension.Length)].TrimEnd(' ', '.') + extension;
+        }
         // Windows can't create a file named after a device, with any extension.
         var stem = safe.Split('.')[0];
         return ReservedNames.Contains(stem) ? "_" + safe : safe;

@@ -1030,8 +1030,11 @@ one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out o
 `document_chunk` (the files are exported as files); a table the application can't read fails the
 export instead of leaving a hole. Only a Director with the Export permission who may see every
 record may make one, checked in SQL (`FullExportDal`) with the app's own visibility functions over
-every case, inquiry, person, document, team record and PEP file: a Director who takes part in a
-case or has a file of their own (TEAM-11, PEP-10) is refused and asked to find another Director.
+every case, inquiry, document, team record and PEP file and every person's client data
+(`can_see_client_data`): a Director whose account is linked to their own person record, takes part
+in a case or has a file of their own (TEAM-11, PEP-10) is refused. The snapshot is one transaction
+for the whole download, so it holds a connection (and holds back vacuum) until the last byte is
+sent; CSV text is raw, as recorded (the README warns against opening it in a spreadsheet).
 Every export is logged before anything is sent, and a refused one as access denied; a failure part
 way cuts the download off rather than finishing the zip.
 
