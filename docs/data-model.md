@@ -317,9 +317,11 @@ stays simple and a tab's details survive a change of type:
   source protected (yes/no), verification status (unverified by default; corroborated,
   verified, discounted, could not be verified), follow-up owner. The cases it is attached to are
   rows in `tip_case`.
-- **tip_case** (TIP-5, TIP-8, TIP-13): tip (inquiry), case, attached by, attached at. One row
+- **tip_case** (TIP-5, TIP-8, TIP-13; built in stage 9): tip (inquiry), case, attached by, attached at. One row
   per case; detaching deletes the row, and the change log keeps the history. A tip with no rows
-  is unattached.
+  is unattached. Who may attach or detach is `mcm.can_attach_tip`; attaching alerts the case's
+  assigned case workers and its Directors (alert kind `new_tip`, linked to the tip) and gives the
+  lead a task to review it (TIP-6). The content-free email comes with the other reminders in stage 10.
 
 **intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
 to be provided), decision (accept, decline, refer), decision reason, recorded by. MCM's

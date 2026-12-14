@@ -1,0 +1,153 @@
+@using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<TipCases> TipCasesPortal
+@inject IDataPortal<TipCaseCommand> CommandPortal
+@inject IDataPortal<CaseLookup> LookupPortal
+
+@* TIP-5, TIP-8, TIP-11, TIP-13: the cases a tip is attached to, and attaching it through the limited case lookup. *@
+
+<section class="mt-4 tip-cases">
+    <h2 class="h5">Cases this tip is about</h2>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    @if (data is null && error is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (data is not null)
+    {
+        @if (data.Cases.Count == 0 && data.OtherCases == 0)
+        {
+            <p class="text-muted small">Not attached to a case.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled tip-case-list">
+                @foreach (var c in data.Cases)
+                {
+                    <li class="d-flex flex-wrap align-items-baseline gap-2" @key="c.CaseId">
+                        @if (c.CanSee)
+                        {
+                            <a class="fw-semibold" href="cases/@c.CaseId">@c.Number</a>
+                        }
+                        else
+                        {
+                            <span class="fw-semibold">@c.Number</span>
+                        }
+                        <span class="badge @(c.IsOpen ? "text-bg-success" : "text-bg-secondary")">@(c.IsOpen ? "Open" : "Closed")</span>
+                        <span class="text-muted small">attached by @(c.AttachedByName ?? "—"), @InquiryText.DateTime(c.AttachedAt)</span>
+                        @if (c.CanDetach)
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm detach-tip" disabled="@busy"
+                                    @onclick="() => ChangeAsync(c.CaseId, attach: false)">Detach</button>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (data.OtherCases > 0)
+            {
+                <p class="small text-muted">Also attached to @data.OtherCases other case@(data.OtherCases == 1 ? "" : "s"): ask a Director.</p>
+            }
+            <p class="small text-muted">Everything recorded on this tip, including its activities, is seen by everyone on each of these cases.</p>
+        }
+
+        <form class="tip-attach d-flex flex-wrap gap-2 mt-2" @onsubmit="LookupAsync">
+            <label class="visually-hidden" for="tip-lookup">Find a case to attach the tip to</label>
+            <input id="tip-lookup" class="form-control" style="max-width: 24rem" type="search" maxlength="200"
+                   placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput" />
+            <button type="submit" class="btn btn-outline-primary" disabled="@(busy || string.IsNullOrWhiteSpace(query))">Find a case</button>
+        </form>
+        @if (results is not null)
+        {
+            @if (results.Count == 0)
+            {
+                <p class="text-muted small mt-2">No matching case.</p>
+            }
+            else
+            {
+                <div class="mt-2">
+                    <CaseLookupResults Results="results" OnAttach="id => ChangeAsync(id, attach: true)" Busy="busy"
+                                       AttachedIds="@(data.Cases.Select(c => c.CaseId).ToList())" />
+                </div>
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid TipId { get; set; }
+
+    private TipCases? data;
+    private CaseLookup? results;
+    private string query = string.Empty;
+    private string? error;
+    private bool busy;
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == TipId)
+            return;
+        loadedFor = TipId;
+        results = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            data = await TipCasesPortal.PortalFetchAsync(TipId);
+        }
+        catch (DataPortalException ex)
+        {
+            data = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task LookupAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(query))
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            results = await LookupPortal.PortalFetchAsync(query.Trim(), query.Trim(), false);
+        }
+        catch (DataPortalException ex)
+        {
+            results = null;
+            error = UiMessages.For(ex, "The lookup didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ChangeAsync(Guid caseId, bool attach)
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await CommandPortal.PortalExecuteAsync(TipId, caseId, attach);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, attach ? "The tip couldn't be attached." : "The tip couldn't be detached.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -5,6 +5,7 @@
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<InquiryEdit> InquiryPortal
 @inject IDataPortal<CaseLookup> CaseLookupPortal
+@inject IDataPortal<TipCaseCommand> TipCasePortal
 @inject Csla.Blazor.ViewModel<InquiryEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
 @inject NavigationManager Navigation
@@ -182,6 +183,30 @@ else
     private string? matchError;
     private (string Name, string Reference) matchedFor = (string.Empty, string.Empty);
     private CancellationTokenSource? matchDelay;
+    private readonly HashSet<Guid> attachedHere = [];
+    private bool attaching;
+    private string? attachError;
+
+    private async Task AttachTipAsync(Guid caseId)
+    {
+        if (vm.Model is not { IsNew: false } model || attaching)
+            return;
+        attaching = true;
+        attachError = null;
+        try
+        {
+            _ = await TipCasePortal.PortalExecuteAsync(model.Id, caseId, true);
+            attachedHere.Add(caseId);
+        }
+        catch (DataPortalException ex)
+        {
+            attachError = UiMessages.For(ex, "The tip couldn't be attached.");
+        }
+        finally
+        {
+            attaching = false;
+        }
+    }
 
     /// <summary>INQ-11: existing cases that match the name or the police case number.</summary>
     private RenderFragment MatchPanel => @<text>
@@ -197,7 +222,19 @@ else
                         ? "This tip may be about an existing case. Pass it to the case's tip contact shown here."
                         : "This person may already have a case. Contact its lead contact before starting a new intake.")
                 </div>
-                <CaseLookupResults Results="matches" />
+                @if (vm.Model is { IsNew: false, TypeCode: InquiryValues.TypeTip })
+                {
+                    @* TIP-5, TIP-11: one tap attaches a saved tip to the matched case. *@
+                    <CaseLookupResults Results="matches" OnAttach="AttachTipAsync" AttachedIds="attachedHere" Busy="attaching" />
+                }
+                else
+                {
+                    <CaseLookupResults Results="matches" />
+                }
+                @if (attachError is not null)
+                {
+                    <div class="text-danger small mt-1">@attachError</div>
+                }
             </aside>
         }
     </text>;

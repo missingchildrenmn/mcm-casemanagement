@@ -697,6 +697,9 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
             ? "A case worker asked to close a case you can't open now."
             : $"Closure requested for case {RecordLabel}: approve or decline it on the case.",
         AlertKinds.SecondFactorLockout => $"Second-factor codes locked: {RecordLabel ?? "a user"} (5 wrong authenticator-app codes in an hour).",
+        AlertKinds.NewTip => RecordLabel is null
+            ? "A new tip was attached to a case of yours, but you can't open it now."
+            : $"New tip {RecordLabel} attached to a case of yours: review it.",
         _ => "Alert.",
     };
 
