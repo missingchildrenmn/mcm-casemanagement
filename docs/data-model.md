@@ -675,7 +675,8 @@ in search, duplicate warnings ("possible match with a PEP", PEP-7), the person p
 and the person's page; `mcm.can_see_pep_file` (Directors; and, while the designation is open, case
 workers assigned to a linked case) decides who opens the file. Each view of the file is access-logged against the person (PEP-9).
 
-**pep_record**: PEP, kind (missing-person incident outside MCM's caseload,
+**pep_record** (built in 0032): the PEP's person (not one designation, so records stay through a
+closed and renewed designation), kind (missing-person incident outside MCM's caseload,
 allegation, charge, conviction, protection order, other), date, jurisdiction, record number,
 description, legal status for allegations and charges (alleged, charged, convicted, dismissed,
 unknown), matched on, match confidence (confirmed, likely, possible), source, recorded by,
@@ -685,7 +686,12 @@ recorded at; documents linked to it (PEP-3, PEP-4).
 records), role in that record (for example sibling, alleged victim). (PEP-3)
 
 **pep_record** also has a visibility (Directors only, or shared with linked cases; default
-shared, PEP-14).
+shared, PEP-14). `mcm.can_see_pep_record`: shared records for whoever may see the file,
+Directors-only ones for the Directors; `mcm.can_edit_pep_record`: Directors who may see the file.
+An allegation or a charge must have a legal status (PEP-4). Records are corrected, never deleted.
+Their documents are `document_link` rows with team kind `pep_record`, seen and added with the
+record. **pep_record_person** (built in 0032) rows are added and removed one at a time; a person
+record is named only to those who may see the person.
 
 **pep_note**: PEP, text, visibility (default Directors only), written by, written at (PEP-12).
 Documents not tied to any case link to the PEP through `document_link` with the same visibility
