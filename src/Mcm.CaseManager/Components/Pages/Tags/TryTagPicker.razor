@@ -1,0 +1,21 @@
+@page "/tags/try"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker},{McmRoles.Administrator}")]
+@using Mcm.CaseManager.Components.Lists
+
+<PageTitle>Try the tag picker · MCM Case Manager</PageTitle>
+
+<h1>Try the tag picker</h1>
+<p class="text-muted">
+    This is how tags will be added to a case. Nothing here is saved: try searching for a tag or a
+    keyword, browsing, and tapping a tag to remove it. Cases come in a later stage.
+</p>
+
+<div class="tag-try">
+    <TagPicker @bind-Selected="selected" />
+</div>
+
+<p class="small text-muted mt-3">@(selected.Count == 1 ? "1 tag chosen." : $"{selected.Count} tags chosen.")</p>
+
+@code {
+    private IReadOnlyList<Guid> selected = [];
+}

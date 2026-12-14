@@ -1,0 +1,70 @@
+@* Redundancy warnings for a name being entered (ADM-4). They inform; they never block saving. *@
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<NameWarningList> WarningPortal
+
+@if (warnings is { Count: > 0 })
+{
+    <div class="alert alert-warning name-warnings" role="status">
+        <p class="mb-1 fw-semibold">This may repeat something already in the list. You can still save.</p>
+        <ul class="mb-0">
+            @foreach (var w in warnings)
+            {
+                <li>
+                    @w.Text:
+                    @if (Href is not null)
+                    {
+                        <a href="@Href(w.Id)">@w.Path</a>
+                    }
+                    else
+                    {
+                        <span>@w.Path</span>
+                    }
+                    @if (w.Retired && w.Kind != "retired")
+                    {
+                        <span class="badge text-bg-secondary ms-1">Retired</span>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    /// <summary>"tag" or a lookup list.</summary>
+    [Parameter, EditorRequired] public string List { get; set; } = string.Empty;
+
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? ParentId { get; set; }
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? Keywords { get; set; }
+
+    /// <summary>Where a similar entry can be opened; null for no links.</summary>
+    [Parameter] public Func<Guid, string>? Href { get; set; }
+
+    private NameWarningList? warnings;
+    private string? checkedKey;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{List}|{Id}|{ParentId}|{Name}|{Keywords}";
+        if (key == checkedKey)
+            return;
+        checkedKey = key;
+        if (string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(Keywords))
+        {
+            warnings = null;
+            return;
+        }
+        try
+        {
+            var result = await WarningPortal.PortalFetchAsync(List, Id, ParentId ?? Guid.Empty, Name ?? string.Empty, Keywords ?? string.Empty);
+            if (key == checkedKey)
+                warnings = result;
+        }
+        catch (DataPortalException)
+        {
+            // Warnings are a help, not a gate: without them the form still works.
+            warnings = null;
+        }
+    }
+}

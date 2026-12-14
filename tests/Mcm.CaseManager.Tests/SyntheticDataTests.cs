@@ -58,6 +58,7 @@ public sealed class SyntheticDataTests
         Assert.AreEqual(0, second.People);
         Assert.AreEqual(0, second.Inquiries);
         Assert.AreEqual(0, second.Tasks);
+        Assert.AreEqual(0, second.Tags);
 
         await using var connection = await dataSource.OpenConnectionAsync();
         var leads = await connection.ExecuteScalarAsync<long>(

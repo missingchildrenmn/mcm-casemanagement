@@ -14,10 +14,10 @@ await using var dataSource = NpgsqlDataSource.Create(connectionString);
 try
 {
     var result = await new SyntheticDataGenerator(dataSource).RunAsync();
-    Console.WriteLine(result.Users == 0 && result.People == 0 && result.Inquiries == 0 && result.Tasks == 0
-        ? "The database already has users, people, inquiries and tasks; nothing added."
+    Console.WriteLine(result.Users == 0 && result.People == 0 && result.Inquiries == 0 && result.Tasks == 0 && result.Tags == 0
+        ? "The database already has users, people, inquiries, tasks and tags; nothing added."
         : $"Added {result.Users} synthetic users, {result.Cases} cases, {result.Assignments} assignments, {result.People} people, " +
-          $"{result.Inquiries} inquiries, {result.Activities} activities, {result.Tasks} tasks and {result.Files} files.");
+          $"{result.Inquiries} inquiries, {result.Activities} activities, {result.Tasks} tasks, {result.Files} files and {result.Tags} tags.");
     return 0;
 }
 catch (InvalidOperationException ex)

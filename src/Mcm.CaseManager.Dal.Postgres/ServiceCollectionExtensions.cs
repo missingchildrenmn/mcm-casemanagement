@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDocumentStore, PostgresDocumentStore>();
         services.AddScoped<IDocumentDal, DocumentDal>();
         services.AddScoped<IAuditDal, AuditDal>();
+        services.AddScoped<ILookupAdminDal, LookupAdminDal>();
+        services.AddScoped<ITagDal, TagDal>();
         return services;
     }
 }

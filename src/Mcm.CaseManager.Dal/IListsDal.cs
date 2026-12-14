@@ -1,0 +1,80 @@
+namespace Mcm.CaseManager.Dal;
+
+/// <summary>
+/// The Administrator's lookup lists (ADM-1). Each list is a table with a name, an optional
+/// definition, a sort order and a retired flag; values are retired, never deleted (CASE-17).
+/// Changes need the Administrator role, checked in SQL.
+/// </summary>
+public interface ILookupAdminDal
+{
+    Task<IReadOnlyList<LookupItemData>> ListAsync(string list, CancellationToken ct = default);
+
+    Task<LookupItemData?> GetAsync(string list, Guid id, CancellationToken ct = default);
+
+    Task<(Guid Id, long Version)> InsertAsync(string list, LookupItemData item, CancellationToken ct = default);
+
+    Task<long> UpdateAsync(string list, LookupItemData item, CancellationToken ct = default);
+
+    /// <summary>Entries of the same list whose names look like <paramref name="name"/> (ADM-4).</summary>
+    Task<IReadOnlyList<NameWarningData>> CheckNameAsync(string list, Guid? id, string name, CancellationToken ct = default);
+
+    /// <summary>Pairs of entries in a list that look redundant (ADM-4).</summary>
+    Task<IReadOnlyList<DuplicateData>> ListDuplicatesAsync(string list, CancellationToken ct = default);
+}
+
+/// <summary>The lists <see cref="ILookupAdminDal"/> edits, by their stored names.</summary>
+public static class LookupLists
+{
+    public const string Languages = "language";
+    public const string InquiryTypes = "inquiry_type";
+    public const string ActivityTypes = "activity_type";
+    public const string CaseCategories = "case_category";
+
+    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages];
+
+    /// <summary>Lists whose entries carry a definition shown to users (CASE-22).</summary>
+    public static bool HasDefinition(string list) => list != Languages;
+
+    public static string Check(string list)
+        => All.Contains(list) ? list : throw new ArgumentException("There is no such list.", nameof(list));
+}
+
+public sealed record LookupItemData(
+    Guid Id, string Name, string? Definition, int SortOrder, bool Retired, string? Code, long Version);
+
+/// <summary>Something that looks like the name being entered (ADM-4).</summary>
+/// <param name="Kind">same_name, similar_name, retired, parent, child, name_is_keyword or keyword_is_name.</param>
+public sealed record NameWarningData(string Kind, Guid Id, string Path, bool Retired);
+
+/// <summary>Two entries that look redundant (ADM-4).</summary>
+public sealed record DuplicateData(string Kind, Guid FirstId, string FirstPath, Guid SecondId, string SecondPath);
+
+/// <summary>The tag list (CASE-17, CASE-22, CASE-24, CASE-25). Reading needs a record role; changes need the Administrator.</summary>
+public interface ITagDal
+{
+    /// <summary>The tags directly under <paramref name="parentId"/> (top level when null).</summary>
+    Task<IReadOnlyList<TagData>> ListChildrenAsync(Guid? parentId, bool includeRetired, CancellationToken ct = default);
+
+    /// <summary>Active tags whose name or keywords match <paramref name="text"/>, best first.</summary>
+    Task<IReadOnlyList<TagData>> SearchAsync(string text, int limit, CancellationToken ct = default);
+
+    /// <summary>Every tag, in tree order.</summary>
+    Task<IReadOnlyList<TagData>> ListAllAsync(bool includeRetired, CancellationToken ct = default);
+
+    /// <summary>The given tags, for showing chips.</summary>
+    Task<IReadOnlyList<TagData>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    Task<TagData?> GetAsync(Guid id, CancellationToken ct = default);
+
+    Task<(Guid Id, long Version)> InsertAsync(TagData tag, CancellationToken ct = default);
+
+    Task<long> UpdateAsync(TagData tag, CancellationToken ct = default);
+
+    Task<IReadOnlyList<NameWarningData>> CheckAsync(Guid? id, Guid? parentId, string name, IReadOnlyList<string> keywords, CancellationToken ct = default);
+
+    Task<IReadOnlyList<DuplicateData>> ListDuplicatesAsync(CancellationToken ct = default);
+}
+
+public sealed record TagData(
+    Guid Id, Guid? ParentId, string Name, string? Definition, IReadOnlyList<string> Keywords, int SortOrder, bool Retired,
+    string Path, int Depth, int ChildCount, long Version);

@@ -4,6 +4,10 @@
         <NavLink class="app-nav-link" href="inquiries">Inquiries</NavLink>
         <NavLink class="app-nav-link" href="people">People</NavLink>
         <NavLink class="app-nav-link" href="tasks">Tasks</NavLink>
+        <NavLink class="app-nav-link" href="tags/try">Tag picker</NavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@McmRoles.Administrator">
+        <NavLink class="app-nav-link" href="admin/lists">Lists</NavLink>
     </AuthorizeView>
     <AuthorizeView Roles="@($"{McmRoles.Administrator},{McmRoles.Director}")">
         <NavLink class="app-nav-link" href="admin/audit-check">Audit check</NavLink>

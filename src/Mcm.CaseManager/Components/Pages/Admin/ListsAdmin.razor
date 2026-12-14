@@ -1,0 +1,100 @@
+@page "/admin/lists"
+@page "/admin/lists/{List}"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<LookupAdminList> ListPortal
+
+<PageTitle>Lists · MCM Case Manager</PageTitle>
+
+<h1>Lists</h1>
+<p class="text-muted">
+    The choices people pick from. An entry that has been used is retired, never deleted, so older
+    records keep their meaning. Retired entries are no longer offered.
+</p>
+
+<div class="list-picker mb-3" role="tablist" aria-label="Lists">
+    @foreach (var list in LookupLists.All)
+    {
+        <a role="tab" aria-selected="@(list == current ? "true" : "false")" href="admin/lists/@list"
+           class="@(list == current ? "btn btn-primary btn-sm" : "btn btn-outline-primary btn-sm")">@ListText.ListName(list)</a>
+    }
+    <a class="btn btn-outline-primary btn-sm" href="admin/tags">Case tags</a>
+    <a class="btn btn-outline-secondary btn-sm" href="admin/duplicates">Possible duplicates</a>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (items is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <h2>@ListText.ListName(current)</h2>
+    <a class="btn btn-primary btn-sm mb-2" href="admin/lists/@current/new">Add to this list</a>
+    @if (items.Count == 0)
+    {
+        <p class="text-muted">This list is empty.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle lookup-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    @if (LookupLists.HasDefinition(current))
+                    {
+                        <th>Definition</th>
+                    }
+                    <th class="text-end">Order</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in items)
+                {
+                    <tr class="@(item.Retired ? "text-muted" : null)" @key="item.Id">
+                        <td>
+                            <a href="admin/lists/@current/@item.Id">@item.Name</a>
+                            @if (item.Retired)
+                            {
+                                <span class="badge text-bg-secondary ms-1">Retired</span>
+                            }
+                        </td>
+                        @if (LookupLists.HasDefinition(current))
+                        {
+                            <td class="small">@item.Definition</td>
+                        }
+                        <td class="text-end">@item.SortOrder</td>
+                        <td class="text-end"><a href="admin/lists/@current/@item.Id">Edit</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    [Parameter] public string? List { get; set; }
+
+    private string current = LookupLists.InquiryTypes;
+    private LookupAdminList? items;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        items = null;
+        current = List is { } l && LookupLists.All.Contains(l) ? l : LookupLists.InquiryTypes;
+        try
+        {
+            items = await ListPortal.PortalFetchAsync(current);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

@@ -1,0 +1,241 @@
+@*
+    The tag picker (CASE-24): search first, browse one level at a time as the fallback; the
+    chosen tags show as chips with their short path, and tapping a chip removes it. Adding a
+    tag above one already chosen gives a hint, never a block.
+*@
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<TagList> TagPortal
+
+<div class="tag-picker">
+    <div class="tag-chips" aria-live="polite">
+        @if (chosen.Count == 0)
+        {
+            <span class="text-muted small">No tags yet.</span>
+        }
+        @foreach (var tag in chosen)
+        {
+            <button type="button" class="tag-chip" @key="tag.Id" title="@($"{tag.Path}. Tap to remove.")"
+                    aria-label="@($"Remove tag {tag.Path}")" @onclick="() => RemoveAsync(tag)">
+                @ShortPath(tag) <span aria-hidden="true">×</span>
+            </button>
+        }
+    </div>
+
+    @if (hint is not null)
+    {
+        <div class="alert alert-info py-2 small mt-2" role="status">@hint</div>
+    }
+
+    <label class="form-label mt-2" for="@searchId">Add a tag</label>
+    <input id="@searchId" class="form-control" type="search" placeholder="Type part of a tag or a keyword"
+           autocomplete="off" value="@search" @oninput="SearchAsync" />
+
+    @if (!string.IsNullOrWhiteSpace(search))
+    {
+        @if (results is null)
+        {
+            <p class="small text-muted mt-1">Searching…</p>
+        }
+        else if (results.Count == 0)
+        {
+            <p class="small text-muted mt-1">No tag matches. Try another word, or browse.</p>
+        }
+        else
+        {
+            <ul class="tag-options list-unstyled">
+                @foreach (var tag in results)
+                {
+                    <li @key="tag.Id">
+                        <button type="button" class="tag-option" disabled="@IsChosen(tag)" @onclick="() => AddAsync(tag)">
+                            <span class="tag-option-name">@tag.Name</span>
+                            @if (tag.ParentPath is { } where)
+                            {
+                                <span class="tag-option-path">in @where</span>
+                            }
+                            @if (tag.Definition is { Length: > 0 } definition)
+                            {
+                                <span class="tag-option-definition">@definition</span>
+                            }
+                            @if (IsChosen(tag))
+                            {
+                                <span class="tag-option-path">Already added</span>
+                            }
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+    }
+
+    <div class="mt-2">
+        @if (!browsing)
+        {
+            <button type="button" class="btn btn-link p-0" @onclick="() => BrowseAsync(null)">Browse all tags</button>
+        }
+        else
+        {
+            <div class="tag-browse">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    @if (browseParent is { } parent)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => BrowseAsync(parent.ParentId)">‹ Back</button>
+                        <span class="fw-semibold">@parent.Path</span>
+                    }
+                    else
+                    {
+                        <span class="fw-semibold">All tags</span>
+                    }
+                    <button type="button" class="btn btn-sm btn-link ms-auto" @onclick="CloseBrowse">Close</button>
+                </div>
+                @if (level is null)
+                {
+                    <p class="small text-muted">Loading…</p>
+                }
+                else
+                {
+                    <ul class="tag-options list-unstyled">
+                        @foreach (var tag in level)
+                        {
+                            <li class="d-flex align-items-stretch gap-1" @key="tag.Id">
+                                <button type="button" class="tag-option flex-grow-1" disabled="@IsChosen(tag)" @onclick="() => AddAsync(tag)">
+                                    <span class="tag-option-name">@tag.Name</span>
+                                    @if (tag.Definition is { Length: > 0 } definition)
+                                    {
+                                        <span class="tag-option-definition">@definition</span>
+                                    }
+                                    @if (IsChosen(tag))
+                                    {
+                                        <span class="tag-option-path">Already added</span>
+                                    }
+                                </button>
+                                @if (tag.ChildCount > 0)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary tag-open" aria-label="@($"Show the tags under {tag.Name}")"
+                                            @onclick="() => BrowseAsync(tag.Id)">›</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning mt-2">@error</div>
+    }
+</div>
+
+@code {
+    private readonly string searchId = "t" + Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>The chosen tags' ids.</summary>
+    [Parameter] public IReadOnlyList<Guid> Selected { get; set; } = [];
+
+    [Parameter] public EventCallback<IReadOnlyList<Guid>> SelectedChanged { get; set; }
+
+    private List<TagInfo> chosen = [];
+    private string? loadedKey;
+    private string search = string.Empty;
+    private TagList? results;
+    private int searchVersion;
+    private bool browsing;
+    private TagInfo? browseParent;
+    private TagList? level;
+    private string? hint;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = TagText.JoinIds(Selected);
+        if (key == loadedKey || key == TagText.JoinIds(chosen.Select(c => c.Id)))
+        {
+            loadedKey = key;
+            return;
+        }
+        loadedKey = key;
+        try
+        {
+            var tags = await TagPortal.PortalFetchAsync(TagQuery.Selected, key, true);
+            chosen = [.. Selected.Select(tags.Find).OfType<TagInfo>()];
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    /// <summary>The last two levels: enough to tell "Medical › ADHD" from "School › ADHD".</summary>
+    private static string ShortPath(TagInfo tag)
+    {
+        var parts = tag.Path.Split(" › ");
+        return string.Join(" › ", parts.Skip(Math.Max(0, parts.Length - 2)));
+    }
+
+    private bool IsChosen(TagInfo tag) => chosen.Any(c => c.Id == tag.Id);
+
+    private async Task SearchAsync(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString() ?? string.Empty;
+        var version = ++searchVersion;
+        results = null;
+        if (string.IsNullOrWhiteSpace(search))
+            return;
+        try
+        {
+            var found = await TagPortal.PortalFetchAsync(TagQuery.Search, search, false);
+            if (version == searchVersion)
+                results = found;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task BrowseAsync(Guid? parentId)
+    {
+        browsing = true;
+        level = null;
+        error = null;
+        try
+        {
+            browseParent = parentId is { } id
+                ? (await TagPortal.PortalFetchAsync(TagQuery.Selected, id.ToString(), false)).FirstOrDefault()
+                : null;
+            level = await TagPortal.PortalFetchAsync(TagQuery.Children, parentId?.ToString() ?? string.Empty, false);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private void CloseBrowse()
+    {
+        browsing = false;
+        browseParent = null;
+        level = null;
+    }
+
+    private async Task AddAsync(TagInfo tag)
+    {
+        if (IsChosen(tag))
+            return;
+        var below = chosen.FirstOrDefault(c => c.Path.StartsWith(tag.Path + " › ", StringComparison.Ordinal));
+        hint = below is null
+            ? null
+            : $"\"{ShortPath(below)}\" is already here and sits under \"{tag.Name}\". The more specific tag is usually enough, but both can stay.";
+        chosen.Add(tag);
+        search = string.Empty;
+        results = null;
+        await SelectedChanged.InvokeAsync([.. chosen.Select(c => c.Id)]);
+    }
+
+    private async Task RemoveAsync(TagInfo tag)
+    {
+        chosen.Remove(tag);
+        hint = null;
+        await SelectedChanged.InvokeAsync([.. chosen.Select(c => c.Id)]);
+    }
+}
