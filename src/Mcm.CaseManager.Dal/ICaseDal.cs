@@ -69,6 +69,12 @@ public static class CaseTimelineKinds
     public const string Consent = "consent";
     public const string Publicity = "publicity";
     public const string Referral = "referral";
+
+    // An inquiry's timeline (TIP-10) also has these.
+    public const string Inquiry = "inquiry";
+    public const string Type = "type";
+    public const string Verification = "verification";
+    public const string TipCase = "tip_case";
 }
 
 /// <param name="At">When it happened, in UTC; for <paramref name="DateOnly"/> entries the start of that day in America/Chicago (listed after that day's timed entries).</param>

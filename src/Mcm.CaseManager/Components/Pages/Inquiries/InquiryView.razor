@@ -180,6 +180,8 @@ else
     <section class="mt-4">
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <h2 class="h5 mb-0 me-auto">Activities</h2>
+            @* TIP-10: everything done with it, in date order. *@
+            <a class="btn btn-outline-secondary btn-sm" href="inquiries/@q.Id/timeline">Activity log</a>
             @if (q.TypeCode == InquiryValues.TypeTip)
             {
                 @* TIP-3, TIP-11: passing the tip on is recorded on it. *@

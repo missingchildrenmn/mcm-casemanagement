@@ -48,6 +48,7 @@ else
         (InquiryListKind.Unclassified, "Not yet classified"),
         (InquiryListKind.OpenHelpRequests, "Open help requests"),
         (InquiryListKind.NewTips, "New tips"),
+        (InquiryListKind.UnattachedTips, "Unattached tips"),
         (InquiryListKind.Recent, "Most recent"),
     ];
 
@@ -62,7 +63,8 @@ else
     {
         InquiryListKind.Unclassified => "Open inquiries whose type hasn't been chosen yet, oldest first.",
         InquiryListKind.OpenHelpRequests => "Open help requests, oldest first.",
-        InquiryListKind.NewTips => "Tips still within the intake team's window after they were recorded, oldest first.",
+        InquiryListKind.NewTips => "Tips still within the intake team's window and not yet attached to a case, oldest first.",
+        InquiryListKind.UnattachedTips => "Open tips past the intake window and attached to no case, for case workers and Directors to review: pass them on, attach them, or close them. Oldest first.",
         _ => "The latest inquiries received, newest first.",
     };
 
