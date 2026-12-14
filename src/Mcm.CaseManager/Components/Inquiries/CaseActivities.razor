@@ -1,0 +1,56 @@
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<ActivityList> ActivityPortal
+
+@* ACT-1: the activities on a case, newest first. *@
+
+<section class="mt-4 case-activities">
+    <div class="d-flex align-items-center gap-2">
+        <h2 class="h5 mb-0 me-auto">Activities</h2>
+        @if (CanEdit)
+        {
+            <a class="btn btn-outline-primary btn-sm" href="cases/@CaseId/activities/new">Record an activity…</a>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="alert alert-warning mt-2">@error</div>
+    }
+    else if (activities is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (activities.Count == 0)
+    {
+        <p class="text-muted small mb-0">None yet.</p>
+    }
+    else
+    {
+        <ActivityTable Activities="activities" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid CaseId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+
+    private ActivityList? activities;
+    private string? error;
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == CaseId)
+            return;
+        loadedFor = CaseId;
+        activities = null;
+        error = null;
+        try
+        {
+            activities = await ActivityPortal.PortalFetchForCaseAsync(RecordRef.Case, CaseId);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The activities couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+    }
+}

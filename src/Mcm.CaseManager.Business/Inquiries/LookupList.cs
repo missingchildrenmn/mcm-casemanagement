@@ -31,6 +31,15 @@ public enum LookupKind
     InquiryTypes,
     ActivityTypes,
 
+    /// <summary>Activity types on a case, including those that need signed consent (CASE-28).</summary>
+    CaseActivityTypes,
+
+    /// <summary>Team members who can interpret, with their languages (ACT-4).</summary>
+    Interpreters,
+
+    /// <summary>Languages, for the language interpreted (ACT-4).</summary>
+    Languages,
+
     /// <summary>Users who work with records, for assignment and follow-up.</summary>
     RecordUsers,
 }
@@ -53,12 +62,16 @@ public partial class LookupList : ReadOnlyListBase<LookupList, LookupInfo>
         LookupKind kind,
         [Inject] IInquiryDal inquiries,
         [Inject] IActivityDal activities,
+        [Inject] IPersonDal people,
         [Inject] IChildDataPortal<LookupInfo> childPortal)
     {
         var rows = kind switch
         {
             LookupKind.InquiryTypes => await inquiries.ListTypesAsync(),
             LookupKind.ActivityTypes => await activities.ListTypesAsync(),
+            LookupKind.CaseActivityTypes => await activities.ListTypesAsync(forCase: true),
+            LookupKind.Interpreters => await activities.ListInterpretersAsync(),
+            LookupKind.Languages => [.. (await people.ListLanguagesAsync()).Select(l => new LookupData(l.Id, l.Name, null))],
             LookupKind.RecordUsers => await inquiries.ListRecordUsersAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };

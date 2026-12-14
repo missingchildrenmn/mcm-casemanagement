@@ -149,6 +149,32 @@ public partial class ActivityList : ReadOnlyListBase<ActivityList, ActivityInfo>
                 AccessAction.View, RecordType: "activity", RecordIds: [.. rows.Select(r => r.Id)]));
         await session.CommitAsync();
     }
+
+    /// <summary>Activities on a case (ACT-1), newest first.</summary>
+    [Fetch]
+    private async Task FetchForCase(
+        string kind,
+        Guid caseId,
+        [Inject] IActivityDal dal,
+        [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<ActivityInfo> childPortal)
+    {
+        if (kind != RecordRef.Case)
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        await using var session = await sessions.BeginAsync();
+        var rows = await dal.ListForCaseAsync(caseId);
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+        if (rows.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(
+                AccessAction.View, RecordType: "activity", RecordIds: [.. rows.Select(r => r.Id)], CaseId: caseId));
+        await session.CommitAsync();
+    }
 }
 
 /// <summary>A record the user opened recently (HOME-2).</summary>

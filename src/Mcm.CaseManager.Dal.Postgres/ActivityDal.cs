@@ -33,9 +33,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.occurred_at AS "OccurredAt", a.duration_minutes AS "DurationMinutes",
                    a.participants AS "Participants", a.narrative AS "Narrative", a.next_steps AS "NextSteps",
                    a.information_source AS "InformationSource", u.display_name AS "RecordedByName",
-                   a.xmin::text::bigint AS "Version", ty.name AS "TypeName"
+                   a.xmin::text::bigint AS "Version", ty.name AS "TypeName",
+                   a.interpreter_used AS "InterpreterUsed", a.interpreter_language_id AS "InterpreterLanguageId",
+                   l.name AS "InterpreterLanguageName", a.interpreter_person_id AS "InterpreterPersonId",
+                   concat_ws(' ', nullif(ip.given_name, ''), nullif(ip.family_name, '')) AS "InterpreterPersonName",
+                   a.interpreter_name AS "InterpreterName"
               FROM mcm.activity a
               JOIN mcm.activity_type ty ON ty.id = a.type_id
+              LEFT JOIN mcm.language l ON l.id = a.interpreter_language_id
+              LEFT JOIN mcm.person ip ON ip.id = a.interpreter_person_id
               LEFT JOIN mcm.inquiry i ON i.id = a.inquiry_id
               LEFT JOIN mcm.case_file c ON c.id = a.case_id
               LEFT JOIN mcm.app_user u ON u.id = a.recorded_by
@@ -44,7 +50,11 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         await s.CommitAsync(ct);
         return row is null ? null : new ActivityData(row.Id, row.InquiryId, row.CaseId, row.ParentNumber, row.TypeId,
             InquiryDal.Utc(row.OccurredAt), row.DurationMinutes, row.Participants, row.Narrative, row.NextSteps,
-            row.InformationSource, row.RecordedByName, row.Version, row.TypeName);
+            row.InformationSource, row.RecordedByName, row.Version, row.TypeName,
+            row.InterpreterUsed
+                ? new ActivityInterpreterData(row.InterpreterLanguageId, row.InterpreterPersonId, row.InterpreterName,
+                    row.InterpreterLanguageName, row.InterpreterPersonId is null ? null : row.InterpreterPersonName)
+                : null);
     }
 
     public async Task<(Guid Id, long Version)> InsertAsync(ActivityData activity, CancellationToken ct = default)
@@ -57,11 +67,14 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                 """, new { activity.InquiryId, activity.CaseId, userId = s.UserId }, ct)))
             throw new RecordNotFoundException("You can't add activities to this record.");
         await EnsureConsentAsync(s, activity.CaseId, activity.TypeId, ct);
+        await CheckInterpreterAsync(s, activity.Interpreter, null, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.activity (inquiry_id, case_id, type_id, occurred_at, duration_minutes, participants,
-                                      narrative, next_steps, information_source, recorded_by)
+                                      narrative, next_steps, information_source, recorded_by,
+                                      interpreter_used, interpreter_language_id, interpreter_person_id, interpreter_name)
             SELECT @InquiryId, @CaseId, @TypeId, @OccurredAt, @DurationMinutes, @Participants,
-                   @Narrative, @NextSteps, @InformationSource, @userId
+                   @Narrative, @NextSteps, @InformationSource, @userId,
+                   @InterpreterUsed, @InterpreterLanguageId, @InterpreterPersonId, @InterpreterName
              WHERE CASE WHEN @InquiryId::uuid IS NOT NULL THEN mcm.can_edit_inquiry(@userId, @InquiryId)
                         ELSE mcm.can_edit_case(@userId, @CaseId) END
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
@@ -82,12 +95,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             new { activity.Id, userId = s.UserId }, ct));
         if (stored is not null && stored.TypeId != activity.TypeId)
             await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
+        await CheckInterpreterAsync(s, activity.Interpreter, activity.Id, ct);
         // The inquiry or case an activity belongs to never changes.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.activity
                SET type_id = @TypeId, occurred_at = @OccurredAt, duration_minutes = @DurationMinutes,
                    participants = @Participants, narrative = @Narrative, next_steps = @NextSteps,
-                   information_source = @InformationSource
+                   information_source = @InformationSource, interpreter_used = @InterpreterUsed,
+                   interpreter_language_id = @InterpreterLanguageId, interpreter_person_id = @InterpreterPersonId,
+                   interpreter_name = @InterpreterName
              WHERE id = @Id AND xmin::text::bigint = @Version AND mcm.can_edit_activity(@userId, id)
             RETURNING xmin::text::bigint
             """, Args(activity, s.UserId), ct));
@@ -116,6 +132,40 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         return [.. rows.Select(r => r.ToData())];
     }
 
+    public async Task<IReadOnlyList<ActivityListItemData>> ListForCaseAsync(Guid caseId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var rows = await s.Connection.QueryAsync<ListRow>(s.Command($"""
+            SELECT {ListColumns}
+            {ListFrom}
+             WHERE a.case_id = @caseId AND mcm.can_see_activity(@userId, a.id)
+             ORDER BY a.occurred_at DESC, a.id DESC
+            """, new { userId = s.UserId, caseId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => r.ToData())];
+    }
+
+    public async Task<IReadOnlyList<LookupData>> ListInterpretersAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@userId, 'intake')", new { userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("You can't record activities.");
+        var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
+            SELECT p.id AS "Id",
+                   concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, ''))
+                       || ' (' || string_agg(l.name, ', ' ORDER BY l.name) || ')' AS "Name",
+                   NULL::text AS "Code"
+              FROM mcm.person p
+              JOIN mcm.person_language pl ON pl.person_id = p.id AND pl.can_interpret
+              JOIN mcm.language l ON l.id = pl.language_id
+             WHERE p.merged_into IS NULL AND mcm.is_team_person(p.id)
+             GROUP BY p.id
+             ORDER BY p.family_name, p.given_name
+            """, null, ct));
+        await s.CommitAsync(ct);
+        return [.. rows];
+    }
+
     public async Task<IReadOnlyList<ActivityListItemData>> ListRecentForPersonAsync(Guid personId, int limit, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
@@ -134,14 +184,14 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         return [.. rows.Select(r => r.ToData())];
     }
 
-    public async Task<IReadOnlyList<LookupData>> ListTypesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<LookupData>> ListTypesAsync(bool forCase = false, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT id AS "Id", name AS "Name", NULL::text AS "Code" FROM mcm.activity_type
              -- For inquiries: a type that needs signed consent is recorded only on a case (CASE-28).
-             WHERE NOT retired AND consent_service_id IS NULL ORDER BY sort_order, name
-            """, null, ct));
+             WHERE NOT retired AND (@forCase OR consent_service_id IS NULL) ORDER BY sort_order, name
+            """, new { forCase }, ct));
         await s.CommitAsync(ct);
         return [.. rows];
     }
@@ -161,6 +211,10 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             a.NextSteps,
             a.InformationSource,
             a.Version,
+            InterpreterUsed = a.Interpreter is not null,
+            InterpreterLanguageId = a.Interpreter?.LanguageId,
+            InterpreterPersonId = a.Interpreter?.PersonId,
+            InterpreterName = a.Interpreter?.PersonId is null && !string.IsNullOrWhiteSpace(a.Interpreter?.Name) ? a.Interpreter.Name.Trim() : null,
         });
         args.Add("userId", userId);
         return args;
@@ -182,6 +236,30 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public string? RecordedByName { get; set; }
         public string? TypeName { get; set; }
         public long Version { get; set; }
+        public bool InterpreterUsed { get; set; }
+        public Guid? InterpreterLanguageId { get; set; }
+        public string? InterpreterLanguageName { get; set; }
+        public Guid? InterpreterPersonId { get; set; }
+        public string? InterpreterPersonName { get; set; }
+        public string? InterpreterName { get; set; }
+    }
+
+    /// <summary>
+    /// A team interpreter is someone on MCM's team; a language is one on the list (a retired one
+    /// only if the activity already had it).
+    /// </summary>
+    private static async Task CheckInterpreterAsync(DbSession s, ActivityInterpreterData? interpreter, Guid? activityId, CancellationToken ct)
+    {
+        if (interpreter is null)
+            return;
+        if (interpreter.PersonId is { } person && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT mcm.is_team_person(@person)
+                    OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.interpreter_person_id = @person)
+                """, new { person, activityId }, ct)))
+            throw new ChangeRefusedException("Choose a team member from the list, or name an outside interpreter.");
+        if (interpreter.LanguageId is { } language && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT EXISTS (SELECT 1 FROM mcm.language WHERE id = @language)", new { language }, ct)))
+            throw new ChangeRefusedException("Choose a language from the list.");
     }
 
     /// <summary>

@@ -18,10 +18,23 @@ public interface IActivityDal
     /// <summary>Activities on a visible inquiry, newest first.</summary>
     Task<IReadOnlyList<ActivityListItemData>> ListForInquiryAsync(Guid inquiryId, CancellationToken ct = default);
 
+    /// <summary>Activities on a visible case, newest first (ACT-1).</summary>
+    Task<IReadOnlyList<ActivityListItemData>> ListForCaseAsync(Guid caseId, CancellationToken ct = default);
+
+    /// <summary>
+    /// MCM's team members who can interpret (ACT-4), each with the languages they interpret;
+    /// directory details only (TEAM-9).
+    /// </summary>
+    Task<IReadOnlyList<LookupData>> ListInterpretersAsync(CancellationToken ct = default);
+
     /// <summary>Recent visible activities on the inquiries a person made or is the subject of (HOME-1).</summary>
     Task<IReadOnlyList<ActivityListItemData>> ListRecentForPersonAsync(Guid personId, int limit, CancellationToken ct = default);
 
-    Task<IReadOnlyList<LookupData>> ListTypesAsync(CancellationToken ct = default);
+    /// <summary>
+    /// Active activity types. For an inquiry, without the types that need signed consent, which
+    /// are recorded only on a case (CASE-28).
+    /// </summary>
+    Task<IReadOnlyList<LookupData>> ListTypesAsync(bool forCase = false, CancellationToken ct = default);
 }
 
 public sealed record ActivityData(
@@ -38,7 +51,19 @@ public sealed record ActivityData(
     string? InformationSource,
     string? RecordedByName,
     long Version,
-    string? TypeName = null);
+    string? TypeName = null,
+    ActivityInterpreterData? Interpreter = null);
+
+/// <summary>
+/// An interpreter was used (ACT-4): the language, if known, and either a team member
+/// (<paramref name="PersonId"/>) or an outside interpreter named in words.
+/// </summary>
+public sealed record ActivityInterpreterData(
+    Guid? LanguageId,
+    Guid? PersonId,
+    string? Name,
+    string? LanguageName = null,
+    string? PersonName = null);
 
 public sealed record ActivityListItemData(
     Guid Id,

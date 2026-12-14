@@ -54,6 +54,26 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
 
     public partial string? RecordedByName { get; private set; }
 
+    /// <summary>An interpreter was used (ACT-4).</summary>
+    [Display(Name = "An interpreter was used")]
+    public partial bool InterpreterUsed { get; set; }
+
+    /// <summary>The language interpreted, as a Guid string; optional.</summary>
+    [Display(Name = "Language")]
+    public partial string? InterpreterLanguageId { get; set; }
+
+    /// <summary>A team member who interpreted, as a Guid string; or empty for an outside interpreter.</summary>
+    [Display(Name = "Team member who interpreted")]
+    public partial string? InterpreterPersonId { get; set; }
+
+    [Display(Name = "Or an outside interpreter (name or agency)")]
+    [StringLength(200)]
+    public partial string? InterpreterName { get; set; }
+
+    /// <summary>The saved language's and team member's names, shown even if they are no longer offered.</summary>
+    public partial string? InterpreterLanguageName { get; private set; }
+    public partial string? InterpreterPersonName { get; private set; }
+
     public partial long Version { get; private set; }
 
     protected override void AddBusinessRules()
@@ -81,6 +101,25 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
             ?? throw new RecordNotFoundException("This inquiry doesn't exist, or you can't see it.");
         LoadProperty(InquiryIdProperty, inquiry.Id);
         LoadProperty(ParentNumberProperty, inquiry.Number);
+        await StartAsync();
+    }
+
+    /// <summary>A new activity on a case (ACT-1); needs edit access to the case, checked again on save.</summary>
+    [Create]
+    private async Task CreateForCase(string kind, Guid caseId, [Inject] ICaseDal cases)
+    {
+        if (kind != RecordRef.Case)
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        var c = await cases.GetVisibleAsync(caseId);
+        if (c is not { CanEdit: true })
+            throw new RecordNotFoundException("This case doesn't exist, or you can't add activities to it.");
+        LoadProperty(CaseIdProperty, c.Id);
+        LoadProperty(ParentNumberProperty, c.Number);
+        await StartAsync();
+    }
+
+    private async Task StartAsync()
+    {
         var now = DateTimeOffset.UtcNow;
         LoadProperty(OccurredAtProperty, new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, TimeSpan.Zero));
         await BusinessRules.CheckRulesAsync();
@@ -112,6 +151,12 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         LoadProperty(InformationSourceProperty, data.InformationSource);
         LoadProperty(RecordedByNameProperty, data.RecordedByName);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(InterpreterUsedProperty, data.Interpreter is not null);
+        LoadProperty(InterpreterLanguageIdProperty, data.Interpreter?.LanguageId?.ToString());
+        LoadProperty(InterpreterPersonIdProperty, data.Interpreter?.PersonId?.ToString());
+        LoadProperty(InterpreterNameProperty, data.Interpreter?.Name);
+        LoadProperty(InterpreterLanguageNameProperty, data.Interpreter?.LanguageName);
+        LoadProperty(InterpreterPersonNameProperty, data.Interpreter?.PersonName);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "activity", RecordIds: [id], CaseId: data.CaseId));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
@@ -134,5 +179,11 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         ReadProperty(TypeIdProperty), ReadProperty(OccurredAtProperty), ReadProperty(DurationMinutesProperty),
         HelpRequestEdit.Clean(ReadProperty(ParticipantsProperty)), HelpRequestEdit.Clean(ReadProperty(NarrativeProperty)),
         HelpRequestEdit.Clean(ReadProperty(NextStepsProperty)), HelpRequestEdit.Blank(ReadProperty(InformationSourceProperty)),
-        null, ReadProperty(VersionProperty));
+        null, ReadProperty(VersionProperty), null,
+        ReadProperty(InterpreterUsedProperty)
+            ? new ActivityInterpreterData(
+                Guid.TryParse(ReadProperty(InterpreterLanguageIdProperty), out var language) ? language : null,
+                Guid.TryParse(ReadProperty(InterpreterPersonIdProperty), out var person) ? person : null,
+                HelpRequestEdit.Clean(ReadProperty(InterpreterNameProperty)))
+            : null);
 }
