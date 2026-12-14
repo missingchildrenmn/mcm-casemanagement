@@ -483,7 +483,8 @@ participation), source, record type (criminal case, arrest, warrant, protection 
 entry, other), jurisdiction, record number, record date, offense or description, disposition or
 status, matched on (one or more of name, date of birth, address, photo, other), match confidence
 (confirmed, likely, possible; anything short of confirmed is shown as a possible match, BGC-2),
-checked by (the user who recorded it), checked on, notes. Seen by whoever sees the case and
+checked by (the user who did the check, an active case worker or Director, by default whoever
+records it), checked on, notes. Seen by whoever sees the case and
 changed by whoever may change it (mcm.can_see_finding, mcm.can_edit_finding); no query
 outside the case reads this table (BGC-1 to BGC-6). Findings are corrected, never deleted, and a
 participant with findings can't be taken off the case. Copies of the records found are files with

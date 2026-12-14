@@ -198,19 +198,24 @@ public sealed class FindingTests
             good with { RecordType = "rumor" },
             good with { MatchConfidence = "certain" },
             good with { Source = " " },
+            good with { Source = new string('s', 201) },
         })
             await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(bad));
 
         var disabled = await TestData.CreateUserAsync("case_worker");
         await TestData.DisableAsync(disabled);
         await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(good with { CheckedById = disabled }));
+        var admin = await TestData.CreateUserAsync("administrator");
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(good with { CheckedById = admin }));
 
         var (id, version) = await dal.AddAsync(good);
-        var newer = await dal.UpdateAsync(good with { Id = id, Version = version, Notes = "Synthetic note" });
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () =>
+            await dal.UpdateAsync(good with { Id = id, Version = version, CheckedById = null }));
+        var newer = await dal.UpdateAsync(good with { Id = id, Version = version, CheckedById = editor, Notes = "Synthetic note" });
         await Assert.ThrowsExactlyAsync<ConcurrencyException>(async () =>
-            await dal.UpdateAsync(good with { Id = id, Version = version, Notes = "Stale" }));
+            await dal.UpdateAsync(good with { Id = id, Version = version, CheckedById = editor, Notes = "Stale" }));
         await Assert.ThrowsExactlyAsync<RecordNotFoundException>(async () =>
-            await dal.UpdateAsync(good with { Id = Guid.NewGuid(), Version = newer }));
+            await dal.UpdateAsync(good with { Id = Guid.NewGuid(), Version = newer, CheckedById = editor }));
 
         // Someone who can't change the case can't add one.
         var stranger = await TestData.CreateUserAsync("case_worker");

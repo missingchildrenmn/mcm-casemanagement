@@ -18,7 +18,7 @@ CREATE TABLE mcm.background_finding (
     matched_on           text[] NOT NULL CHECK (cardinality(matched_on) > 0
                                                 AND matched_on <@ ARRAY['name', 'date_of_birth', 'address', 'photo', 'other']),
     match_confidence     text NOT NULL CHECK (match_confidence IN ('confirmed', 'likely', 'possible')),
-    checked_by           uuid REFERENCES mcm.app_user (id),
+    checked_by           uuid NOT NULL REFERENCES mcm.app_user (id),
     checked_on           date NOT NULL,
     notes                text CHECK (char_length(notes) <= 4000),
     created_at           timestamptz NOT NULL,

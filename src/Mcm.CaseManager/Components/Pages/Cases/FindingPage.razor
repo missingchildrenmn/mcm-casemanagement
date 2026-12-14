@@ -24,6 +24,10 @@
     {
         <a href="cases/@back">Back to the case</a>
     }
+    else
+    {
+        <a href="cases">Back to cases</a>
+    }
 }
 else if (vm.Model is null)
 {
@@ -41,7 +45,9 @@ else
     </h1>
     <p class="text-muted">
         About @m.ParticipantName on case <a href="cases/@m.CaseId">@m.CaseNumber</a>
-        · <a href="cases/@m.CaseId/participants/@m.ParticipantId">their part in the case</a>
+        <AuthorizeView Roles="@ParticipantRoles" Context="_">
+            · <a href="cases/@m.CaseId/participants/@m.ParticipantId">their part in the case</a>
+        </AuthorizeView>
     </p>
 
     <form class="finding-form" @onsubmit="SaveAsync">
@@ -91,7 +97,14 @@ else
             {
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             }
-            <a class="btn btn-link" href="cases/@m.CaseId/participants/@m.ParticipantId">@(m.CanChange ? "Cancel" : "Back")</a>
+            <AuthorizeView Roles="@ParticipantRoles" Context="_">
+                <Authorized>
+                    <a class="btn btn-link" href="cases/@m.CaseId/participants/@m.ParticipantId">@(m.CanChange ? "Cancel" : "Back")</a>
+                </Authorized>
+                <NotAuthorized>
+                    <a class="btn btn-link" href="cases/@m.CaseId">Back to the case</a>
+                </NotAuthorized>
+            </AuthorizeView>
         </div>
     </form>
 
@@ -125,6 +138,9 @@ else
     [Parameter] public Guid? CaseId { get; set; }
     [Parameter] public Guid? ParticipantId { get; set; }
     [Parameter] public Guid? FindingId { get; set; }
+
+    /// <summary>Who may open the participant page.</summary>
+    private static readonly string ParticipantRoles = $"{McmRoles.Director},{McmRoles.CaseWorker}";
 
     private string? loadError;
     private string? saveError;

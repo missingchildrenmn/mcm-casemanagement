@@ -150,13 +150,14 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
             throw new RecordNotFoundException("That person isn't on this case, or you can't change the case.");
     }
 
-    /// <summary>Who checked is an active user (or the finding's own, kept as it was).</summary>
+    /// <summary>Who checked is an active case worker or Director (or the finding's own, kept as it was).</summary>
     private static async Task CheckCheckerAsync(DbSession s, FindingUpdate f, Guid? findingId, CancellationToken ct)
     {
         if (f.CheckedById is not { } checker)
-            return;
+            throw new ChangeRefusedException("Choose who checked (BGC-1).");
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
-                SELECT EXISTS (SELECT 1 FROM mcm.app_user WHERE id = @checker AND status = 'active')
+                SELECT EXISTS (SELECT 1 FROM mcm.app_user WHERE id = @checker AND status = 'active'
+                                  AND (mcm.user_has_role(id, 'case_worker') OR mcm.user_has_role(id, 'director')))
                     OR EXISTS (SELECT 1 FROM mcm.background_finding WHERE id = @findingId AND checked_by = @checker)
                 """, new { checker, findingId }, ct)))
             throw new ChangeRefusedException("Choose who checked from the list.");
@@ -181,6 +182,9 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
         ArgumentNullException.ThrowIfNull(f);
         if (string.IsNullOrWhiteSpace(f.Source))
             throw new ChangeRefusedException("Give the source of the record, for example state court records.");
+        if (f.Source.Trim().Length > 200 || f.Jurisdiction?.Trim().Length > 200 || f.RecordNumber?.Trim().Length > 200
+            || f.Description?.Trim().Length > 4000 || f.Notes?.Trim().Length > 4000 || f.Disposition?.Trim().Length > 1000)
+            throw new ChangeRefusedException("Some of the text is too long.");
         if (!FindingValues.RecordTypes.Contains(f.RecordType))
             throw new ChangeRefusedException("Choose the kind of record.");
         if (f.MatchedOn.Count == 0 || f.MatchedOn.Any(m => !FindingValues.MatchedOn.Contains(m)))
