@@ -953,7 +953,11 @@ Database roles (created by `deploy/db/bootstrap.sql`):
 
 The database setting `mcm.environment` (development, test, pilot or production) is set by the
 bootstrap. The synthetic data generator and development sign-in refuse to run unless it is
-development or test, so they can't touch a pilot or production database by mistake.
+development or test, so they can't touch a pilot or production database by mistake. Managed
+servers without a superuser (Azure Database for PostgreSQL) refuse a custom database setting;
+there `deploy/db/bootstrap-managed.sql` puts the value in the one-row table
+`public.mcm_environment` (owned by `mcm_owner`, read-only for `mcm_app`), which is read only when
+the database setting is missing.
 
 Migrations are numbered SQL files embedded in the data project (`Migrations/NNNN_name.sql`),
 applied in order by the owner login, each in its own transaction, and recorded with a checksum
