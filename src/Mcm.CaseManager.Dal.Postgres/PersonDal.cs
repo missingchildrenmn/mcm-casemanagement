@@ -60,7 +60,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         // gender, notes or other names, and only the contacts the directory shows (current phones
         // and emails not marked unsafe, without instructions), so nothing from a time as a client.
         if (!row.ClientDataVisible)
-            return new PersonData(row.Id, row.GivenName, row.FamilyName, null, null, null, row.InterpreterNeeded, null,
+            return new PersonData(row.Id, row.GivenName, row.FamilyName, null, null, null, false, null,
                 row.Version, [],
                 [.. languages.Select(l => l with { Notes = null })],
                 [.. contacts.Where(DirectoryContact).Select(c => c with { Instructions = null })],
@@ -263,7 +263,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                    CASE WHEN mcm.can_see_client_data(@userId, p.id) THEN p.birth_year END AS "BirthYear",
                    (SELECT l.name FROM mcm.person_language pl JOIN mcm.language l ON l.id = pl.language_id
                      WHERE pl.person_id = p.id AND pl.is_primary) AS "PrimaryLanguage",
-                   p.interpreter_needed AS "InterpreterNeeded",
+                   p.interpreter_needed AND mcm.can_see_client_data(@userId, p.id) AS "InterpreterNeeded",
                    b.matched_on AS "MatchedOn", b.matched_text AS "MatchedText", b.score::float8 AS "Score"
               FROM best b
               JOIN mcm.person p ON p.id = b.id

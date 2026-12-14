@@ -217,7 +217,11 @@ except for a protected person (Directors only) and the user's own person
 (`app_user.person_id`, nobody). `can_edit_person`, the person branches of `can_see_link` and
 `can_see_task`, and a person's History use it. `mcm.inquiry_hidden_from(user, inquiry)` hides an
 inquiry whose caller or help-request subject is the user's own person, or is protected unless the
-user is a Director or recorded the inquiry; `can_see_inquiry` applies it. The case parts
+user is a Director or recorded the inquiry; `can_see_inquiry` applies it. The user who does a
+task on a person keeps it when the person becomes protected. Protection is never lifted by an
+edit: a team position someone has held can't be unticked as "team" (trigger
+`affiliation_type_keep_team`), and a Director ends a person's team position rather than
+removing or retyping their only one (`TeamDal`). The case parts
 (participants, findings, assignment by a Director) follow when those tables arrive.
 
 ### Inquiries and intakes

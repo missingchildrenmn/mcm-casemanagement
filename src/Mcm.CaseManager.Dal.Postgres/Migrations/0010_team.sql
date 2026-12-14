@@ -86,7 +86,7 @@ AS $$
 BEGIN
     IF OLD.is_team AND NOT NEW.is_team
        AND EXISTS (SELECT 1 FROM mcm.person_affiliation a WHERE a.affiliation_type_id = OLD.id) THEN
-        RAISE EXCEPTION 'affiliation type % has been held and stays a team position', OLD.id
+        RAISE EXCEPTION 'Someone has held this team position, so it stays a team position: their history stays protected.'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -180,7 +180,9 @@ AS $$
            AND NOT mcm.inquiry_hidden_from(p_user, i.id))
 $$;
 
--- Tasks and files on a person follow the client-side rule, not just "can see the person".
+-- Tasks and files on a person follow the client-side rule, not just "can see the person". The
+-- user who does a task keeps it when its person becomes protected, so it isn't orphaned, as the
+-- recorder keeps an inquiry (TEAM-10); never on their own record (TEAM-11).
 CREATE OR REPLACE FUNCTION mcm.can_see_link(p_user uuid, p_person uuid, p_inquiry uuid, p_case uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -207,6 +209,9 @@ AS $$
                    WHEN t.case_id IS NOT NULL THEN mcm.can_see_case(p_user, t.case_id)
                    WHEN t.inquiry_id IS NOT NULL THEN mcm.can_see_inquiry(p_user, t.inquiry_id)
                    WHEN t.person_id IS NOT NULL THEN mcm.can_see_client_data(p_user, t.person_id)
+                        OR (t.owner_user_id = p_user
+                            AND mcm.user_has_role(p_user, 'intake')
+                            AND t.person_id IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = p_user))
                    ELSE t.owner_user_id = p_user OR t.created_by_user = p_user
                         OR mcm.user_has_role(p_user, 'director')
                END)

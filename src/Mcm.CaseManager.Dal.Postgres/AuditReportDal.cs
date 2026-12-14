@@ -175,6 +175,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         var k = Kinds[kind];
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
+        // Not on a record the Director can't see: their own (TEAM-11).
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
+            throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
         // its activities, tasks and files; for a person their tasks and files.
         // From the change log as well as the current tables, so something unlinked or moved

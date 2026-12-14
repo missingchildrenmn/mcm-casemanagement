@@ -65,11 +65,11 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
             UPDATE mcm.person_affiliation
                SET affiliation_type_id = @AffiliationTypeId, started_on = @StartedOn::date, ended_on = @EndedOn::date, notes = @Notes
              WHERE id = @Id AND person_id = @personId
-            """, AffiliationArgs(affiliation), ct);
+            """, AffiliationArgs(affiliation), ct, keepsProtection: true);
 
     public Task DeleteAffiliationAsync(Guid personId, Guid id, CancellationToken ct = default)
         => ChangeAsync(personId, "DELETE FROM mcm.person_affiliation WHERE id = @Id AND person_id = @personId",
-            new Dictionary<string, object?> { ["Id"] = id }, ct);
+            new Dictionary<string, object?> { ["Id"] = id }, ct, keepsProtection: true);
 
     public Task<Guid> InsertSkillAsync(Guid personId, PersonSkillData skill, CancellationToken ct = default)
         => InsertAsync(personId, """
@@ -99,13 +99,24 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
         return id.Value;
     }
 
-    private async Task ChangeAsync(Guid personId, string changeSql, Dictionary<string, object?> values, CancellationToken ct)
+    /// <param name="keepsProtection">
+    /// Refuse the change if it leaves a person who was protected with no team position: a former
+    /// team member stays protected (TEAM-12), so a team position is ended, never taken away.
+    /// </param>
+    private async Task ChangeAsync(Guid personId, string changeSql, Dictionary<string, object?> values, CancellationToken ct,
+        bool keepsProtection = false)
     {
         await using var s = await sessions.BeginAsync(ct);
         var args = Args(s, personId, values);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {CanEditSql}", args, ct)))
             throw new ChangeRefusedException("Only a Director can change someone's team details, and not their own.");
-        await RefusalsAsync(() => s.Connection.ExecuteAsync(s.Command(changeSql, args, ct)));
+        var wasTeam = keepsProtection && await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.is_team_person(@personId)", args, ct));
+        var count = await RefusalsAsync(() => s.Connection.ExecuteAsync(s.Command(changeSql, args, ct)));
+        if (count != 1)
+            throw new ConcurrencyException("Someone else changed these positions or skills after you opened them. Reload to see their change, then make yours again.");
+        if (wasTeam && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.is_team_person(@personId)", args, ct)))
+            throw new ChangeRefusedException(
+                "This would remove the person's only team position, and with it the protection of their history. Set an end date instead.");
         await s.CommitAsync(ct);
     }
 

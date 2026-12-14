@@ -4,6 +4,7 @@ using Mcm.CaseManager.Business.Audit;
 using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.Lists;
 using Mcm.CaseManager.Business.People;
+using Mcm.CaseManager.Business.Tasks;
 using Mcm.CaseManager.Business.Team;
 using Mcm.CaseManager.Dal;
 using static Mcm.CaseManager.Tests.InquiryTests;
@@ -349,6 +350,66 @@ public sealed class TeamTests
         check.BirthDate = new DateTime(1988, 7, 9);
         var seenByDirector = await directorHost.GetDataPortal<PersonDuplicateList>().PortalFetchAsync(check);
         StringAssert.Contains(seenByDirector.Single(d => d.Id == personId).Reasons, "same date of birth");
+    }
+
+    /// <summary>TEAM-12: a Director ends a team position; removing the only one would lift protection.</summary>
+    [TestMethod]
+    public async Task TheOnlyTeamPositionCannotBeRemoved()
+    {
+        var person = await TestData.CreatePersonAsync("Oriel", Unique("Fothergill"));
+        await MakeTeamMemberAsync(person);
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        var team = await host.GetDataPortal<TeamDetailsEdit>().PortalFetchAsync(person);
+        team.Affiliations.RemoveAt(0);
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => team.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+
+        team = await host.GetDataPortal<TeamDetailsEdit>().PortalFetchAsync(person);
+        team.Affiliations[0].EndedOn = new DateTime(2025, 6, 30);
+        team = await team.SaveAsync();
+        Assert.IsTrue(team.IsTeamMember);
+    }
+
+    /// <summary>The user who does a task on a person keeps it when the person joins the team.</summary>
+    [TestMethod]
+    public async Task ATaskOwnerKeepsTheirTaskWhenThePersonIsProtected()
+    {
+        var person = await TestData.CreatePersonAsync("Perpetua", Unique("Haverstock"));
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var task = await host.GetDataPortal<TaskEdit>().PortalCreateForRecordAsync(RecordRef.Person, person);
+        task.Title = "Synthetic follow-up";
+        var taskId = (await task.SaveAsync()).Id;
+        await MakeTeamMemberAsync(person);
+        Assert.AreEqual(taskId, (await host.GetDataPortal<TaskEdit>().PortalFetchAsync(taskId)).Id);
+
+        var colleague = await TestData.CreateUserAsync("intake");
+        await using var other = HostFor(await SignInAsync(colleague));
+        var ex = await Assert.ThrowsAsync<DataPortalException>(
+            () => other.GetDataPortal<TaskEdit>().PortalFetchAsync(taskId));
+        Assert.IsInstanceOfType<RecordNotFoundException>(ex.BusinessException);
+    }
+
+    /// <summary>Linking a team member to someone else's inquiry is refused with the reason, not saved.</summary>
+    [TestMethod]
+    public async Task LinkingATeamMemberToAnotherUsersInquiryIsRefused()
+    {
+        var member = await TestData.CreatePersonAsync("Quintessa", Unique("Ormsby"));
+        await MakeTeamMemberAsync(member);
+        var recorder = await TestData.CreateUserAsync("intake");
+        Guid inquiryId;
+        await using (var host = HostFor(await SignInAsync(recorder)))
+            inquiryId = (await (await NewInquiryAsync(host)).SaveAsync()).Id;
+
+        var colleague = await TestData.CreateUserAsync("intake");
+        await using var other = HostFor(await SignInAsync(colleague));
+        var inquiry = await other.GetDataPortal<InquiryEdit>().PortalFetchAsync(inquiryId);
+        inquiry.SetCallerPerson(member, "Quintessa");
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => inquiry.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+        StringAssert.Contains(ex.BusinessException!.Message, "MCM team");
+        Assert.IsNull((await other.GetDataPortal<InquiryEdit>().PortalFetchAsync(inquiryId)).CallerPersonId);
     }
 
     [TestMethod]
