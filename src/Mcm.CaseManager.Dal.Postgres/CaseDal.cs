@@ -361,7 +361,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                   JOIN LATERAL (SELECT l.created_at, l.linked_by FROM mcm.document_link l
                                  WHERE l.document_id = d.id
                                    AND (l.case_id = @caseId
-                                        OR (l.team_kind IN ('consent', 'publicity')
+                                        OR (l.team_kind IN ('consent', 'publicity', 'finding')
                                             AND mcm.case_record_case(l.team_kind, l.team_record_id) = @caseId))
                                  ORDER BY l.created_at LIMIT 1) l ON true
                  WHERE mcm.can_see_document(@userId, d.id)

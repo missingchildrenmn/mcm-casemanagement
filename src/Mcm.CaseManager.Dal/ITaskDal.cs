@@ -42,6 +42,9 @@ public sealed record RecordRef(string Kind, Guid Id)
     /// <summary>Publicity about a case (CASE-19): its files are the copies.</summary>
     public const string Publicity = "publicity";
 
+    /// <summary>A background finding on a case participant (BGC-4): its files are copies of the records found.</summary>
+    public const string Finding = "finding";
+
     /// <summary>A referral (REF-2): only to list its follow-up tasks; a task itself is linked to the referral's case or inquiry.</summary>
     public const string Referral = "referral";
 
@@ -54,7 +57,10 @@ public sealed record RecordRef(string Kind, Guid Id)
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
         => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity;
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding;
+
+    /// <summary>A record kept on a case whose files are seen with the case.</summary>
+    public static bool IsCaseRecordKind(string? kind) => kind is Consent or Publicity or Finding;
 
     /// <summary>
     /// A record whose files stay only on it, kept in the link's record-file columns: a team

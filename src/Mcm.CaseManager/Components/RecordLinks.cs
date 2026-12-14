@@ -13,6 +13,7 @@ public static class RecordLinks
         RecordRef.Training or RecordRef.Screening or RecordRef.Reference or RecordRef.Incident => $"team-records/{kind}/{id}",
         RecordRef.Consent => $"consents/{id}",
         RecordRef.Publicity => $"publicity/{id}",
+        RecordRef.Finding => $"findings/{id}",
         _ => string.Empty,
     };
 
@@ -27,6 +28,7 @@ public static class RecordLinks
         RecordRef.Incident => "incident or reprimand",
         RecordRef.Consent => "consent form",
         RecordRef.Publicity => "publicity",
+        RecordRef.Finding => "background finding",
         _ => "record",
     };
 }

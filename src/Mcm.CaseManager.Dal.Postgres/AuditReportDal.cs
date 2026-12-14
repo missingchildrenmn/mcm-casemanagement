@@ -23,7 +23,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
         [HistoryKinds.Case] = new("mcm.case_file", "mcm.can_see_case", "case_id",
             ["mcm.case_status_history", "mcm.case_assignment", "mcm.intake", "mcm.case_participant", "mcm.external_reference", "mcm.missing_person_profile", "mcm.case_tag",
-             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link", "mcm.tip_case"]),
+             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link", "mcm.tip_case",
+             "mcm.background_finding"]),
         [HistoryKinds.Referral] = new("mcm.referral", "mcm.can_see_referral", "referral_id", ["mcm.referral_status_history"]),
     };
 
@@ -84,9 +85,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             SELECT x.table_name, x.record_id FROM audit.change_log x
              WHERE x.table_name IN ('mcm.consent_covered_service', 'mcm.document_link') AND x.operation = 'insert'
                AND coalesce(x.new_values ->> 'consent_id',
-                            CASE WHEN x.new_values ->> 'team_kind' IN ('consent', 'publicity') THEN x.new_values ->> 'team_record_id' END) IN (
+                            CASE WHEN x.new_values ->> 'team_kind' IN ('consent', 'publicity', 'finding') THEN x.new_values ->> 'team_record_id' END) IN (
                    SELECT y.record_id::text FROM audit.change_log y
-                    WHERE y.table_name IN ('mcm.consent', 'mcm.publicity') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+                    WHERE y.table_name IN ('mcm.consent', 'mcm.publicity', 'mcm.background_finding') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
             """ : string.Empty;
         var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)}{teamFiles})
@@ -314,12 +315,12 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
          CROSS JOIN LATERAL (VALUES ('mcm.document', (x.new_values ->> 'document_id')::uuid),
                                     ('mcm.document_link', x.record_id)) u(table_name, record_id)
          WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
-           AND x.new_values ->> 'team_kind' IN ('consent', 'publicity')
+           AND x.new_values ->> 'team_kind' IN ('consent', 'publicity', 'finding')
            AND x.new_values ->> 'team_record_id' IN (
                SELECT y.record_id::text FROM audit.change_log y
-                WHERE y.table_name IN ('mcm.consent', 'mcm.publicity') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+                WHERE y.table_name IN ('mcm.consent', 'mcm.publicity', 'mcm.background_finding') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
-         WHERE l.team_kind IN ('consent', 'publicity') AND mcm.case_record_case(l.team_kind, l.team_record_id) = @id
+         WHERE l.team_kind IN ('consent', 'publicity', 'finding') AND mcm.case_record_case(l.team_kind, l.team_record_id) = @id
         """;
 
     public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,
