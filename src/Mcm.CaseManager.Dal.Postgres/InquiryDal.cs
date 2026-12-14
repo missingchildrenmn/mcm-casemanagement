@@ -91,9 +91,11 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         // Numbers are given out one at a time, so two inquiries saved at once can't get the same one.
         await s.Connection.ExecuteAsync(s.Command("SELECT pg_advisory_xact_lock(hashtext('mcm.inquiry.number'))", null, ct));
         var prefix = "I-" + McmTime.ToLocal(inquiry.ReceivedAt).ToString("yy-MMdd", System.Globalization.CultureInfo.InvariantCulture);
-        var count = await s.Connection.ExecuteScalarAsync<int>(s.Command(
-            "SELECT count(*) FROM mcm.inquiry WHERE number LIKE @pattern", new { pattern = prefix + "-%" }, ct));
-        var number = $"{prefix}-{count + 1:00}";
+        // The day's highest sequence, not a count, so a missing number is never given out twice.
+        var last = await s.Connection.ExecuteScalarAsync<int>(s.Command(
+            "SELECT coalesce(max(split_part(number, '-', 4)::int), 0) FROM mcm.inquiry WHERE number LIKE @pattern",
+            new { pattern = prefix + "-%" }, ct));
+        var number = $"{prefix}-{last + 1:00}";
 
         var args = InquiryArgs(inquiry, s.UserId);
         args.Add("number", number);

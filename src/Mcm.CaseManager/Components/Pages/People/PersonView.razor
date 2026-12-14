@@ -1,7 +1,10 @@
 @page "/people/{Id:guid}"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Business.Inquiries
 @inject IDataPortal<PersonEdit> PersonPortal
+@inject IDataPortal<InquiryList> InquiryPortal
+@inject IDataPortal<ActivityList> ActivityPortal
 
 <PageTitle>Person · MCM Case Manager</PageTitle>
 
@@ -65,7 +68,36 @@ else
         <dd class="person-notes">@(string.IsNullOrWhiteSpace(person.Notes) ? "—" : person.Notes)</dd>
     </dl>
 
-    <p><a href="people">Back to people</a></p>
+    @* HOME-1: what MCM already has with this person, as caller or as the subject of a help request. *@
+    <section class="mt-4">
+        <h2 class="h5">Inquiries</h2>
+        @if (historyError is not null)
+        {
+            <div class="alert alert-warning">@historyError</div>
+        }
+        else if (inquiries is null)
+        {
+            <p>Loading…</p>
+        }
+        else if (inquiries.Count == 0)
+        {
+            <p class="text-muted">None on record.</p>
+        }
+        else
+        {
+            <InquiryTable Items="inquiries" ShowRole="true" />
+        }
+    </section>
+
+    @if (activities is { Count: > 0 })
+    {
+        <section class="mt-4">
+            <h2 class="h5">Recent activities</h2>
+            <ActivityTable Activities="activities" ShowParent="true" />
+        </section>
+    }
+
+    <p class="mt-4"><a href="people">Back to people</a></p>
 }
 
 @code {
@@ -73,12 +105,18 @@ else
     public Guid Id { get; set; }
 
     private PersonEdit? person;
+    private InquiryList? inquiries;
+    private ActivityList? activities;
     private string? error;
+    private string? historyError;
 
     protected override async Task OnParametersSetAsync()
     {
         person = null;
+        inquiries = null;
+        activities = null;
         error = null;
+        historyError = null;
         try
         {
             person = await PersonPortal.PortalFetchAsync(Id);
@@ -91,6 +129,18 @@ else
                 Csla.Security.SecurityException => "Your role doesn't include seeing people.",
                 _ => "This person couldn't be opened. Try again; if it keeps failing, tell the administrator.",
             };
+        }
+
+        if (person is null)
+            return;
+        try
+        {
+            inquiries = await InquiryPortal.PortalFetchAsync(InquiryListKind.ForPerson, Id);
+            activities = await ActivityPortal.PortalFetchAsync(Id, true);
+        }
+        catch (DataPortalException ex)
+        {
+            historyError = UiMessages.For(ex, "Their history couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
         }
     }
 }

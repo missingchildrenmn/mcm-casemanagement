@@ -1,61 +1,131 @@
 ﻿@page "/"
 @using Csla.Rules
 @using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Business.Inquiries
 @inject IDataPortal<CaseSummaryList> CasePortal
+@inject IDataPortal<InquiryList> InquiryPortal
+@inject IDataPortal<RecentViewList> RecentPortal
 @inject ApplicationContext ApplicationContext
 
-<PageTitle>My cases · MCM Case Manager</PageTitle>
+<PageTitle>My work · MCM Case Manager</PageTitle>
 
-<h1>My cases</h1>
+@* HOME-2: my open inquiries and cases, and what I opened recently. *@
+<h1>My work</h1>
 
-@if (!canSeeCases)
+@if (!canSeeCases && !canSeeInquiries)
 {
-    <p>Your role doesn't include working with cases.</p>
+    <p>Your role doesn't include working with cases or inquiries.</p>
 }
-else if (cases is null)
+
+@if (canSeeInquiries)
 {
-    <p>Loading…</p>
+    <section class="mb-4">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">My open inquiries</h2>
+            <a class="btn btn-primary btn-sm" href="inquiries/new">New inquiry</a>
+        </div>
+        @if (inquiryError is not null)
+        {
+            <div class="alert alert-warning">@inquiryError</div>
+        }
+        else if (inquiries is null)
+        {
+            <p>Loading…</p>
+        }
+        else if (inquiries.Count == 0)
+        {
+            <p class="text-muted">None: nothing open that you recorded, are assigned or follow up.</p>
+        }
+        else
+        {
+            <InquiryTable Items="inquiries" />
+        }
+    </section>
 }
-else if (cases.Count == 0)
+
+@if (canSeeCases)
 {
-    <p>No cases are assigned to you.</p>
+    <section class="mb-4">
+        <h2 class="h5">My cases</h2>
+        @if (cases is null)
+        {
+            <p>Loading…</p>
+        }
+        else if (cases.Count == 0)
+        {
+            <p class="text-muted">No cases are assigned to you.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th scope="col">Case</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Opened</th>
+                            <th scope="col">Lead</th>
+                            <th scope="col">Access</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in cases)
+                        {
+                            <tr>
+                                <td class="fw-semibold text-nowrap">@item.Number</td>
+                                <td>@item.Status</td>
+                                <td class="text-nowrap">@McmTime.FormatDate(item.OpenedAt)</td>
+                                <td>@(item.LeadDisplayName ?? "—")</td>
+                                <td>@(item.CanEdit ? "edit" : "read only")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
 }
-else
+
+@if (recent is { Count: > 0 })
 {
-    <div class="table-responsive">
-        <table class="table table-sm align-middle">
-            <thead>
-                <tr>
-                    <th scope="col">Case</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Opened</th>
-                    <th scope="col">Lead</th>
-                    <th scope="col">Access</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var item in cases)
-                {
-                    <tr>
-                        <td class="fw-semibold text-nowrap">@item.Number</td>
-                        <td>@item.Status</td>
-                        <td class="text-nowrap">@McmTime.FormatDate(item.OpenedAt)</td>
-                        <td>@(item.LeadDisplayName ?? "—")</td>
-                        <td>@(item.CanEdit ? "edit" : "read only")</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+    <section class="mb-4">
+        <h2 class="h5">Recently viewed</h2>
+        <ul class="list-unstyled recent-list">
+            @foreach (var r in recent)
+            {
+                <li>
+                    <a href="@(r.RecordType == "person" ? "people" : "inquiries")/@r.RecordId">@r.Label</a>
+                    <span class="text-muted small">· @(r.RecordType == "person" ? "person" : "inquiry") · @InquiryText.DateTime(r.ViewedAt)</span>
+                </li>
+            }
+        </ul>
+    </section>
 }
 
 @code {
     private CaseSummaryList? cases;
+    private InquiryList? inquiries;
+    private RecentViewList? recent;
+    private string? inquiryError;
     private bool canSeeCases;
+    private bool canSeeInquiries;
 
     protected override async Task OnInitializedAsync()
     {
         canSeeCases = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(CaseSummaryList));
+        canSeeInquiries = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(InquiryList));
+        if (canSeeInquiries)
+        {
+            try
+            {
+                inquiries = await InquiryPortal.PortalFetchAsync(InquiryListKind.MyOpen, Guid.Empty);
+                recent = await RecentPortal.PortalFetchAsync();
+            }
+            catch (DataPortalException ex)
+            {
+                inquiryError = UiMessages.For(ex, UiMessages.OpenFailed);
+            }
+        }
         if (canSeeCases)
             cases = await CasePortal.PortalFetchAsync();
     }

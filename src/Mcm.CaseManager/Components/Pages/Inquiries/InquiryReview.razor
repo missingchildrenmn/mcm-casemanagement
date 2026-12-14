@@ -1,0 +1,78 @@
+@page "/inquiries"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<InquiryList> ListPortal
+
+<PageTitle>Inquiries · MCM Case Manager</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0 me-auto">Inquiries</h1>
+    <a class="btn btn-primary" href="inquiries/new">New inquiry</a>
+</div>
+
+@* INQ-10: the intake team's review lists, oldest first. *@
+<div class="list-picker mb-3" role="tablist" aria-label="Lists">
+    @foreach (var (kind, title) in Lists)
+    {
+        <button type="button" role="tab" aria-selected="@(kind == current ? "true" : "false")"
+                class="@(kind == current ? "btn btn-primary btn-sm" : "btn btn-outline-primary btn-sm")"
+                @onclick="() => ShowAsync(kind)">@title</button>
+    }
+</div>
+<p class="text-muted small">@Explanation</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (items is null)
+{
+    <p>Loading…</p>
+}
+else if (items.Count == 0)
+{
+    <p>Nothing here.</p>
+}
+else
+{
+    <InquiryTable Items="items" />
+}
+
+@code {
+    private static readonly (InquiryListKind Kind, string Title)[] Lists =
+    [
+        (InquiryListKind.Unclassified, "Not yet classified"),
+        (InquiryListKind.OpenHelpRequests, "Open help requests"),
+        (InquiryListKind.NewTips, "New tips"),
+        (InquiryListKind.Recent, "Most recent"),
+    ];
+
+    private InquiryListKind current = InquiryListKind.Unclassified;
+    private List<InquiryInfo>? items;
+    private string? error;
+
+    private string Explanation => current switch
+    {
+        InquiryListKind.Unclassified => "Open inquiries whose type hasn't been chosen yet, oldest first.",
+        InquiryListKind.OpenHelpRequests => "Open help requests, oldest first.",
+        InquiryListKind.NewTips => "Tips recorded in the last 48 hours, oldest first.",
+        _ => "The latest inquiries received, newest first.",
+    };
+
+    protected override Task OnInitializedAsync() => ShowAsync(current);
+
+    private async Task ShowAsync(InquiryListKind kind)
+    {
+        current = kind;
+        items = null;
+        error = null;
+        try
+        {
+            items = [.. await ListPortal.PortalFetchAsync(kind, Guid.Empty)];
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

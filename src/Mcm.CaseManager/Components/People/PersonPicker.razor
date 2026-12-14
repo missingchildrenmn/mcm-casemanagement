@@ -1,0 +1,109 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonSearchList> SearchPortal
+@*
+    Links a record to a person: search people (PER-4) and choose one, or unlink. Adding a new
+    person opens the people form in a new tab, where the duplicate warning (PER-5) applies; the
+    form here keeps what was typed.
+*@
+<div class="person-picker @Class">
+    <div class="form-label">@Label</div>
+    @if (SelectedId is { } selected)
+    {
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="fw-semibold" href="people/@selected" target="_blank">@(SelectedName ?? "Person record")</a>
+            @if (!Disabled)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ChooseAsync(null, null)">Unlink</button>
+            }
+        </div>
+    }
+    else if (Disabled)
+    {
+        <div class="text-muted">Not linked to a person record.</div>
+    }
+    else
+    {
+        <div class="input-group">
+            <input id="@id" class="form-control" type="search" autocomplete="off" aria-label="@($"Search people for {Label}")"
+                   placeholder="Name, phone or email" @bind="query" @bind:event="oninput" @onkeydown="KeyAsync" />
+            <button type="button" class="btn btn-outline-primary" @onclick="SearchAsync" disabled="@searching">Find</button>
+        </div>
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
+        @if (error is not null)
+        {
+            <div class="field-error">@error</div>
+        }
+        else if (results is { Count: 0 })
+        {
+            <div class="form-text">Nobody found. <a href="people/new" target="_blank">Add a person</a> in a new tab, then find them here.</div>
+        }
+        else if (results is not null)
+        {
+            <ul class="picker-results">
+                @foreach (var p in results.Take(8))
+                {
+                    <li>
+                        <button type="button" class="btn btn-link p-0" @onclick="() => ChooseAsync(p.Id, p.FullName)">@p.FullName</button>
+                        <span class="text-muted small">born @PersonText.Born(p.BirthDate, p.BirthYear)</span>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</div>
+
+@code {
+    private readonly string id = "p" + Guid.NewGuid().ToString("N")[..8];
+    private string query = string.Empty;
+    private List<PersonSearchInfo>? results;
+    private string? error;
+    private bool searching;
+
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter] public Guid? SelectedId { get; set; }
+    [Parameter] public string? SelectedName { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Class { get; set; } = "mb-3";
+    [Parameter] public EventCallback<(Guid? Id, string? Name)> OnChosen { get; set; }
+
+    private async Task KeyAsync(KeyboardEventArgs e)
+    {
+        // Enter searches here instead of submitting the surrounding form.
+        if (e.Key == "Enter")
+            await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(query) || searching)
+            return;
+        searching = true;
+        error = null;
+        try
+        {
+            results = [.. await SearchPortal.PortalFetchAsync(query.Trim())];
+        }
+        catch (DataPortalException ex)
+        {
+            results = null;
+            error = ex.BusinessException is Csla.Security.SecurityException
+                ? "Your role doesn't include searching people."
+                : "The search didn't work. Try again.";
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    private async Task ChooseAsync(Guid? personId, string? name)
+    {
+        results = null;
+        query = string.Empty;
+        await OnChosen.InvokeAsync((personId, name));
+    }
+}

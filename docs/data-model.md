@@ -207,6 +207,19 @@ Person search and the caller-history screen return directory fields only for pro
 
 ### Inquiries and intakes
 
+Built in stage 3 (migration `0005_inquiries.sql`): `inquiry_type`, `inquiry`,
+`inquiry_status_history`, `inquiry_help_request` and `inquiry_tip`. Not yet: `tip_case` and
+source protection (stage 9), `intake` (stage 4), the police agency as an `organization` (stored
+as text for now). Closing is on the inquiry itself (status, closed at, history) rather than
+on `inquiry_help_request`, and only the description and the last contact carry an information
+source so far. Inquiry numbers are given out under a transaction-level
+advisory lock as one more than that day's highest number, instead of a `number_sequence`
+table; cases can move to the same scheme or the table when stage 4 builds
+the intake.
+
+**inquiry_status_history** (INQ-8): inquiry, from status, to status, reason, changed at, changed
+by. A row is written when an inquiry is first saved and on every close or reopen.
+
 **inquiry**: every incoming contact, whatever its type (INQ-1 to INQ-3). Main tab columns: id,
 number, received at (the only required column, defaulting to now), channel, inquiry type
 (admin-maintained list; "not yet classified" by default), first recorded as (the type it was
@@ -321,6 +334,11 @@ reads this table (BGC-1 to BGC-6).
 reference number, notes.
 
 ### Work on inquiries and cases
+
+Built in stage 3: `activity_type` and `activity` (on inquiries; on cases from stage 8).
+Participants are free text for now, and there is no interpreter used yet. The application's
+login has no DELETE right on `activity` (ACT-3): a correction is an update, and the change log
+keeps the earlier text. Visibility follows the activity's inquiry or case (`mcm.can_see_activity`).
 
 **activity**: inquiry (of any type) or case (exactly one), type, occurred at, duration, participants
 (people and/or users), narrative, next steps, information source, interpreter used (language,

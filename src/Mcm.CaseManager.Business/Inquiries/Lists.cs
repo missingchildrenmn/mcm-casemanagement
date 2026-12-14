@@ -194,3 +194,48 @@ public partial class RecentViewList : ReadOnlyListBase<RecentViewList, RecentVie
         IsReadOnly = true;
     }
 }
+
+/// <summary>One status change on an inquiry (INQ-8).</summary>
+[CslaImplementProperties]
+public partial class StatusChangeInfo : ReadOnlyBase<StatusChangeInfo>
+{
+    public partial string? FromStatus { get; private set; }
+    public partial string ToStatus { get; private set; }
+    public partial string? Reason { get; private set; }
+    public partial DateTimeOffset ChangedAt { get; private set; }
+    public partial string? ChangedByName { get; private set; }
+
+    [FetchChild]
+    private void FetchChild(StatusChangeData data)
+    {
+        LoadProperty(FromStatusProperty, data.FromStatus);
+        LoadProperty(ToStatusProperty, data.ToStatus);
+        LoadProperty(ReasonProperty, data.Reason);
+        LoadProperty(ChangedAtProperty, data.ChangedAt);
+        LoadProperty(ChangedByNameProperty, data.ChangedByName);
+    }
+}
+
+/// <summary>An inquiry's opening, closing and reopening, oldest first, with reasons (INQ-8).</summary>
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class StatusHistoryList : ReadOnlyListBase<StatusHistoryList, StatusChangeInfo>
+{
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+    {
+        BusinessRules.AddRule(typeof(StatusHistoryList), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
+    }
+
+    /// <summary>Shown with the inquiry, whose own fetch writes the access log.</summary>
+    [Fetch]
+    private async Task Fetch(Guid inquiryId, [Inject] IInquiryDal dal, [Inject] IChildDataPortal<StatusChangeInfo> childPortal)
+    {
+        var rows = await dal.ListStatusHistoryAsync(inquiryId);
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
+}

@@ -1,0 +1,60 @@
+@using System.Globalization
+@*
+    A date and time picker for a DateTimeOffset or DateTimeOffset? CSLA property. People enter
+    Minnesota time (McmTime); the object holds the same moment in UTC. Clearing a nullable field
+    clears the value; clearing a required one keeps the last value.
+*@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        <input id="@id" type="datetime-local" class="@(HasError ? "form-control is-invalid" : "form-control")" value="@Text"
+               @onchange="e => Text = e.Value as string ?? string.Empty" max="@Max"
+               disabled="@(!Property.CanWrite)" aria-invalid="@HasError" />
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
+        <FieldMessages Property="Property" />
+    </div>
+}
+
+@code {
+    private const string Format = "yyyy-MM-ddTHH:mm";
+    private static readonly string[] InputFormats = [Format, "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm:ss.FFF"];
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Whether an empty box means no value (DateTimeOffset?).</summary>
+    [Parameter] public bool Nullable { get; set; }
+
+    [Parameter] public string Class { get; set; } = "mb-3";
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+
+    /// <summary>Now, in Minnesota, as the picker's latest choice.</summary>
+    private static string Max => McmTime.ToLocal(DateTimeOffset.UtcNow).ToString(Format, CultureInfo.InvariantCulture);
+
+    private string Text
+    {
+        get => Property.Value is DateTimeOffset d ? McmTime.ToLocal(d).ToString(Format, CultureInfo.InvariantCulture) : string.Empty;
+        set
+        {
+            // Browsers send the value with or without seconds.
+            if (DateTime.TryParseExact(value, InputFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            {
+                var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+                Property.Value = new DateTimeOffset(unspecified, McmTime.Zone.GetUtcOffset(unspecified)).ToUniversalTime();
+            }
+            else if (Nullable)
+            {
+                Property.Value = null;
+            }
+        }
+    }
+}

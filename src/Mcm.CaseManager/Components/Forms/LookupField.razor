@@ -1,0 +1,67 @@
+@using Mcm.CaseManager.Business.Inquiries
+@*
+    A drop-down for a Guid or Guid? CSLA property whose choices come from a lookup list. With
+    OnChosen, the choice goes to the callback (for properties set through a method) instead of
+    the property. A value no longer on the list is still shown, marked as such.
+*@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        <select id="@id" class="@(HasError ? "form-select is-invalid" : "form-select")" value="@Current"
+                @onchange="e => ChooseAsync(e.Value as string)" disabled="@(!Property.CanWrite)" aria-invalid="@HasError">
+            @if (EmptyText is not null || Current == Guid.Empty)
+            {
+                <option value="@Guid.Empty">@(EmptyText ?? "Choose…")</option>
+            }
+            @if (Current != Guid.Empty && Items.Find(Current) is null)
+            {
+                <option value="@Current">@((CurrentName ?? "Earlier choice") + " (no longer on the list)")</option>
+            }
+            @foreach (var item in Items)
+            {
+                <option value="@item.Id">@item.Name</option>
+            }
+        </select>
+        <FieldMessages Property="Property" />
+    </div>
+}
+
+@code {
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public LookupList Items { get; set; } = null!;
+
+    /// <summary>Text for "none"; when null a choice is required.</summary>
+    [Parameter] public string? EmptyText { get; set; }
+
+    /// <summary>The name to show for a value that is no longer on the list.</summary>
+    [Parameter] public string? CurrentName { get; set; }
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string Class { get; set; } = "mb-3";
+    [Parameter] public EventCallback<LookupInfo> OnChosen { get; set; }
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+
+    private Guid Current => Property.Value is Guid g ? g : Guid.Empty;
+
+    private async Task ChooseAsync(string? value)
+    {
+        if (!Guid.TryParse(value, out var chosen) || chosen == Current)
+            return;
+        if (OnChosen.HasDelegate)
+        {
+            if (Items.Find(chosen) is { } item)
+                await OnChosen.InvokeAsync(item);
+        }
+        else
+        {
+            Property.Value = chosen == Guid.Empty && EmptyText is not null ? null : chosen;
+        }
+    }
+}

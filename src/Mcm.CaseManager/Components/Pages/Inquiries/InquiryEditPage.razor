@@ -1,0 +1,254 @@
+@page "/inquiries/new"
+@page "/inquiries/{Id:guid}/edit"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<InquiryEdit> InquiryPortal
+@inject Csla.Blazor.ViewModel<InquiryEdit> vm
+@inject IDataPortal<LookupList> LookupPortal
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "New inquiry" : "Edit inquiry") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(Id is null ? "New inquiry" : "Edit inquiry")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="inquiries">Back to inquiries</a>
+}
+else if (vm.Model is null || types is null || users is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var q = vm.Model;
+    <h1>@(q.IsNew ? "New inquiry" : $"Edit inquiry {q.Number}")</h1>
+    @if (q.RelatedInquiryId is not null && q.IsNew)
+    {
+        <p class="text-muted">Another inquiry from the same call. The two will be linked.</p>
+    }
+
+    @* Not a <form>: Enter in the person search must search, not save. *@
+    <div class="inquiry-form">
+        <div class="inquiry-tabs" role="tablist" aria-label="Inquiry sections">
+            @foreach (var (key, title) in Tabs)
+            {
+                <button type="button" role="tab" id="@($"tab-{key}")" aria-selected="@(activeTab == key ? "true" : "false")"
+                        aria-controls="@($"panel-{key}")"
+                        class="@TabClass(key)" @onclick="() => activeTab = key">@title@TypeMark(key)</button>
+            }
+        </div>
+
+        @* MAIN *@
+        <button type="button" class="@SectionClass("main")" @onclick="@(() => activeTab = "main")" aria-expanded="@Expanded("main")">Main</button>
+        @if (activeTab == "main")
+        {
+            <section class="tab-panel" id="panel-main" role="tabpanel" aria-labelledby="tab-main">
+                <div class="row g-3">
+                    <DateTimeField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => q.ReceivedAt)"
+                                   Hint="The only thing that must be filled in." />
+                    <ChoiceField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => q.Channel)" Items="InquiryValues.Channels"
+                                 EmptyText="Not recorded" />
+                    <LookupField Class="col-md-4" Property="vm.GetPropertyInfo(() => q.TypeId)" Items="types" CurrentName="@q.TypeName"
+                                 OnChosen="t => q.SetType(t)" />
+                </div>
+                @if (!q.IsNew && q.FirstTypeName != q.TypeName)
+                {
+                    <p class="form-text mt-0">First recorded as: @q.FirstTypeName</p>
+                }
+
+                <fieldset class="form-section">
+                    <legend>Caller</legend>
+                    <div class="row g-3">
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.CallerName)" Hint="Leave empty if they didn't give it." />
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.CallerPhone)" Type="tel" />
+                    </div>
+                    <PersonPicker Label="Caller's person record" SelectedId="q.CallerPersonId" SelectedName="@q.CallerPersonName"
+                                  Disabled="!vm.GetPropertyInfo(() => q.CallerName).CanWrite"
+                                  Hint="Optional; can be done later. The name and phone as given stay on the inquiry."
+                                  OnChosen="c => q.SetCallerPerson(c.Id, c.Name)" />
+                </fieldset>
+
+                <fieldset class="form-section">
+                    <legend>Who it is about</legend>
+                    <div class="row g-3">
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.AboutName)" Label="Name, as given" />
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.AboutAge)" />
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.PoliceCaseNumber)"
+                                   Hint="If the caller has it: it identifies a case reliably." />
+                        <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.PoliceAgency)" />
+                    </div>
+                </fieldset>
+
+                <TextField Property="vm.GetPropertyInfo(() => q.Description)" Rows="6"
+                           Hint="In your own words: what they said or asked. Facts only, no opinions about anyone." />
+                <ChoiceField Class="mb-3 col-md-6" Property="vm.GetPropertyInfo(() => q.DescriptionSource)" Items="InquiryValues.Sources"
+                             EmptyText="Not recorded" />
+            </section>
+        }
+
+        @* HELP REQUEST *@
+        <button type="button" class="@SectionClass("help")" @onclick="@(() => activeTab = "help")" aria-expanded="@Expanded("help")">Help request@(TypeMark("help"))</button>
+        @if (activeTab == "help")
+        {
+            var h = q.HelpRequest;
+            <section class="tab-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help">
+                <p class="text-muted small">All optional. Kept even if the type changes.</p>
+                <PersonPicker Label="The missing person (subject)" SelectedId="h.SubjectPersonId" SelectedName="@h.SubjectPersonName"
+                              Disabled="!vm.GetPropertyInfo(() => h.LastContact, HelpKey).CanWrite"
+                              OnChosen="c => h.SetSubject(c.Id, c.Name)" />
+                <div class="row g-3">
+                    <TextField Class="col-md-8" Property="vm.GetPropertyInfo(() => h.LastContact, HelpKey)" Rows="2" />
+                    <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => h.LastContactSource, HelpKey)" Items="InquiryValues.Sources"
+                                 EmptyText="Not recorded" />
+                </div>
+                <TextField Property="vm.GetPropertyInfo(() => h.EvidenceStatus, HelpKey)" Rows="2"
+                           Hint="For example: police report filed, photos received." />
+                <div class="row g-3">
+                    <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => h.Priority, HelpKey)" Items="InquiryValues.Priorities"
+                                 EmptyText="Not triaged" />
+                    <LookupField Class="col-md-4" Property="vm.GetPropertyInfo(() => h.AssignedUserId, HelpKey)" Items="users"
+                                 EmptyText="Nobody yet" />
+                    <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => h.Disposition, HelpKey)" Items="InquiryValues.Dispositions"
+                                 EmptyText="Not decided" />
+                </div>
+            </section>
+        }
+
+        @* TIP *@
+        <button type="button" class="@SectionClass("tip")" @onclick="@(() => activeTab = "tip")" aria-expanded="@Expanded("tip")">Tip@(TypeMark("tip"))</button>
+        @if (activeTab == "tip")
+        {
+            var t = q.Tip;
+            <section class="tab-panel" id="panel-tip" role="tabpanel" aria-labelledby="tab-tip">
+                <p class="text-muted small">All optional; whoever works the tip can fill these in later.</p>
+                <fieldset class="form-section">
+                    <legend>When the caller got the information</legend>
+                    <div class="row g-3 align-items-start">
+                        <DateTimeField Class="col-md-5" Property="vm.GetPropertyInfo(() => t.InformationAt, TipKey)" Nullable="true" Label="Date and time" />
+                        <div class="col-md-3 pt-md-4">
+                            <CheckField Property="vm.GetPropertyInfo(() => t.InformationApproximate, TipKey)" />
+                        </div>
+                        <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => t.InformationWhenText, TipKey)" />
+                    </div>
+                </fieldset>
+                <TextField Property="vm.GetPropertyInfo(() => t.InformationWhere, TipKey)" Rows="2" />
+                <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => t.SourceProtected, TipKey)" />
+                <div class="row g-3">
+                    <ChoiceField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.Verification, TipKey)" Items="InquiryValues.Verification" />
+                    <LookupField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.FollowUpUserId, TipKey)" Items="users"
+                                 EmptyText="Nobody yet" />
+                </div>
+            </section>
+        }
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger mt-3" role="alert">@saveError</div>
+        }
+
+        <div class="form-actions">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="@(q.IsNew ? "inquiries" : $"inquiries/{q.Id}")">Cancel</a>
+            @if (!q.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    /// <summary>Another inquiry from the same call as this one (INQ-9).</summary>
+    [SupplyParameterFromQuery(Name = "from")]
+    public Guid? From { get; set; }
+
+    private const string HelpKey = "help";
+    private const string TipKey = "tip";
+
+    private static readonly (string Key, string Title)[] Tabs = [("main", "Main"), ("help", "Help request"), ("tip", "Tip")];
+
+    private LookupList? types;
+    private LookupList? users;
+    private string activeTab = "main";
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        activeTab = "main";
+        try
+        {
+            types = await LookupPortal.PortalFetchAsync(LookupKind.InquiryTypes);
+            users = await LookupPortal.PortalFetchAsync(LookupKind.RecordUsers);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+
+        if (Id is { } id)
+            await vm.RefreshAsync(async () => await InquiryPortal.PortalFetchAsync(id));
+        else if (From is { } from)
+            await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateFromCallAsync(from));
+        else
+            await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateAsync());
+
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    /// <summary>The tab that belongs to the inquiry's type.</summary>
+    private string? TypeTab => vm.Model?.TypeCode switch
+    {
+        InquiryValues.TypeHelpRequest => "help",
+        InquiryValues.TypeTip => "tip",
+        _ => null,
+    };
+
+    private string TypeMark(string key) => key == TypeTab ? " ●" : string.Empty;
+
+    private string TabClass(string key)
+        => "inquiry-tab" + (activeTab == key ? " active" : string.Empty) + (key != "main" && key != TypeTab ? " other-type" : string.Empty);
+
+    private string SectionClass(string key) => "section-toggle" + (activeTab == key ? " open" : string.Empty);
+
+    private string Expanded(string key) => activeTab == key ? "true" : "false";
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"inquiries/{vm.Model!.Id}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

@@ -7,13 +7,13 @@ using Npgsql;
 namespace Mcm.CaseManager.SyntheticData;
 
 /// <summary>
-/// Fills a development or test database with fake users, cases and people (requirements AI-4). Every
+/// Fills a development or test database with fake users, cases, people, inquiries and activities (requirements AI-4). Every
 /// name is generated; nothing comes from real people. Refuses to run unless the database is
 /// marked development or test by the bootstrap script.
 /// </summary>
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
-    public sealed record Result(int Users, int Cases, int Assignments, int People);
+    public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0);
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -40,7 +40,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         // stage gets the newer parts too.
         var addUsers = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.app_user", cancellationToken: ct)) == 0;
         var addPeople = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.person", cancellationToken: ct)) == 0;
-        if (!addUsers && !addPeople)
+        var addInquiries = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.inquiry", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople && !addInquiries)
             return new Result(0, 0, 0, 0);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
@@ -53,9 +54,12 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var people = addPeople
             ? await SyntheticPeople.AddAsync(connection, tx, seed + 1, ct)
             : 0;
+        var (inquiries, activities) = addInquiries
+            ? await SyntheticInquiries.AddAsync(connection, tx, seed + 2, ct)
+            : (0, 0);
 
         await tx.CommitAsync(ct);
-        return new Result(users, cases, assignments, people);
+        return new Result(users, cases, assignments, people, inquiries, activities);
     }
 
     private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(
