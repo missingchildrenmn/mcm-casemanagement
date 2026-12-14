@@ -21,7 +21,9 @@ PER-4 or SEC-2), the data model in `docs/data-model.md`.
   the business and data layers, never only in the UI.
 - **Audit is never optional.** Every new table gets the change-log trigger in its migration;
   every data-layer transaction sets `app.user_id` and `app.request_id`; every new screen that
-  shows a record, file, search, report or export writes to the access log. Never grant the
+  shows a record, file, search, report or export writes to the access log (reading reference
+  lists such as lookup values and tags is not logged: they hold no client data; editing them is
+  recorded in the change log like every table). Never grant the
   application's login rights to change the `audit` schema. See `docs/data-model.md` "Audit".
 
 ## Stack
