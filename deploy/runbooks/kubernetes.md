@@ -141,7 +141,17 @@ The chart restores by creating the database cluster from the backups instead of 
 Everything after the chosen moment is lost.
 
 1. Tell the users the system is down. Note the moment to restore to, with its UTC offset.
-2. Remove the broken release (the secrets stay, the backups stay in the bucket):
+2. If the database still runs, send its newest changes to the bucket first, so a restore to the
+   newest moment loses nothing committed (skip this if it is down):
+
+   ```sh
+   kubectl -n mcm scale deploy/mcm --replicas=0
+   kubectl -n mcm exec mcm-db-1 -c postgres -- psql -d mcm -c "CHECKPOINT" -c "SELECT pg_walfile_name(pg_switch_wal())"
+   kubectl -n mcm exec mcm-db-1 -c postgres -- psql -d mcm -c "SELECT last_archived_wal FROM pg_stat_archiver"
+   ```
+
+   Repeat the last command until `last_archived_wal` is the file name the one before printed
+   (or later). Then remove the broken release (the secrets stay, the backups stay in the bucket):
 
    ```sh
    helm uninstall mcm -n mcm

@@ -85,6 +85,8 @@ services:
       dockerfile: compose-prod/db/Dockerfile
     restart: unless-stopped
     shm_size: 256mb
+    # Time for the shutdown checkpoint and the last WAL uploads before Docker kills it.
+    stop_grace_period: 2m
     environment:
       <<: *pgbackrest
       POSTGRES_PASSWORD: ${MCM_PG_SUPERUSER_PASSWORD:?set MCM_PG_SUPERUSER_PASSWORD in .env}
@@ -109,7 +111,9 @@ services:
       - db-data:/var/lib/postgresql
       - db-socket:/var/run/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d mcm"]
+      # Over TCP: the temporary server that runs the first-time setup listens only on the
+      # socket, so this passes only once the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d mcm"]
       interval: 10s
       timeout: 5s
       retries: 30

@@ -1,4 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- if not .Values.networkPolicy.ingressNamespaces }}
+{{- fail "networkPolicy.ingressNamespaces must name the ingress controller's namespace (an empty list would let everyone in)" }}
+{{- end }}
 # The app accepts connections only from the ingress controller's namespace.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

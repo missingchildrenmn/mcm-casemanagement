@@ -13,8 +13,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# The test script points this at its own project; normally plain "docker compose".
-compose=${MCM_COMPOSE:-docker compose}
+# Plain "docker compose" in this folder. (The restore test points it at its own project with
+# COMPOSE_PROJECT_NAME / COMPOSE_FILE / COMPOSE_ENV_FILES.)
+compose="docker compose"
 
 target=""
 while [ $# -gt 0 ]; do
@@ -33,6 +34,17 @@ done
 restore_args=(--delta)
 if [ -n "$target" ]; then
     restore_args+=(--type=time "--target=$target" --target-action=promote)
+fi
+
+# If the database still runs, send its newest changes to the backup storage first, so a
+# restore to the newest moment loses nothing that was committed. Best effort: a broken or
+# missing database simply skips this.
+if [ -n "$($compose ps -q --status running db)" ]; then
+    echo "Archiving the newest changes before stopping the database..."
+    $compose stop proxy app
+    $compose exec -T db psql -U postgres -d mcm -c "CHECKPOINT; SELECT pg_switch_wal();" >/dev/null 2>&1 \
+        && $compose exec -T --user postgres db pgbackrest check \
+        || echo "  (could not archive the newest changes; continuing)"
 fi
 
 echo "Stopping the proxy, app, backup service and database..."

@@ -9,7 +9,8 @@
 }
 
 {$MCM_DOMAIN} {
-	encode zstd gzip
+	# No "encode": compressing pages that carry secrets (antiforgery tokens) next to text from
+	# the request opens BREACH-style attacks. The app serves its static files precompressed.
 
 	# Blazor Server keeps a WebSocket open; Caddy passes it through and sends
 	# X-Forwarded-For/-Proto/-Host, which the app trusts (ASPNETCORE_FORWARDEDHEADERS_ENABLED).

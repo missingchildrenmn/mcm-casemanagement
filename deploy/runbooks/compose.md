@@ -99,6 +99,9 @@ The backup command must end with "backup command end: completed successfully". I
 with "unable to acquire lock", the hourly pass is running: wait a few minutes and run it again.
 Don't upgrade without that fresh backup.
 
+If `.env` names a published image (`MCM_APP_IMAGE`), change its tag there instead of checking out
+code, and run `docker compose pull app && docker compose up -d` (no `--build`).
+
 If the new version does not start, check `docker compose logs app`. To go back, check out the
 previous tag and run `docker compose up -d --build` again; if a migration already ran and the
 old version refuses the newer database, [restore](#restore) to the moment before the upgrade.

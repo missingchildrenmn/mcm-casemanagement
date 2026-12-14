@@ -20,8 +20,13 @@ export MSYS_NO_PATHCONV=1   # Git Bash on Windows: don't rewrite /paths in docke
 here="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })"
 root="$(cd "$here/../.." && { pwd -W 2>/dev/null || pwd; })"
 project=mcm-restoretest
-export MCM_COMPOSE="docker compose -p $project -f $root/deploy/compose-prod/docker-compose.yml -f $here/compose-prod.test.yml --env-file $here/test.env"
-compose() { $MCM_COMPOSE "$@"; }
+# Through environment variables, not -f/-p arguments, so paths with spaces survive (restore.sh
+# runs plain "docker compose" and picks these up too).
+export COMPOSE_PROJECT_NAME="$project"
+export COMPOSE_PATH_SEPARATOR=";"
+export COMPOSE_FILE="$root/deploy/compose-prod/docker-compose.yml;$here/compose-prod.test.yml"
+export COMPOSE_ENV_FILES="$here/test.env"
+compose() { docker compose "$@"; }
 psql_db() { compose exec -T db psql -U postgres -d mcm -v ON_ERROR_STOP=1 -At "$@"; }
 
 step() { echo; echo "=== $*"; }
