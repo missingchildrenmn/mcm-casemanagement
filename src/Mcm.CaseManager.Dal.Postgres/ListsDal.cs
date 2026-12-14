@@ -14,6 +14,15 @@ internal static class ListAdmin
             throw new ChangeRefusedException("Only the Administrator can change the lists.");
     }
 
+    /// <summary>Tags and lists are read by those who work with records and by the Administrator.</summary>
+    public static async Task EnsureReaderAsync(DbSession s, CancellationToken ct)
+    {
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'intake') OR mcm.user_has_role(@userId, 'administrator')",
+                new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("You can't see the lists.");
+    }
+
     /// <summary>Runs a change, turning the database's own refusals into a message for the user.</summary>
     public static async Task<T> RefusalsAsync<T>(Func<Task<T>> change, string duplicateMessage)
     {
@@ -48,6 +57,7 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
     {
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         var rows = await s.Connection.QueryAsync<Row>(s.Command(
             $"SELECT {Columns(list)} FROM mcm.{list} ORDER BY retired, sort_order, name", null, ct));
         await s.CommitAsync(ct);
@@ -58,6 +68,7 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
     {
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<Row>(s.Command(
             $"SELECT {Columns(list)} FROM mcm.{list} WHERE id = @id", new { id }, ct));
         await s.CommitAsync(ct);
@@ -87,9 +98,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         ArgumentNullException.ThrowIfNull(item);
         await using var s = await sessions.BeginAsync(ct);
         await ListAdmin.EnsureAdministratorAsync(s, ct);
+        // Coded types drive the detail tabs and review lists (the starting type, help requests, tips):
+        // they can be renamed but not retired.
         if (list == LookupLists.InquiryTypes && item.Retired && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT code = 'unclassified' FROM mcm.inquiry_type WHERE id = @Id", item, ct)))
-            throw new ChangeRefusedException("\"Not yet classified\" is the starting type of every inquiry, so it can't be retired.");
+                "SELECT code IS NOT NULL FROM mcm.inquiry_type WHERE id = @Id", item, ct)))
+            throw new ChangeRefusedException("This type has its own tab or review list, so it can be renamed but not retired.");
         var definition = LookupLists.HasDefinition(list) ? ", definition = @Definition" : string.Empty;
         var version = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
             UPDATE mcm.{list}
@@ -107,6 +120,7 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
     {
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         var rows = await s.Connection.QueryAsync<NameWarningData>(s.Command($"""
             SELECT CASE WHEN mcm.normalize_name(name) = mcm.normalize_name(@name)
                         THEN CASE WHEN retired THEN 'retired' ELSE 'same_name' END
@@ -126,6 +140,7 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
     {
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         var rows = await s.Connection.QueryAsync<DuplicateData>(s.Command($"""
             SELECT CASE WHEN mcm.normalize_name(a.name) = mcm.normalize_name(b.name) THEN 'same_name' ELSE 'similar_name' END AS "Kind",
                    a.id AS "FirstId", a.name AS "FirstPath", b.id AS "SecondId", b.name AS "SecondPath"
@@ -167,6 +182,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
     public async Task<IReadOnlyList<TagData>> ListChildrenAsync(Guid? parentId, bool includeRetired, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureReaderAsync(s, ct);
         var rows = await s.Connection.QueryAsync<Row>(s.Command($"""
             SELECT {Columns} FROM mcm.tag t
              WHERE t.parent_id IS NOT DISTINCT FROM @parentId AND (@includeRetired OR NOT t.retired)
@@ -180,6 +196,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
     {
         ArgumentNullException.ThrowIfNull(text);
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureReaderAsync(s, ct);
         // A tag matches when its name or a keyword contains the words typed, or is close to them.
         // A tag found under a retired parent is left out with it.
         var rows = await s.Connection.QueryAsync<Row>(s.Command($"""
@@ -213,6 +230,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
     public async Task<IReadOnlyList<TagData>> ListAllAsync(bool includeRetired, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureReaderAsync(s, ct);
         var rows = await s.Connection.QueryAsync<Row>(s.Command($"""
             SELECT {Columns} FROM mcm.tag t
              WHERE @includeRetired OR NOT t.retired
@@ -228,6 +246,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
         if (ids.Count == 0)
             return [];
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureReaderAsync(s, ct);
         var rows = await s.Connection.QueryAsync<Row>(s.Command(
             $"SELECT {Columns} FROM mcm.tag t WHERE t.id = ANY(@ids) ORDER BY mcm.tag_path(t.id)", new { ids = ids.ToArray(), includeRetired = true }, ct));
         await s.CommitAsync(ct);
@@ -272,6 +291,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
     public async Task<IReadOnlyList<NameWarningData>> CheckAsync(Guid? id, Guid? parentId, string name, IReadOnlyList<string> keywords, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         var rows = await s.Connection.QueryAsync<NameWarningData>(s.Command("""
             SELECT kind AS "Kind", tag_id AS "Id", path AS "Path", retired AS "Retired"
               FROM mcm.tag_redundancy(@id, @parentId, @name, @keywords)
@@ -283,6 +303,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
     public async Task<IReadOnlyList<DuplicateData>> ListDuplicatesAsync(CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
         // Each tag against every other; a pair found from both sides is listed once.
         var rows = await s.Connection.QueryAsync<DuplicateData>(s.Command("""
             SELECT DISTINCT ON (least(t.id, r.tag_id), greatest(t.id, r.tag_id))

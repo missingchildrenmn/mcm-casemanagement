@@ -115,16 +115,16 @@ CREATE TRIGGER tag_check_hierarchy
     FOR EACH ROW EXECUTE FUNCTION mcm.tag_check_hierarchy();
 
 -- ---------------------------------------------------------------------------------------------
--- Redundancy checks (ADM-4). Names are compared after lower-casing, removing accents and
--- punctuation, and collapsing spaces; near matches use pg_trgm similarity.
+-- Redundancy checks (ADM-4). Names are compared after lower-casing, removing accents, and
+-- turning punctuation and runs of spaces into single spaces; near matches use pg_trgm similarity.
 -- ---------------------------------------------------------------------------------------------
 CREATE FUNCTION mcm.normalize_name(p_name text)
 RETURNS text
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, public
 AS $$
-    SELECT btrim(regexp_replace(regexp_replace(lower(unaccent(coalesce(p_name, ''))), '[^a-z0-9 ]+', '', 'g'),
-                                '\s+', ' ', 'g'));
+    -- Punctuation and other spacing become one space, so "Self-harm" and "Self harm" match.
+    SELECT btrim(regexp_replace(lower(unaccent(coalesce(p_name, ''))), '[^a-z0-9]+', ' ', 'g'));
 $$;
 
 -- A rough singular form of each word, so "Runaways" and "Runaway" are flagged as similar.

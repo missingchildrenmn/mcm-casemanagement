@@ -5,7 +5,7 @@ namespace Mcm.CaseManager.SyntheticData;
 
 /// <summary>
 /// A made-up tag list for trying the tag picker and the redundancy warnings (CASE-24, ADM-4).
-/// It is not MCM's list: the Administrator enters the real one. One near-duplicate ("ADHD" in
+/// It is not MCM's list: the Administrator enters the real one. One duplicate ("ADHD" in
 /// two places) is included on purpose, so the possible-duplicates list has something to show.
 /// </summary>
 internal static class SyntheticTags
@@ -52,7 +52,7 @@ internal static class SyntheticTags
         ]),
         new("School", "School-related information.", Children:
         [
-            new("ADHD plan", "Has a school plan for attention needs.", ["504"]),
+            new("ADHD", "Has a school plan for attention needs.", ["504 plan"]),
             new("Recently changed schools", "Changed schools in the last year.", ["new school"]),
         ]),
     ];

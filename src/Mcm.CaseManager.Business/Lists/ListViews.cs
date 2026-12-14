@@ -89,7 +89,8 @@ public partial class NameWarningList : ReadOnlyListBase<NameWarningList, NameWar
     /// <param name="keywords">For a tag, its keywords, comma-separated.</param>
     [Fetch]
     private async Task Fetch(string list, Guid id, Guid parentId, string name, string keywords,
-        [Inject] ILookupAdminDal lookups, [Inject] ITagDal tags, [Inject] IChildDataPortal<NameWarningInfo> childPortal)
+        [Inject] ILookupAdminDal lookups, [Inject] ITagDal tags, [Inject] IAuditDal audit,
+        [Inject] IChildDataPortal<NameWarningInfo> childPortal)
     {
         var rows = list == Tags
             ? await tags.CheckAsync(NullIfEmpty(id), NullIfEmpty(parentId), name, TagText.SplitKeywords(keywords))
@@ -100,6 +101,8 @@ public partial class NameWarningList : ReadOnlyListBase<NameWarningList, NameWar
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: list,
+            RecordIds: [.. rows.Select(r => r.Id)], Detail: "similar names"));
     }
 
     internal static Guid? NullIfEmpty(Guid id) => id == Guid.Empty ? null : id;
@@ -115,7 +118,7 @@ public partial class DuplicateInfo : ReadOnlyBase<DuplicateInfo>
     public partial Guid SecondId { get; private set; }
     public partial string SecondPath { get; private set; }
 
-    public string Text => ListText.WarningText(Kind);
+    public string Text => ListText.DuplicateText(Kind);
 
     [FetchChild]
     private void FetchChild(DuplicateData data)

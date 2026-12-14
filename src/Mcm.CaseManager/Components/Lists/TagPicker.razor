@@ -127,6 +127,7 @@
 </div>
 
 @code {
+    private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(350);
     private readonly string searchId = "t" + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>The chosen tags' ids.</summary>
@@ -161,6 +162,7 @@
         }
         catch (DataPortalException ex)
         {
+            loadedKey = null; // try again on the next render
             error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
     }
@@ -181,6 +183,10 @@
         results = null;
         error = null;
         if (string.IsNullOrWhiteSpace(search))
+            return;
+        // Wait for a pause in typing, so one search (and one access-log entry) is made per word, not per key.
+        await Task.Delay(SearchDelay);
+        if (version != searchVersion)
             return;
         try
         {

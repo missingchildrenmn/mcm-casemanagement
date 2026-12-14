@@ -92,8 +92,9 @@ else
         var below = t.IsNew || t.Path is null ? [] : all!.Where(x => x.Path.StartsWith(t.Path + " › ", StringComparison.Ordinal)).ToList();
         var ownDepth = t.Path?.Split(" › ").Length ?? 1;
         var height = below.Count == 0 ? 1 : below.Max(x => x.Depth) - ownDepth + 1;
-        return all!.Where(p => p.Depth + height <= 3 && p.Id != t.Id && !below.Contains(p)
-                               && (!p.Retired || p.Id == t.ParentId));
+        // The current parent is always listed, so the box shows what will be saved.
+        return all!.Where(p => p.Id == t.ParentId
+                               || (p.Depth + height <= 3 && p.Id != t.Id && !below.Contains(p) && !p.Retired));
     }
 
     protected override void OnInitialized()

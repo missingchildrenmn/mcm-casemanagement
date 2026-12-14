@@ -80,6 +80,24 @@ public sealed class ListsTests
         unclassified.Retired = true;
         var ex = await Assert.ThrowsAsync<DataPortalException>(() => unclassified.SaveAsync());
         Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+
+        // Tips have their own tab and review list, so they stay too.
+        var tip = await host.GetDataPortal<LookupItemEdit>().PortalFetchAsync(
+            LookupLists.InquiryTypes, types.Single(t => t.Name == "Tip / information report" || t.Name.StartsWith("Tip", StringComparison.Ordinal)).Id);
+        tip.Retired = true;
+        ex = await Assert.ThrowsAsync<DataPortalException>(() => tip.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+    }
+
+    [TestMethod]
+    public async Task OnlyRecordRolesAndTheAdministratorReadTags()
+    {
+        var reporter = await TestData.CreateUserAsync("reporter");
+        var dal = new Dal.Postgres.TagDal(TestDatabase.SessionsFor(reporter));
+        await Assert.ThrowsAsync<ChangeRefusedException>(() => dal.SearchAsync("medical", 5));
+        await using var host = HostFor(await SignInAsync(reporter));
+        await Assert.ThrowsAsync<Csla.Security.SecurityException>(
+            () => host.GetDataPortal<TagList>().PortalFetchAsync(TagQuery.Search, "medical", false));
     }
 
     [TestMethod]
@@ -170,6 +188,8 @@ public sealed class ListsTests
 
         var same = await CheckAsync($"{word.ToUpperInvariant()}  disorder!", string.Empty, b.Id);
         Assert.IsTrue(same.Any(w => w.Kind == "same_name" && w.Id == existing.Id));
+        var hyphen = await CheckAsync($"{word}-disorder", string.Empty, b.Id);
+        Assert.IsTrue(hyphen.Any(w => w.Kind == "same_name" && w.Id == existing.Id));
         var plural = await CheckAsync($"{word} Disorders", string.Empty, b.Id);
         Assert.IsTrue(plural.Any(w => w.Kind == "similar_name" && w.Id == existing.Id));
         Assert.IsFalse((await CheckAsync($"{word} Analysis", string.Empty, b.Id)).Any(w => w.Kind == "same_name"));

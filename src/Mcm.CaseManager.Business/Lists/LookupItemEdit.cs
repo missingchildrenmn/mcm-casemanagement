@@ -124,6 +124,17 @@ public static class ListText
         _ => kind,
     };
 
+    /// <summary>Why two entries are listed as possible duplicates (ADM-4).</summary>
+    public static string DuplicateText(string kind) => kind switch
+    {
+        "same_name" => "Same name",
+        "similar_name" => "Similar name",
+        "retired" => "Same name; one is retired",
+        "parent" or "child" => "Same name as its parent or sub-tag",
+        "name_is_keyword" or "keyword_is_name" => "A name is the other's keyword",
+        _ => kind,
+    };
+
     /// <summary>Trims text, and turns blank into null.</summary>
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

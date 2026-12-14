@@ -29,7 +29,7 @@ else
         @if (m.HasDefinition)
         {
             <TextField Property="vm.GetPropertyInfo(() => m.Definition)" Rows="2"
-                       Hint="Shown when someone picks this, so everyone uses it the same way." />
+                       Hint="When to use this entry, so everyone uses it the same way." />
         }
         <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => m.SortOrder)" InvalidValue="-1"
                      Hint="Lower numbers come first; entries with the same number are listed by name." />
