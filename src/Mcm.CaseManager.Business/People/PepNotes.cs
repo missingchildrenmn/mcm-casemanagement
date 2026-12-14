@@ -68,6 +68,18 @@ public partial class PepNoteList : ReadOnlyListBase<PepNoteList, PepNoteInfo>
                 RecordIds: [.. rows.Select(r => r.Id), personId], Detail: "pep file"));
         await session.CommitAsync();
     }
+
+    /// <summary>Rows already read and logged by the parent (the printable file, PEP-15).</summary>
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<PepNoteData> rows, [Inject] IChildDataPortal<PepNoteInfo> childPortal)
+    {
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
 }
 
 /// <summary>Writes or corrects a note on the file (PEP-12). Directors only.</summary>

@@ -592,3 +592,47 @@ h1:focus {
     height: 12rem;
 }
 
+/* PEP-15: the printable PEP file. The frame table's header and footer repeat on every printed
+   page (the confidential marking); on screen they show once. Only that page's printing changes. */
+.pep-print-frame {
+    width: 100%;
+}
+
+.pep-print-frame > thead .print-confidential,
+.pep-print-frame > tfoot .print-confidential {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+    padding: 0.25rem 0;
+}
+
+@media print {
+    body:has(.pep-print-frame) .app-header,
+    body:has(.pep-print-frame) nav,
+    body:has(.pep-print-frame) .no-print,
+    body:has(.pep-print-frame) #blazor-error-ui {
+        display: none !important;
+    }
+
+    body:has(.pep-print-frame) main.content {
+        padding: 0 !important;
+    }
+
+    /* A flex column can stop a long printout after its first page in some browsers. */
+    body:has(.pep-print-frame) .page {
+        display: block;
+        min-height: 0;
+    }
+
+    .pep-print-frame > thead {
+        display: table-header-group;
+    }
+
+    .pep-print-frame > tfoot {
+        display: table-footer-group;
+    }
+
+    .pep-print h2 {
+        break-after: avoid;
+    }
+}

@@ -8,6 +8,7 @@
 @inject IDataPortal<PepRecordList> RecordsPortal
 @inject IDataPortal<PepNoteList> NotesPortal
 @inject IDataPortal<PepHighlightCommand> HighlightPortal
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 @* PEP-11: the Directors' consolidated file: everything MCM knows about the person, drawn from
    every case and inquiry, with the outside records and the Directors' own material. PEP-13:
@@ -36,6 +37,36 @@ else
         Drawn from every case and inquiry, including records merged into this one. Being a previously encountered person says nothing about guilt.
         <a href="people/@Id/pep">The PEP file</a> · <a href="people/@Id">the person</a>
     </p>
+
+    @if (canExport)
+    {
+        @* PEP-15: choose the sections, then print or save as a PDF from the printable page. *@
+        <details class="mb-3 pep-print-chooser">
+            <summary class="small">Printable version…</summary>
+            <div class="border rounded p-2 mt-1">
+                <div class="small mb-1">Sections to include (every page is marked confidential, and the printout is recorded in the access log):</div>
+                @foreach (var (key, heading) in PepPrintSections.All)
+                {
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" id="print-@key" checked="@printSections.Contains(key)"
+                               @onchange="e => TogglePrint(key, e.Value is true)" />
+                        <label class="form-check-label small" for="print-@key">@heading</label>
+                    </div>
+                }
+                <div class="mt-2">
+                    @if (printSections.Count == 0)
+                    {
+                        <span class="small text-muted">Choose at least one section.</span>
+                    }
+                    else
+                    {
+                        <a class="btn btn-outline-primary btn-sm pep-print-open" target="_blank" rel="noopener"
+                           href="people/@Id/pep/print?sections=@Uri.EscapeDataString(string.Join(",", PepPrintSections.All.Select(s => s.Key).Where(printSections.Contains)))">Open the printable version</a>
+                    }
+                </div>
+            </div>
+        </details>
+    }
 
     @if (highlightError is not null)
     {
@@ -247,8 +278,22 @@ else
     private (string Kind, Guid Id)? marking;
     private string? comment;
     private bool busy;
+    private bool canExport;
+    private readonly HashSet<string> printSections = [.. PepPrintSections.All.Select(s => s.Key)];
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        canExport = McmPermissions.Has((await AuthenticationStateProvider.GetAuthenticationStateAsync()).User, McmPermissions.Export);
+        await LoadAsync();
+    }
+
+    private void TogglePrint(string key, bool on)
+    {
+        if (on)
+            printSections.Add(key);
+        else
+            printSections.Remove(key);
+    }
 
     private async Task LoadAsync()
     {
