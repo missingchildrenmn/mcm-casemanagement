@@ -45,3 +45,7 @@ Or run the database and the app's container image together:
 The development sign-in page lists the synthetic users; it works only when `DevSignIn:Enabled`
 is true and the database is marked `development` or `test`. The passwords in
 `deploy/compose` and `appsettings.Development.json` are for local containers only.
+
+## License
+
+MIT; see [LICENSE](LICENSE). The repository holds code and synthetic test data only: never commit real case or client information.
