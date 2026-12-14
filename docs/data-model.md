@@ -601,7 +601,8 @@ the referrals they were the contact for, and the activities they interpreted at 
 to them in. An organization's contacts are the referrals to it, the tips passed to it, and the cases
 its people took part in while connected to it (`from`/`to`). Each line has the contacts, distinct
 cases, first and last dates and the case numbers; totals by professional type and organization
-kind; filters by period, type, kind and organization. Only what the Director may see counts
+kind; filters by period, type, kind and organization (a type also narrows the organizations' lines
+to their people of that type). Only what the Director may see counts
 (`can_see_case`, `can_see_referral`, `can_see_activity`). Each run is logged as a report against
 every person, organization and case it names.
 

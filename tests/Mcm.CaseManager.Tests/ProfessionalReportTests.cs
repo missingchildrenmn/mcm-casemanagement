@@ -75,15 +75,44 @@ public sealed class ProfessionalReportTests
 
         // Filters.
         Assert.IsFalse((await RunAsync(director, orgId: otherOrg)).Any(l => l.Id == detective || l.Id == org));
+        // An attorney at the same organization, on another case: counted for the organization, but
+        // not when only detectives are asked for.
+        var attorney = await TestData.CreatePersonAsync("Reese", "Counsel" + Guid.NewGuid().ToString("N")[..6]);
+        var otherCase = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(otherCase, lead, "edit", lead: true);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.person_organization (person_id, organization_id, professional_type_id)
+                VALUES (@attorney, @org, (SELECT id FROM mcm.professional_type WHERE name = 'Attorney'))
+                """, new { attorney, org }));
+            await s.CommitAsync();
+        }
+        await using (var host = HostFor(await SignInAsync(lead)))
+        {
+            var p = await host.GetDataPortal<CaseParticipantEdit>().PortalCreateAsync(otherCase);
+            p.PersonId = attorney;
+            p.Role = ParticipantRoles.Other;
+            _ = await p.SaveAsync();
+        }
+        Assert.AreEqual(3, (await RunAsync(director)).Single(l => l.Kind == ProfessionalReportRowKinds.Organization && l.Id == org).Contacts);
+        var detectivesOnly = await RunAsync(director, typeId: typeId);
+        Assert.AreEqual(2, detectivesOnly.Single(l => l.Kind == ProfessionalReportRowKinds.Organization && l.Id == org).Contacts);
+        Assert.IsFalse(detectivesOnly.Any(l => l.Kind == ProfessionalReportRowKinds.ProfessionalType && l.Name == "Attorney"));
         Assert.IsTrue((await RunAsync(director, typeId: typeId, kind: "law_enforcement")).Any(l => l.Id == detective));
 
         // It names people and case numbers: logged, and for Directors only.
         await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
-            Assert.IsTrue(await conn.ExecuteScalarAsync<int>("""
+        {
+            const string Logged = """
                 SELECT count(*) FROM audit.access_log
                  WHERE user_id = @director AND action = 'report' AND detail LIKE 'professional contact report%'
-                   AND @detective = ANY(record_ids) AND @caseId = ANY(record_ids)
-                """, new { director, detective, caseId }) >= 1);
+                   AND record_type = @type AND @id = ANY(record_ids)
+                """;
+            Assert.IsTrue(await conn.ExecuteScalarAsync<int>(Logged, new { director, type = "person", id = detective }) >= 1);
+            Assert.IsTrue(await conn.ExecuteScalarAsync<int>(Logged, new { director, type = "organization", id = org }) >= 1);
+            Assert.IsTrue(await conn.ExecuteScalarAsync<int>(Logged, new { director, type = "case", id = caseId }) >= 1);
+        }
         await using (var host = HostFor(await SignInAsync(lead)))
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
                 await host.GetDataPortal<ProfessionalContactReport>().PortalFetchAsync(DateTime.Today, DateTime.Today, (Guid?)null, (string?)null, (Guid?)null));
@@ -98,6 +127,8 @@ public sealed class ProfessionalReportTests
                 "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseId, @own, 'reporting_party')", new { caseId, own }));
             await s.CommitAsync();
         }
-        Assert.IsFalse((await RunAsync(involved)).Any(l => l.Id == detective || l.Id == org));
+        var forInvolved = await RunAsync(involved);
+        Assert.IsFalse(forInvolved.Any(l => l.Id == detective), "The detective's only contacts are on that case.");
+        Assert.AreEqual(1, forInvolved.Single(l => l.Kind == ProfessionalReportRowKinds.Organization && l.Id == org).Contacts, "Only the attorney's case.");
     }
 }

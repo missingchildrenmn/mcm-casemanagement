@@ -105,10 +105,16 @@ public partial class ProfessionalContactReport : ReadOnlyBase<ProfessionalContac
         LoadProperty(LinesProperty, await linesPortal.FetchChildAsync(data.Rows));
         LoadProperty(TypesProperty, await choicePortal.FetchChildAsync(choices.Types));
         LoadProperty(OrganizationsProperty, await choicePortal.FetchChildAsync(choices.Organizations));
-        // Names people and case numbers: logged against every person, organization and case in it.
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, RecordType: "professional",
-            RecordIds: [.. data.Rows.Where(r => r.Id is not null).Select(r => r.Id!.Value), .. data.Rows.SelectMany(r => r.CaseIds).Distinct()],
-            Detail: $"professional contact report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}"));
+        // Names people and case numbers: logged against every person, organization and case in it,
+        // one entry for each kind of record.
+        var detail = $"professional contact report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}";
+        foreach (var (recordType, ids) in new (string, Guid[])[]
+        {
+            ("person", [.. data.Rows.Where(r => r.Kind == ProfessionalReportRowKinds.Professional && r.Id is not null).Select(r => r.Id!.Value)]),
+            ("organization", [.. data.Rows.Where(r => r.Kind == ProfessionalReportRowKinds.Organization && r.Id is not null).Select(r => r.Id!.Value)]),
+            ("case", [.. data.Rows.SelectMany(r => r.CaseIds).Distinct()]),
+        })
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, RecordType: recordType, RecordIds: ids, Detail: detail));
         await session.CommitAsync();
     }
 }

@@ -12,7 +12,7 @@ public interface IProfessionalReportDal
 
 /// <param name="From">The first day counted (MCM's date).</param>
 /// <param name="To">The last day counted.</param>
-/// <param name="ProfessionalTypeId">Only professionals with a connection of this type.</param>
+/// <param name="ProfessionalTypeId">Only professionals with a connection of this type, and only their contacts in the organizations' lines.</param>
 /// <param name="OrganizationKind">Only organizations of this kind, and professionals connected to one.</param>
 /// <param name="OrganizationId">Only this organization, and professionals connected to it.</param>
 public sealed record ProfessionalReportCriteria(DateOnly From, DateOnly To, Guid? ProfessionalTypeId, string? OrganizationKind, Guid? OrganizationId);
@@ -28,7 +28,7 @@ public static class ProfessionalReportRowKinds
 /// <summary>One line of the report: a professional, an organization, or a total by type or kind.</summary>
 /// <param name="Id">The person or organization; null on a total.</param>
 /// <param name="Name">The person's or organization's name, the type's name, or the kind code.</param>
-/// <param name="Detail">A professional's connections ("organization (type)"); a total's count of people or organizations.</param>
+/// <param name="Detail">A professional's connections ("organization (type)"); an organization's kind code; null on a total.</param>
 /// <param name="Members">On a total: how many professionals or organizations it adds up.</param>
 /// <param name="Contacts">Cases taken part in, referrals and activities (PRO-2).</param>
 /// <param name="Cases">Distinct cases the contacts are on.</param>

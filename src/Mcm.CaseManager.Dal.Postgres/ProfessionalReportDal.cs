@@ -43,16 +43,27 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
         inperiod AS (SELECT * FROM items WHERE on_date BETWEEN @from AND @to)
         """;
 
-    /// <summary>The organizations' contacts in the period.</summary>
+    /// <summary>
+    /// The organizations' contacts in the period. With a professional type chosen, only those of
+    /// its people of that type: their cases, and referrals and tips where they were the contact.
+    /// </summary>
     private const string OrganizationItems = """
         oitems AS (
             SELECT r.organization_id AS org_id, 'referral' AS kind, r.id AS item_id, r.case_id, r.referred_on AS on_date
               FROM mcm.referral r
              WHERE mcm.can_see_referral(@userId, r.id)
+               AND (@typeId::uuid IS NULL OR EXISTS (
+                    SELECT 1 FROM mcm.person_organization po
+                     WHERE po.person_id = r.contact_person_id AND po.organization_id = r.organization_id
+                       AND po.professional_type_id = @typeId))
             UNION
             SELECT a.agency_organization_id, 'activity', a.id, a.case_id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date
               FROM mcm.activity a
              WHERE a.agency_organization_id IS NOT NULL AND mcm.can_see_activity(@userId, a.id)
+               AND (@typeId::uuid IS NULL OR EXISTS (
+                    SELECT 1 FROM mcm.person_organization po
+                     WHERE po.person_id = a.agency_person_id AND po.organization_id = a.agency_organization_id
+                       AND po.professional_type_id = @typeId))
             UNION
             -- Its people's cases, while they were connected to it.
             SELECT o.organization_id, 'case', cp.case_id, cp.case_id, min(x.on_date)
@@ -60,6 +71,7 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
              CROSS JOIN LATERAL (SELECT coalesce(cp.from_on, (cp.created_at AT TIME ZONE 'America/Chicago')::date) AS on_date) x
               JOIN mcm.person_organization o ON o.person_id = cp.person_id
                    AND (o.from_on IS NULL OR o.from_on <= x.on_date) AND (o.to_on IS NULL OR o.to_on >= x.on_date)
+                   AND (@typeId::uuid IS NULL OR o.professional_type_id = @typeId)
              WHERE mcm.can_see_case(@userId, cp.case_id)
              GROUP BY o.organization_id, cp.case_id),
         oinperiod AS (
@@ -116,8 +128,13 @@ public sealed class ProfessionalReportDal(DbSessionFactory sessions) : IProfessi
                    count(DISTINCT i.case_id)::int AS "Cases", min(i.on_date) AS "First", max(i.on_date) AS "Last",
                    NULL AS "CaseNumbers", ARRAY[]::uuid[] AS "CaseIds"
               FROM inperiod i
-              JOIN (SELECT DISTINCT person_id, professional_type_id FROM mcm.person_organization
-                     WHERE professional_type_id IS NOT NULL AND (@typeId::uuid IS NULL OR professional_type_id = @typeId)) pt
+              -- Their types at the organizations in scope only.
+              JOIN (SELECT DISTINCT po.person_id, po.professional_type_id
+                      FROM mcm.person_organization po JOIN mcm.organization g ON g.id = po.organization_id
+                     WHERE po.professional_type_id IS NOT NULL
+                       AND (@typeId::uuid IS NULL OR po.professional_type_id = @typeId)
+                       AND (@orgKind::text IS NULL OR g.kind = @orgKind)
+                       AND (@orgId::uuid IS NULL OR g.id = @orgId)) pt
                 ON pt.person_id = i.person_id
               JOIN mcm.professional_type t ON t.id = pt.professional_type_id
              GROUP BY t.name, t.sort_order

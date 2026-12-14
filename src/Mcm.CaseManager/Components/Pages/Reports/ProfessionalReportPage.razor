@@ -29,7 +29,7 @@
         <label class="form-label" for="p-type">Professional type</label>
         <select id="p-type" class="form-select" @bind="typeId">
             <option value="">Any</option>
-            @foreach (var (value, display) in report?.Types.Choices ?? [])
+            @foreach (var (value, display) in types)
             {
                 <option value="@value">@display</option>
             }
@@ -49,7 +49,7 @@
         <label class="form-label" for="p-org">Organization</label>
         <select id="p-org" class="form-select" @bind="orgId">
             <option value="">Any</option>
-            @foreach (var (value, display) in report?.Organizations.Choices ?? [])
+            @foreach (var (value, display) in organizations)
             {
                 <option value="@value">@display</option>
             }
@@ -73,7 +73,7 @@
 }
 else
 {
-    <p class="small text-muted">@report.From.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) to @report.To.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)@(typeId.Length > 0 ? " · professionals of the chosen type" : "")</p>
+    <p class="small text-muted pro-report-caption">@caption</p>
 
     <h2 class="h5">Professionals</h2>
     @Table(Lines(ProfessionalReportRowKinds.Professional), "Professional", "Connections", "pro-report-people", l => $"people/{l.Id}")
@@ -97,6 +97,11 @@ else
     private string orgId = "";
     private string? error;
     private bool busy;
+    // Kept when a run fails, so a chosen filter never hides behind an empty list.
+    private IReadOnlyList<(string Value, string Display)> types = [];
+    private IReadOnlyList<(string Value, string Display)> organizations = [];
+    // What the report on screen was run with.
+    private string caption = "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -118,6 +123,9 @@ else
                 Guid.TryParse(typeId, out var t) ? t : (Guid?)null,
                 orgKind.Length > 0 ? orgKind : null,
                 Guid.TryParse(orgId, out var o) ? o : (Guid?)null);
+            types = report.Types.Choices;
+            organizations = report.Organizations.Choices;
+            caption = Caption(report);
         }
         catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
@@ -128,6 +136,21 @@ else
         {
             busy = false;
         }
+    }
+
+    private string Caption(ProfessionalContactReport r)
+    {
+        var parts = new List<string>
+        {
+            $"{r.From.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)} to {r.To.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        };
+        if (types.FirstOrDefault(x => x.Value == typeId) is { Value: not null } type)
+            parts.Add($"type: {type.Display}");
+        if (orgKind.Length > 0)
+            parts.Add($"kind: {KindName(orgKind)}");
+        if (organizations.FirstOrDefault(x => x.Value == orgId) is { Value: not null } org)
+            parts.Add($"organization: {org.Display}");
+        return string.Join(" · ", parts);
     }
 
     private List<ProfessionalReportLine> Lines(string kind) => [.. report!.Lines.Where(l => l.Kind == kind)];
