@@ -74,7 +74,7 @@ public sealed class FullExportTests
     }
 
     [TestMethod]
-    public async Task OnlyAnExportingDirectorWhoSeesEverythingMayExport()
+    public async Task ExportingDirectorsMayExportEvenRecordsAboutThemselves()
     {
         var plain = await TestData.CreateUserAsync("director");
         StringAssert.Contains(await DalFor(plain).RefusalAsync(), "Export permission");
@@ -82,7 +82,7 @@ public sealed class FullExportTests
         StringAssert.Contains(await DalFor(worker).RefusalAsync(), "for Directors");
         await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await DalFor(worker).ExportAsync(_ => Stream.Null));
 
-        // TEAM-11: a Director who takes part in a case can't export it with everything else.
+        // TEAM-11: a Director who takes part in a case may still export (allowed 2026-12-14); the page and the access log say it included records hidden from them.
         var involved = await TestData.CreateUserAsync("director", "export");
         var own = await TestData.CreatePersonAsync("Noor", "Own" + Guid.NewGuid().ToString("N")[..6]);
         var caseId = await TestData.CreateCaseAsync();
@@ -93,7 +93,8 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseId, @own, 'reporting_party')", new { caseId, own }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(involved).RefusalAsync(), "Ask a Director whose account");
+        Assert.IsNull(await DalFor(involved).RefusalAsync());
+        Assert.IsTrue((await DalFor(involved).CheckAsync()).IncludesHidden);
 
         // Their own PEP file (PEP-10) is hidden from them too.
         var pepDirector = await TestData.CreateUserAsync("director", "export");
@@ -105,9 +106,10 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@self, 'Synthetic', @involved)", new { self, involved }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "Ask a Director whose account");
+        Assert.IsNull(await DalFor(pepDirector).RefusalAsync());
+        Assert.IsTrue((await DalFor(pepDirector).CheckAsync()).IncludesHidden);
 
-        // Linked to their own person record and nothing else: still hidden from them (TEAM-11).
+        // Linked to their own person record and nothing else: hidden from them elsewhere (TEAM-11), included here.
         var linked = await TestData.CreateUserAsync("director", "export");
         var linkedPerson = await TestData.CreatePersonAsync("Tam", "Linked" + Guid.NewGuid().ToString("N")[..6]);
         await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
@@ -115,7 +117,15 @@ public sealed class FullExportTests
             await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @linkedPerson WHERE id = @linked", new { linkedPerson, linked }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(linked).RefusalAsync(), "your own person record");
+        Assert.IsNull(await DalFor(linked).RefusalAsync());
+        Assert.IsTrue((await DalFor(linked).CheckAsync()).IncludesHidden);
+        // The export itself goes ahead, and tells the caller (for the access log) from its own snapshot.
+        bool? startedWithHidden = null;
+        var linkedManifest = await DalFor(linked).ExportAsync(_ => Stream.Null, hidden => { startedWithHidden = hidden; return Task.CompletedTask; });
+        Assert.IsTrue(startedWithHidden);
+        Assert.IsTrue(linkedManifest.IncludesHidden);
+        Assert.IsFalse((await DalFor(worker).CheckAsync()).IncludesHidden, "Only an exporting Director's own records count.");
+        Assert.IsFalse((await DalFor(await TestData.CreateUserAsync("director", "export")).CheckAsync()).IncludesHidden, "Nothing is hidden from an unlinked Director.");
 
         Assert.AreEqual("_CON.txt", FullExportDal.SafeName("CON.txt"));
         Assert.AreEqual("_com¹.log", FullExportDal.SafeName("com¹.log"));
@@ -125,6 +135,8 @@ public sealed class FullExportTests
 
         // The page's check, through the business layer.
         await using var host = HostFor(await SignInAsync(involved));
-        StringAssert.Contains((await host.GetDataPortal<FullExportAccess>().PortalFetchAsync()).Refusal, "Ask a Director whose account");
+        var access = await host.GetDataPortal<FullExportAccess>().PortalFetchAsync();
+        Assert.IsTrue(string.IsNullOrEmpty(access.Refusal));
+        Assert.IsTrue(access.IncludesHidden);
     }
 }

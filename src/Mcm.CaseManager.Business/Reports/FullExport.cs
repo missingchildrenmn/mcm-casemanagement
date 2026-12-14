@@ -17,6 +17,12 @@ public partial class FullExportAccess : ReadOnlyBase<FullExportAccess>
     /// <summary>Why the user may not, or null when they may.</summary>
     public partial string? Refusal { get; private set; }
 
+    /// <summary>
+    /// The export would include records the app otherwise hides from the user (their own person
+    /// record, a case they take part in, their own file): allowed, but the page says so.
+    /// </summary>
+    public partial bool IncludesHidden { get; private set; }
+
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(FullExportAccess), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
@@ -24,7 +30,8 @@ public partial class FullExportAccess : ReadOnlyBase<FullExportAccess>
     [Fetch]
     private async Task Fetch([Inject] IFullExportDal dal)
     {
-        var refusal = await dal.RefusalAsync();
-        LoadProperty(RefusalProperty, refusal);
+        var check = await dal.CheckAsync();
+        LoadProperty(RefusalProperty, check.Refusal);
+        LoadProperty(IncludesHiddenProperty, check.IncludesHidden);
     }
 }

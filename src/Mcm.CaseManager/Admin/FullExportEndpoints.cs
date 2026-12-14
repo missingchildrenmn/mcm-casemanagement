@@ -17,6 +17,9 @@ public static class FullExportEndpoints
 {
     public const string Path = "/admin/export/full";
 
+    /// <summary>The access-log detail of an export that held records hidden from its maker elsewhere.</summary>
+    public const string ExportDetailWithOwnRecords = "full export (includes records hidden from the user: their own)";
+
     public static IEndpointRouteBuilder MapFullExportEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(Path, ExportAsync).RequireAuthorization();
@@ -40,8 +43,6 @@ public static class FullExportEndpoints
             await http.Response.WriteAsync(refusal, http.RequestAborted);
             return;
         }
-        // Logged before anything leaves: a download cut short has still taken data with it.
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export", Detail: "full export"));
 
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
         var disposition = new ContentDispositionHeaderValue("attachment");
@@ -56,7 +57,13 @@ public static class FullExportEndpoints
         var zip = new ZipArchive(http.Response.Body, ZipArchiveMode.Create, leaveOpen: true);
         try
         {
-            var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(), http.RequestAborted);
+            // Logged before anything leaves (a download cut short has still taken data with it),
+            // from the exported snapshot: when it holds records hidden from the user elsewhere
+            // (TEAM-11, PEP-10), the entry says so.
+            var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(),
+                hidden => audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export",
+                    Detail: hidden ? ExportDetailWithOwnRecords : "full export")),
+                http.RequestAborted);
             await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
                 await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
         }
@@ -68,6 +75,17 @@ public static class FullExportEndpoints
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
             http.Response.ContentType = "text/plain; charset=utf-8";
             await http.Response.WriteAsync(refused.Message, http.RequestAborted);
+            return;
+        }
+        catch (Exception ex) when (!http.Response.HasStarted)
+        {
+            // Failed before anything was sent (for example, the access log couldn't be written):
+            // an ordinary error, not a cut-off download.
+            loggers.CreateLogger(typeof(FullExportEndpoints)).LogWarning("The full export failed before sending ({Error}).", ex.GetType().Name);
+            http.Response.Clear();
+            http.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            http.Response.ContentType = "text/plain; charset=utf-8";
+            await http.Response.WriteAsync("The export couldn't start. Try again; if it keeps failing, tell the administrator.", http.RequestAborted);
             return;
         }
         catch (Exception ex)
@@ -87,6 +105,8 @@ public static class FullExportEndpoints
         text.AppendLine();
         text.AppendLine(CultureInfo.InvariantCulture, $"Snapshot taken {manifest.SnapshotAt:yyyy-MM-dd HH:mm:ss} UTC by {by ?? "(unknown)"}.");
         text.AppendLine("CONFIDENTIAL: this holds every record MCM keeps, client data included. Keep it encrypted, and delete it when it is no longer needed.");
+        if (manifest.IncludesHidden)
+            text.AppendLine("It includes records about the person who made it that the app keeps from them (their own person record, cases or files).");
         text.AppendLine();
         text.AppendLine("data/ holds one CSV file per table (UTF-8, a header row, PostgreSQL's CSV format: empty means null,");
         text.AppendLine("times are UTC, lists are {a,b}). data/_columns.csv says what each column is. Rows refer to each");

@@ -20,8 +20,8 @@
 </div>
 <p class="small text-muted">
     Left out on purpose: sign-in secrets, keys and access codes, which are of no use anywhere else. The audit logs are included.
-    The text is exactly as recorded, so don't open the files in a spreadsheet that runs formulas. Only a Director whose account
-    isn't linked to a person record (and so may see every record) can make one.
+    The text is exactly as recorded, so don't open the files in a spreadsheet that runs formulas. Directors with the Export
+    permission can make one.
 </p>
 
 @if (refusal is null && !checkedAccess)
@@ -34,12 +34,20 @@ else if (refusal is not null)
 }
 else
 {
+    @if (includesHidden)
+    {
+        <div class="alert alert-info full-export-own-records">
+            It will include records the app normally keeps from you: your own person record, and any case you take part in or
+            file of your own. That is allowed for a full export; the access log records that this one included them.
+        </div>
+    }
     <a class="btn btn-primary full-export-download" href="@Mcm.CaseManager.Admin.FullExportEndpoints.Path.TrimStart('/')" target="_blank" rel="noopener">Download the full export</a>
     <p class="form-text">A large file may take a few minutes. Keep this page open until the download finishes.</p>
 }
 
 @code {
     private string? refusal;
+    private bool includesHidden;
     private bool checkedAccess;
 
     protected override async Task OnInitializedAsync()
@@ -49,6 +57,7 @@ else
             // Empty (CSLA reads a null string back as empty) means allowed.
             var access = await AccessPortal.PortalFetchAsync();
             refusal = string.IsNullOrEmpty(access.Refusal) ? null : access.Refusal;
+            includesHidden = access.IncludesHidden;
         }
         catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {

@@ -10,13 +10,27 @@ public interface IFullExportDal
     Task<string?> RefusalAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Why the user may not export (null when they may), and whether the export would include
+    /// records the app otherwise hides from them (their own person record, a case they take part
+    /// in, their own team or PEP file): allowed, but said on the page and recorded in the access
+    /// log. Both from one moment; IncludesHidden is false for a user who may not export.
+    /// </summary>
+    Task<FullExportCheck> CheckAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Writes every table as <c>data/schema.table.csv</c> and every file as
     /// <c>files/document-id/file name</c>, all from one consistent snapshot, through
     /// <paramref name="createEntry"/> (which returns a stream the caller's archive owns; this
-    /// method disposes it). Checks again that the user may export.
+    /// method disposes it). Checks again that the user may export, then calls
+    /// <paramref name="starting"/> before anything is written, with whether the snapshot holds
+    /// records hidden from the user elsewhere (see <see cref="CheckAsync"/>), so the
+    /// caller can log the export.
     /// </summary>
-    Task<FullExportManifest> ExportAsync(Func<string, Stream> createEntry, CancellationToken ct = default);
+    Task<FullExportManifest> ExportAsync(Func<string, Stream> createEntry, Func<bool, Task>? starting = null,
+        CancellationToken ct = default);
 }
+
+public sealed record FullExportCheck(string? Refusal, bool IncludesHidden);
 
 public static class FullExportValues
 {
@@ -31,5 +45,6 @@ public static class FullExportValues
 /// <param name="Tables">Tables exported, as schema.table.</param>
 /// <param name="Files">Files exported.</param>
 /// <param name="MissingFiles">Documents with no stored bytes (no entry in files/).</param>
+/// <param name="IncludesHidden">It holds records hidden from the user elsewhere in the app (their own).</param>
 public sealed record FullExportManifest(
-    IReadOnlyList<string> Tables, int Files, IReadOnlyList<Guid> MissingFiles, DateTimeOffset SnapshotAt);
+    IReadOnlyList<string> Tables, int Files, IReadOnlyList<Guid> MissingFiles, DateTimeOffset SnapshotAt, bool IncludesHidden = false);
