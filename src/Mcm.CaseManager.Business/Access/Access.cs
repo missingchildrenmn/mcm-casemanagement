@@ -693,6 +693,9 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
         AlertKinds.AccessChange => $"Access changed: {RecordLabel ?? "a user"} (new user, account, roles, permissions or status).",
         AlertKinds.AccessLockout => "An account was locked out after 5 wrong access codes in an hour.",
         AlertKinds.SecondFactorReset => $"Second step reset: {RecordLabel ?? "a user"} sets up a new passkey or authenticator app at their next sign-in.",
+        AlertKinds.ClosureRequest => RecordLabel is null
+            ? "A case worker asked to close a case you can't open now."
+            : $"Closure requested for case {RecordLabel}: approve or decline it on the case.",
         AlertKinds.SecondFactorLockout => $"Second-factor codes locked: {RecordLabel ?? "a user"} (5 wrong authenticator-app codes in an hour).",
         _ => "Alert.",
     };
@@ -715,9 +718,14 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
 public partial class AlertList : ReadOnlyListBase<AlertList, AlertInfo>
 {
     [Fetch]
-    private async Task Fetch([Inject] IAccessDal dal, [Inject] IChildDataPortal<AlertInfo> childPortal)
+    private async Task Fetch([Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<AlertInfo> childPortal)
     {
         var rows = await dal.ListAlertsAsync();
+        // A case number shown on an alert is a view of that case.
+        Guid[] cases = [.. rows.Where(r => r.RecordType == "case" && r.RecordId is not null && r.RecordLabel is not null)
+            .Select(r => r.RecordId!.Value).Distinct()];
+        if (cases.Length > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: cases, Detail: "alerts"));
         using (LoadListMode)
         {
             foreach (var row in rows)

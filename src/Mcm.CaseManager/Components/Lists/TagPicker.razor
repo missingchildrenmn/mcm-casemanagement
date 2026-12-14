@@ -135,6 +135,11 @@
 
     [Parameter] public EventCallback<IReadOnlyList<Guid>> SelectedChanged { get; set; }
 
+    /// <summary>Changing it makes the chips show <see cref="Selected"/> again, e.g. after a change was refused.</summary>
+    [Parameter] public int Revision { get; set; }
+
+    private int loadedRevision;
+
     private List<TagInfo> chosen = [];
     private string? loadedKey;
     private string search = string.Empty;
@@ -149,11 +154,12 @@
     protected override async Task OnParametersSetAsync()
     {
         var key = TagText.JoinIds(Selected);
-        if (key == loadedKey || key == TagText.JoinIds(chosen.Select(c => c.Id)))
+        if (Revision == loadedRevision && (key == loadedKey || key == TagText.JoinIds(chosen.Select(c => c.Id))))
         {
             loadedKey = key;
             return;
         }
+        loadedRevision = Revision;
         loadedKey = key;
         try
         {

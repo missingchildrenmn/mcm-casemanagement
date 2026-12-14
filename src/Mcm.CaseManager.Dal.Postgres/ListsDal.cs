@@ -227,8 +227,17 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
         var rows = await s.Connection.QueryAsync<Row>(s.Command($"""
             SELECT {Columns} FROM mcm.tag t
              WHERE t.parent_id IS NOT DISTINCT FROM @parentId AND (@includeRetired OR NOT t.retired)
-             ORDER BY t.retired, t.sort_order, t.name
-            """, new { parentId, includeRetired }, ct));
+             -- For picking (CASE-24): the most-used first, counting the cases carrying the tag or one
+             -- under it now on cases the user can see; the Administrator's list keeps its own order.
+             ORDER BY t.retired,
+                      CASE WHEN @includeRetired THEN 0 ELSE -(
+                          SELECT count(DISTINCT ct.case_id) FROM mcm.case_tag ct
+                            JOIN mcm.tag x ON x.id = ct.tag_id
+                            LEFT JOIN mcm.tag xp ON xp.id = x.parent_id
+                           WHERE ct.removed_at IS NULL AND t.id IN (x.id, x.parent_id, xp.parent_id)
+                             AND mcm.can_see_case(@userId, ct.case_id)) END,
+                      t.sort_order, t.name
+            """, new { parentId, includeRetired, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => r.ToData())];
     }

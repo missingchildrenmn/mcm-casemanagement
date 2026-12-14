@@ -66,6 +66,7 @@ public sealed record CaseDetailData(
     DateTime? ClosedAt,
     string OpeningCategory,
     string CurrentCategory,
+    Guid CurrentCategoryId,
     string? ClosingCategory,
     DateOnly? MissingSince,
     DateOnly? ReportedOn,

@@ -14,7 +14,7 @@ namespace Mcm.CaseManager.SyntheticData;
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
     public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0,
-        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0);
+        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0, int CaseTags = 0);
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -49,7 +49,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var addScreenings = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT (SELECT count(*) FROM mcm.person_screening) + (SELECT count(*) FROM mcm.person_reference)", cancellationToken: ct)) == 0;
         var addMembers = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT (SELECT count(*) FROM mcm.person_incident) + (SELECT count(*) FROM mcm.person_milestone)", cancellationToken: ct)) == 0;
         var addParticipants = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.case_participant", cancellationToken: ct)) == 0;
-        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants)
+        var addCaseTags = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.case_tag", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants && !addCaseTags)
             return new Result(0, 0, 0, 0);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
@@ -76,10 +77,12 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var (incidents, milestones) = addMembers ? await SyntheticMembers.AddAsync(connection, tx, seed + 7, ct) : (0, 0);
         // After the team, so case participants are never MCM's own people.
         var participants = addParticipants ? await SyntheticParticipants.AddAsync(connection, tx, seed + 8, ct) : 0;
+        // After the tags.
+        var caseTags = addCaseTags ? await SyntheticCaseTags.AddAsync(connection, tx, ct) : 0;
 
         await tx.CommitAsync(ct);
         return new Result(users, cases, assignments, people, inquiries, activities, tasks, files, tags, team, trainings, screenings, references,
-            incidents, milestones, participants);
+            incidents, milestones, participants, caseTags);
     }
 
     private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(

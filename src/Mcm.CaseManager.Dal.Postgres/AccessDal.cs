@@ -494,7 +494,10 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<AlertRow>(s.Command("""
             SELECT a.id AS "Id", a.kind AS "Kind", a.record_type AS "RecordType", a.record_id AS "RecordId",
-                   CASE WHEN a.record_type = 'user' THEN (SELECT u.display_name FROM mcm.app_user u WHERE u.id = a.record_id) END AS "RecordLabel",
+                   CASE WHEN a.record_type = 'user' THEN (SELECT u.display_name FROM mcm.app_user u WHERE u.id = a.record_id)
+                        -- A case's number only while the user may see the case.
+                        WHEN a.record_type = 'case' AND mcm.can_see_case(@me, a.record_id)
+                        THEN (SELECT c.number FROM mcm.case_file c WHERE c.id = a.record_id) END AS "RecordLabel",
                    a.raised_at AS "RaisedAt", a.read_at AS "ReadAt"
               FROM mcm.alert a
              WHERE a.user_id = @me

@@ -12,4 +12,5 @@ public interface ISettingsDal
     Task UpdateAsync(SettingsData settings, CancellationToken ct = default);
 }
 
-public sealed record SettingsData(int MaxUploadMegabytes, int TrainingReminderDays, int ExpectedReferences, int AccessCodeDays, bool SkipSecondFactorForMcmTenant);
+public sealed record SettingsData(int MaxUploadMegabytes, int TrainingReminderDays, int ExpectedReferences, int AccessCodeDays, bool SkipSecondFactorForMcmTenant,
+    bool ClosureNeedsApproval);

@@ -14,7 +14,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
         await using var s = await sessions.BeginAsync(ct);
         await ListAdmin.EnsureAdministratorAsync(s, ct);
         var values = (await s.Connection.QueryAsync<(string Name, string Value)>(s.Command(
-                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant')", null, ct)))
+                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant', 'closure_needs_approval')", null, ct)))
             .ToDictionary(v => v.Name, v => v.Value);
         await s.CommitAsync(ct);
         return new SettingsData(
@@ -22,7 +22,9 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             Parse(values.GetValueOrDefault("training_reminder_days"), 30),
             Parse(values.GetValueOrDefault("expected_references"), 2),
             Parse(values.GetValueOrDefault("access_code_days"), 7),
-            string.Equals(values.GetValueOrDefault("second_factor_skip_mcm_tenant")?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            string.Equals(values.GetValueOrDefault("second_factor_skip_mcm_tenant")?.Trim(), "true", StringComparison.OrdinalIgnoreCase),
+            // On unless set to false: closing without approval is the exception (CASE-7).
+            !string.Equals(values.GetValueOrDefault("closure_needs_approval")?.Trim(), "false", StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task UpdateAsync(SettingsData settings, CancellationToken ct = default)
@@ -42,7 +44,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
         await s.Connection.ExecuteAsync(s.Command("""
             INSERT INTO mcm.setting (name, value)
             VALUES ('max_upload_mb', @upload), ('training_reminder_days', @reminder), ('expected_references', @references), ('access_code_days', @codeDays),
-                   ('second_factor_skip_mcm_tenant', @skipSecondFactor)
+                   ('second_factor_skip_mcm_tenant', @skipSecondFactor), ('closure_needs_approval', @closureApproval)
             ON CONFLICT (name) DO UPDATE SET value = excluded.value
              WHERE mcm.setting.value IS DISTINCT FROM excluded.value
             """, new
@@ -52,6 +54,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             references = settings.ExpectedReferences.ToString(System.Globalization.CultureInfo.InvariantCulture),
             codeDays = settings.AccessCodeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
             skipSecondFactor = settings.SkipSecondFactorForMcmTenant ? "true" : "false",
+            closureApproval = settings.ClosureNeedsApproval ? "true" : "false",
         }, ct));
         await s.CommitAsync(ct);
     }
