@@ -373,6 +373,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT o.id, g.name FROM mcm.person_organization o JOIN mcm.organization g ON g.id = o.organization_id WHERE o.id = ANY(@ids)
             UNION ALL SELECT x.id, mcm.team_record_label('publicity', x.id) FROM mcm.publicity x
                        WHERE x.id = ANY(@ids) AND mcm.can_see_case(@userId, x.case_id)
+            UNION ALL SELECT f.id, mcm.team_record_label('finding', f.id) FROM mcm.background_finding f
+                       WHERE f.id = ANY(@ids) AND mcm.can_see_case(@userId, f.case_id)
             UNION ALL SELECT k.id, mcm.team_record_label('consent', k.id) FROM mcm.consent k
                        WHERE k.id = ANY(@ids) AND mcm.can_see_case(@userId, k.case_id)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)

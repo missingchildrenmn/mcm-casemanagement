@@ -477,12 +477,18 @@ contact or a Director may set it otherwise, and a tip contact is law enforcement
 This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
 here, while a standing relationship between people lives in `person_relationship`.
 
-**background_finding**: case participant (so it belongs to one person in one case), source,
-record type (criminal case, arrest, warrant, protection order, registry entry, other),
-jurisdiction, record number, record date, offense or description, disposition or status,
-matched on (name, date of birth, address, photo, other), match confidence (confirmed, likely,
-possible), checked by, checked at, notes. Access follows the case; no query outside the case
-reads this table (BGC-1 to BGC-6).
+**background_finding** (built in 0027): case participant (so it belongs to one person in one
+case), the participation's case (set by a trigger; a finding never moves to another
+participation), source, record type (criminal case, arrest, warrant, protection order, registry
+entry, other), jurisdiction, record number, record date, offense or description, disposition or
+status, matched on (one or more of name, date of birth, address, photo, other), match confidence
+(confirmed, likely, possible; anything short of confirmed is shown as a possible match, BGC-2),
+checked by (the user who recorded it), checked on, notes. Seen by whoever sees the case and
+changed by whoever may change it (mcm.can_see_finding, mcm.can_edit_finding); no query
+outside the case reads this table (BGC-1 to BGC-6). Findings are corrected, never deleted, and a
+participant with findings can't be taken off the case. Copies of the records found are files with
+	eam_kind 'finding', seen with the case like a consent form's (BGC-4); their label names the
+case, not the person. The case timeline lists each finding on its checked-on date.
 
 **external_reference**: case, kind (law-enforcement report, NCIC, NCMEC, NamUs, other), agency,
 reference number, notes.

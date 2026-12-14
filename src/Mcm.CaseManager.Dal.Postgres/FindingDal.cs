@@ -92,6 +92,8 @@ public sealed class FindingDal(DbSessionFactory sessions) : IFindingDal
     {
         var clean = Check(finding);
         await using var s = await sessions.BeginAsync(ct);
+        // Who checked defaults to whoever records it.
+        clean = clean with { CheckedById = clean.CheckedById ?? s.UserId };
         await EnsureCanEditAsync(s, clean, ct);
         await CheckCheckerAsync(s, clean, null, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""

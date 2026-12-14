@@ -410,6 +410,15 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                   JOIN mcm.referral x ON x.id = h.referral_id
                   JOIN mcm.organization g ON g.id = x.organization_id
                  WHERE x.case_id = @caseId AND h.from_status IS NOT NULL
+                UNION ALL
+                SELECT f.checked_on::timestamp AT TIME ZONE 'America/Chicago', true, 'finding',
+                       'Background finding: ' || CASE f.record_type WHEN 'criminal_case' THEN 'criminal case' WHEN 'arrest' THEN 'arrest'
+                                                     WHEN 'warrant' THEN 'warrant' WHEN 'protection_order' THEN 'protection order'
+                                                     WHEN 'registry_entry' THEN 'registry entry' ELSE 'other record' END,
+                       CASE f.match_confidence WHEN 'confirmed' THEN 'Confirmed match' WHEN 'likely' THEN 'Likely match' ELSE 'Possible match only' END,
+                       f.checked_by, f.id, 15
+                  FROM mcm.background_finding f
+                 WHERE f.case_id = @caseId
             )
             SELECT e.at AS "At", e.date_only AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
                    u.display_name AS "Who", e.link_id AS "LinkId"
