@@ -52,6 +52,10 @@ for _ in $(seq 1 30); do
         s3 mb s3://mcm-backups >/dev/null 2>&1; then break; fi
     sleep 2
 done
+docker run --rm --network "${project}_data" \
+    -e AWS_ACCESS_KEY_ID=test-access-key -e AWS_SECRET_ACCESS_KEY=test-secret-key-not-real \
+    -e AWS_DEFAULT_REGION=us-east-1 amazon/aws-cli --endpoint-url http://s3:9000 \
+    s3 ls s3://mcm-backups >/dev/null || fail "could not create the bucket in the local S3 store"
 
 step "Building and starting the deployment"
 compose up -d --build

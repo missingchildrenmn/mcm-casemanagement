@@ -115,6 +115,11 @@ spec:
       secretAccessKey:
         name: {{ .Values.backup.objectStore.credentialsSecret }}
         key: ACCESS_SECRET_KEY
+      {{- if .Values.backup.objectStore.regionInSecret }}
+      region:
+        name: {{ .Values.backup.objectStore.credentialsSecret }}
+        key: REGION
+      {{- end }}
     wal:
       compression: {{ .Values.backup.objectStore.compression }}
       {{- with .Values.backup.objectStore.encryption }}

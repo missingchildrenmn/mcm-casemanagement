@@ -66,8 +66,10 @@ backup:
     # Empty for AWS S3; otherwise the provider's endpoint, for example
     # https://s3.us-west-004.backblazeb2.com.
     endpointURL: ""
-    # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY (and optionally REGION).
+    # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY.
     credentialsSecret: mcm-backup-s3
+    # true: the secret also has REGION, for providers that need the region to sign requests.
+    regionInSecret: false
     # Server-side encryption of WAL and base backups (SEC-4): AES256 or aws:kms. Set "" only
     # for a store that encrypts everything at rest by itself and rejects the header.
     encryption: AES256

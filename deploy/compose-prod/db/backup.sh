@@ -13,7 +13,7 @@
 # PGBACKREST_REPO1_RETENTION_FULL(_TYPE). The service is healthy only while the last pass
 # succeeded (see the healthcheck in docker-compose.yml). Output holds no client data.
 
-set -u
+set -uo pipefail
 
 full_days="${MCM_BACKUP_FULL_DAYS:-7}"
 diff_hours="${MCM_BACKUP_DIFF_HOURS:-24}"
@@ -38,8 +38,14 @@ done
 
 newest() {
     # Newest stop time (epoch seconds) of the backups of type $1 ("full" or "any"), 0 if none.
-    pgbackrest info --output=json | jq --arg t "$1" \
-        '[.[0].backup[]? | select($t == "any" or .type == $t) | .timestamp.stop] | max // 0'
+    # Fails (and prints nothing) when the repository can't be read.
+    local info value
+    info=$(pgbackrest info --output=json) || return 1
+    value=$(jq -e --arg t "$1" \
+        '[.[0].backup[]? | select($t == "any" or .type == $t) | .timestamp.stop] | max // 0' \
+        <<< "$info") || return 1
+    [[ "$value" =~ ^[0-9]+$ ]] || return 1
+    echo "$value"
 }
 
 while true; do

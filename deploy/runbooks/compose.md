@@ -95,6 +95,10 @@ docker compose up -d --build
 docker compose logs -f app
 ```
 
+The backup command must end with "backup command end: completed successfully". If it fails
+with "unable to acquire lock", the hourly pass is running: wait a few minutes and run it again.
+Don't upgrade without that fresh backup.
+
 If the new version does not start, check `docker compose logs app`. To go back, check out the
 previous tag and run `docker compose up -d --build` again; if a migration already ran and the
 old version refuses the newer database, [restore](#restore) to the moment before the upgrade.
@@ -152,14 +156,17 @@ REL-2 requires a tested restore every quarter and before go-live. Never test on 
 production host. On a separate machine with Docker:
 
 1. Set up the deployment as in [Deploy](#deploy) steps 1-2, with the production `.env` values
-   for `MCM_BACKUP_*` (if the provider offers read-only keys, use one), a different
-   `MCM_DOMAIN` that is not public, and **`MCM_DB_ARCHIVE_MODE=off`**, so the test database
-   never writes into the production backups. Don't start the `backup` service either:
+   for `MCM_BACKUP_*` (if the provider offers read-only keys, use one), `MCM_DOMAIN=localhost`
+   (Caddy then uses its own local certificate), and **`MCM_DB_ARCHIVE_MODE=off`**, so the test
+   database never writes into the production backups. Don't start the `backup` service either:
 
    ```sh
    docker compose run --rm --no-deps --user postgres --entrypoint pgbackrest db restore
-   docker compose up -d db app
+   docker compose up -d db app proxy
    ```
+
+   Open `https://localhost/` on the test machine (accept the certificate warning) once
+   `docker compose logs app` shows "Application started".
 
 2. Check record counts against production's dashboard, and run the audit chain check from
    [Restore](#restore) step 3.

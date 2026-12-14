@@ -113,6 +113,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+      # The first start (initdb) and a restart after a crash can take a while.
+      start_period: 10m
     networks: [data]
 
   backup:

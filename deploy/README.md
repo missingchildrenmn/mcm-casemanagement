@@ -17,7 +17,7 @@ Backups, by target:
 
 | | Docker Compose | Kubernetes |
 |---|---|---|
-| Tool | pgBackRest 2.60 | CloudNativePG + Barman Cloud plugin |
+| Tool | pgBackRest (from the PostgreSQL apt repository; tested with 2.60) | CloudNativePG + Barman Cloud plugin |
 | Continuous WAL archiving | yes, at least every 5 minutes while anything changes (REL-1) | same |
 | Base backups | full weekly, differential daily | daily |
 | Encryption | AES-256 on the host before upload, plus the provider's at-rest encryption | the provider's server-side encryption (SSE) |
