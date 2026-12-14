@@ -149,6 +149,40 @@ public partial class ActivityList : ReadOnlyListBase<ActivityList, ActivityInfo>
                 AccessAction.View, RecordType: "activity", RecordIds: [.. rows.Select(r => r.Id)]));
         await session.CommitAsync();
     }
+
+    /// <summary>Activities on a case (ACT-1), newest first.</summary>
+    [Fetch]
+    private async Task FetchForCase(
+        string kind,
+        Guid caseId,
+        [Inject] IActivityDal dal,
+        [Inject] ICaseDal cases,
+        [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<ActivityInfo> childPortal)
+    {
+        if (kind != RecordRef.Case)
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        await using var session = await sessions.BeginAsync();
+        if (await cases.GetVisibleAsync(caseId) is null)
+        {
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
+                Detail: "activities"));
+            await session.CommitAsync();
+            throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+        }
+        var rows = await dal.ListForCaseAsync(caseId);
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+        if (rows.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(
+                AccessAction.View, RecordType: "activity", RecordIds: [.. rows.Select(r => r.Id)], CaseId: caseId));
+        await session.CommitAsync();
+    }
 }
 
 /// <summary>A record the user opened recently (HOME-2).</summary>

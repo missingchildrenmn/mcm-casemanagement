@@ -418,6 +418,10 @@ public static class AuditText
         ["informed_on"] = "Member told",
         ["acknowledged_on"] = "Member acknowledged",
         ["person_organization_id"] = "Work contact for",
+        ["interpreter_used"] = "Interpreter used",
+        ["interpreter_language_id"] = "Language interpreted",
+        ["interpreter_person_id"] = "Interpreter (team member)",
+        ["interpreter_name"] = "Interpreter (outside)",
         ["from_on"] = "From",
         ["to_on"] = "To",
     };

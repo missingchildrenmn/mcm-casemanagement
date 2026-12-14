@@ -1,4 +1,5 @@
 @page "/inquiries/{InquiryId:guid}/activities/new"
+@page "/cases/{CaseId:guid}/activities/new"
 @page "/activities/{Id:guid}/edit"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Inquiries
@@ -13,7 +14,7 @@
 {
     <h1>@(Id is null ? "Add an activity" : "Edit activity")</h1>
     <div class="alert alert-warning">@loadError</div>
-    <a href="inquiries">Back to inquiries</a>
+    <a href="@BackUrl">Back</a>
 }
 else if (vm.Model is null || types is null)
 {
@@ -23,7 +24,7 @@ else
 {
     var a = vm.Model;
     <h1>@(a.IsNew ? "Add an activity" : "Edit activity")</h1>
-    <p class="text-muted">On inquiry <a href="@BackUrl">@a.ParentNumber</a>.@(a.IsNew ? "" : $" Recorded by {a.RecordedByName ?? "—"}.")</p>
+    <p class="text-muted">On @(a.CaseId is null ? "inquiry" : "case") <a href="@BackUrl">@a.ParentNumber</a>.@(a.IsNew ? "" : $" Recorded by {a.RecordedByName ?? "—"}.")</p>
 
     <form class="activity-form" @onsubmit="SaveAsync">
         <div class="row g-3">
@@ -37,6 +38,23 @@ else
         <TextField Property="vm.GetPropertyInfo(() => a.NextSteps)" Rows="2" />
         <ChoiceField Class="mb-3 col-md-6" Property="vm.GetPropertyInfo(() => a.InformationSource)" Items="InquiryValues.Sources"
                      EmptyText="Not recorded" />
+        @* ACT-4: when an interpreter was used, and who interpreted. *@
+        <fieldset class="form-section interpreter-section">
+            <CheckField Class="mb-2" Property="vm.GetPropertyInfo(() => a.InterpreterUsed)" />
+            @if (a.InterpreterUsed)
+            {
+                <div class="row g-3">
+                    <ChoiceField Class="col-md-4 mb-2" Property="vm.GetPropertyInfo(() => a.InterpreterLanguageId)"
+                                 Items="Choices(languages, a.InterpreterLanguageId, a.InterpreterLanguageName)" EmptyText="Not recorded" />
+                    <ChoiceField Class="col-md-8 mb-2" Property="vm.GetPropertyInfo(() => a.InterpreterPersonId)"
+                                 Items="Choices(interpreters, a.InterpreterPersonId, a.InterpreterPersonName)" EmptyText="Not a team member" />
+                </div>
+                @if (string.IsNullOrEmpty(a.InterpreterPersonId))
+                {
+                    <TextField Class="mb-2" Property="vm.GetPropertyInfo(() => a.InterpreterName)" />
+                }
+            }
+        </fieldset>
         @if (!a.IsNew)
         {
             <p class="form-text">Activities are never deleted. A correction is an edit; the earlier text is kept in the audit log.</p>
@@ -64,14 +82,50 @@ else
 
 @code {
     [Parameter] public Guid? InquiryId { get; set; }
+    [Parameter] public Guid? CaseId { get; set; }
     [Parameter] public Guid? Id { get; set; }
 
     private LookupList? types;
+    private LookupList? languages;
+    private LookupList? interpreters;
     private string? loadError;
     private string? saveError;
     private bool saving;
 
-    private string BackUrl => vm.Model?.InquiryId is { } inquiryId ? $"inquiries/{inquiryId}" : "inquiries";
+    private string BackUrl => vm.Model?.InquiryId is { } inquiryId ? $"inquiries/{inquiryId}"
+        : (vm.Model?.CaseId ?? CaseId) is { } caseId ? $"cases/{caseId}"
+        : InquiryId is { } fromInquiry ? $"inquiries/{fromInquiry}" : "inquiries";
+
+    /// <summary>The list's entries, plus the saved one if it is no longer offered.</summary>
+    private static IReadOnlyList<(string Value, string Display)> Choices(LookupList? list, string? current, string? currentName)
+    {
+        var items = (list ?? []).Select(x => (x.Id.ToString(), x.Name)).ToList();
+        if (!string.IsNullOrEmpty(current) && items.All(i => i.Item1 != current))
+            items.Insert(0, (current, (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
+        return items;
+    }
+
+    /// <summary>The interpreter choices only feed an optional part of the form: without them, the rest still works.</summary>
+    private async Task<LookupList?> OptionalListAsync(LookupKind kind)
+    {
+        try
+        {
+            return await LookupPortal.PortalFetchAsync(kind);
+        }
+        catch (DataPortalException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The page serves three routes: a parameter a route doesn't give mustn't keep the last page's value.</summary>
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        Id = null;
+        CaseId = null;
+        InquiryId = null;
+        return base.SetParametersAsync(parameters);
+    }
 
     protected override void OnInitialized()
     {
@@ -84,7 +138,16 @@ else
         loadError = null;
         try
         {
-            types = await LookupPortal.PortalFetchAsync(LookupKind.ActivityTypes);
+            // A case may record the types that need signed consent (CASE-28); an inquiry may not.
+            var onCase = CaseId is not null;
+            if (Id is { } existing)
+            {
+                await vm.RefreshAsync(async () => await ActivityPortal.PortalFetchAsync(existing));
+                onCase = vm.Model?.CaseId is not null;
+            }
+            types = await LookupPortal.PortalFetchAsync(onCase ? LookupKind.CaseActivityTypes : LookupKind.ActivityTypes);
+            languages = await OptionalListAsync(LookupKind.Languages);
+            interpreters = await OptionalListAsync(LookupKind.Interpreters);
         }
         catch (DataPortalException ex)
         {
@@ -92,9 +155,9 @@ else
             return;
         }
 
-        if (Id is { } id)
-            await vm.RefreshAsync(async () => await ActivityPortal.PortalFetchAsync(id));
-        else
+        if (Id is null && CaseId is { } caseId)
+            await vm.RefreshAsync(async () => await ActivityPortal.PortalCreateForCaseAsync(RecordRef.Case, caseId));
+        else if (Id is null)
             await vm.RefreshAsync(async () => await ActivityPortal.PortalCreateForInquiryAsync(InquiryId!.Value));
 
         if (vm.Model is null)

@@ -487,7 +487,7 @@ reference number, notes.
 ### Work on inquiries and cases
 
 Built in stage 3: `activity_type` and `activity` (on inquiries; on cases from stage 8).
-Participants are free text for now, and there is no interpreter used yet. The application's
+Participants are free text for now. Stage 9a adds the case screen (activities on a case, including the types that need signed consent, CASE-28) and the interpreter (ACT-4): `interpreter_used`, `interpreter_language_id`, and either `interpreter_person_id` (someone on MCM's team) or `interpreter_name` (an outside interpreter). The application's
 login has no DELETE right on `activity` (ACT-3): a correction is an update, and the change log
 keeps the earlier text. Visibility follows the activity's inquiry or case (`mcm.can_see_activity`).
 
