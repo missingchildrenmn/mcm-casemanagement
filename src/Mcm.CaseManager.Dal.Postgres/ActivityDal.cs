@@ -36,7 +36,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.xmin::text::bigint AS "Version", ty.name AS "TypeName",
                    a.interpreter_used AS "InterpreterUsed", a.interpreter_language_id AS "InterpreterLanguageId",
                    l.name AS "InterpreterLanguageName", a.interpreter_person_id AS "InterpreterPersonId",
-                   concat_ws(' ', nullif(ip.given_name, ''), nullif(ip.family_name, '')) AS "InterpreterPersonName",
+                   nullif(concat_ws(' ', nullif(ip.given_name, ''), nullif(ip.family_name, '')), '') AS "InterpreterPersonName",
                    a.interpreter_name AS "InterpreterName"
               FROM mcm.activity a
               JOIN mcm.activity_type ty ON ty.id = a.type_id
@@ -95,7 +95,9 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             new { activity.Id, userId = s.UserId }, ct));
         if (stored is not null && stored.TypeId != activity.TypeId)
             await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
-        await CheckInterpreterAsync(s, activity.Interpreter, activity.Id, ct);
+        // Only for an activity the user may change: the check reads the stored interpreter.
+        if (stored is not null)
+            await CheckInterpreterAsync(s, activity.Interpreter, activity.Id, ct);
         // The inquiry or case an activity belongs to never changes.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.activity
@@ -152,12 +154,12 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             throw new RecordNotFoundException("You can't record activities.");
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT p.id AS "Id",
-                   concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, ''))
+                   coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
                        || ' (' || string_agg(l.name, ', ' ORDER BY l.name) || ')' AS "Name",
                    NULL::text AS "Code"
               FROM mcm.person p
               JOIN mcm.person_language pl ON pl.person_id = p.id AND pl.can_interpret
-              JOIN mcm.language l ON l.id = pl.language_id
+              JOIN mcm.language l ON l.id = pl.language_id AND NOT l.retired
              WHERE p.merged_into IS NULL AND mcm.is_team_person(p.id)
              GROUP BY p.id
              ORDER BY p.family_name, p.given_name

@@ -31,6 +31,8 @@ internal static class SyntheticCaseActivities
             transaction: tx, cancellationToken: ct))).ToList();
         var interpreters = (await connection.QueryAsync<(Guid Person, Guid Language)>(new CommandDefinition("""
             SELECT pl.person_id, pl.language_id FROM mcm.person_language pl
+              JOIN mcm.person p ON p.id = pl.person_id AND p.merged_into IS NULL
+              JOIN mcm.language l ON l.id = pl.language_id AND NOT l.retired
              WHERE pl.can_interpret AND mcm.is_team_person(pl.person_id) ORDER BY pl.person_id, pl.language_id
             """, transaction: tx, cancellationToken: ct))).ToList();
         if (cases.Count == 0 || types.Count == 0)
@@ -48,7 +50,7 @@ internal static class SyntheticCaseActivities
                 // Never in the future, and never before the case was opened.
                 var openedUtc = DateTime.SpecifyKind(opened, DateTimeKind.Utc);
                 if (at > DateTime.UtcNow)
-                    at = new DateTime(Math.Max(openedUtc.AddMinutes(1 + j).Ticks, DateTime.UtcNow.AddHours(-1 - j).Ticks), DateTimeKind.Utc);
+                    at = new DateTime(Math.Max(openedUtc.AddMinutes(1 + j).Ticks, DateTime.UtcNow.AddHours(-2 + j).Ticks), DateTimeKind.Utc);
                 if (at > DateTime.UtcNow)
                     continue;
                 count += await connection.ExecuteAsync(new CommandDefinition("""

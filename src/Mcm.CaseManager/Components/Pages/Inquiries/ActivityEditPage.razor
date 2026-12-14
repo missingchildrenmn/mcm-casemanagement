@@ -101,7 +101,7 @@ else
     {
         var items = (list ?? []).Select(x => (x.Id.ToString(), x.Name)).ToList();
         if (!string.IsNullOrEmpty(current) && items.All(i => i.Item1 != current))
-            items.Insert(0, (current, (currentName ?? "Unknown") + " (no longer on the list)"));
+            items.Insert(0, (current, (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
         return items;
     }
 

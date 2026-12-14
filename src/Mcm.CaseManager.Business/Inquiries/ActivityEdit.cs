@@ -67,7 +67,6 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
     public partial string? InterpreterPersonId { get; set; }
 
     [Display(Name = "Or an outside interpreter (name or agency)")]
-    [StringLength(200)]
     public partial string? InterpreterName { get; set; }
 
     /// <summary>The saved language's and team member's names, shown even if they are no longer offered.</summary>
@@ -83,6 +82,37 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         BusinessRules.AddRule(new NotInFutureRule(OccurredAtProperty, "An activity can't be in the future. Use next steps for what's planned."));
         BusinessRules.AddRule(new OptionalRangeRule(DurationMinutesProperty, 0, 10080, "Enter the minutes it took (up to a week), or leave it empty."));
         BusinessRules.AddRule(new OneOfRule(InformationSourceProperty, InquiryValues.Sources, allowEmpty: true, "Choose where this came from."));
+        BusinessRules.AddRule(new OutsideInterpreterRule(InterpreterNameProperty, InterpreterUsedProperty, InterpreterPersonIdProperty));
+        BusinessRules.AddRule(new Dependency(InterpreterUsedProperty, InterpreterNameProperty));
+        BusinessRules.AddRule(new Dependency(InterpreterPersonIdProperty, InterpreterNameProperty));
+    }
+
+    /// <summary>
+    /// The outside interpreter's name is checked only while it is used (an interpreter, and no team
+    /// member chosen); otherwise it is ignored when saved, so it can't block the save unseen.
+    /// </summary>
+    private sealed class OutsideInterpreterRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _used;
+        private readonly Csla.Core.IPropertyInfo _person;
+
+        public OutsideInterpreterRule(Csla.Core.IPropertyInfo name, Csla.Core.IPropertyInfo used, Csla.Core.IPropertyInfo person)
+            : base(name)
+        {
+            _used = used;
+            _person = person;
+            InputProperties.Add(name);
+            InputProperties.Add(used);
+            InputProperties.Add(person);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_used] is true
+                && string.IsNullOrWhiteSpace(context.InputPropertyValues[_person] as string)
+                && context.InputPropertyValues[PrimaryProperty!] is string { Length: > 200 })
+                context.AddErrorResult("Keep the name to 200 characters.");
+        }
     }
 
     [ObjectAuthorizationRules]
