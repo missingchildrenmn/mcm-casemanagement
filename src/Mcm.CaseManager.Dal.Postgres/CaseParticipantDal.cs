@@ -50,10 +50,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @PersonId AND merged_into IS NULL)", participant, ct)))
             throw new ChangeRefusedException("That person doesn't exist.");
-        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
-                SELECT EXISTS (SELECT 1 FROM mcm.case_participant WHERE case_id = @CaseId AND person_id = @PersonId AND role = @Role)
-                """, participant, ct)))
-            throw new ChangeRefusedException("They already have that role on this case.");
+        await CheckRoleAndAgeAsync(s, participant, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""
             INSERT INTO mcm.case_participant (case_id, person_id, role, from_on, to_on, notes, is_tip_contact,
                                               age_group, age_group_reason, age_group_set_by, age_group_set_at)
@@ -72,6 +69,10 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         Check(participant);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, participant.CaseId, ct);
+        var personId = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
+            "SELECT person_id FROM mcm.case_participant WHERE id = @Id AND case_id = @CaseId", participant, ct))
+            ?? throw new RecordNotFoundException("That participant isn't on this case any more.");
+        await CheckRoleAndAgeAsync(s, participant with { PersonId = personId }, ct);
         // The person and the case stay as they are: a different person is a new participant.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.case_participant
@@ -306,6 +307,39 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await s.Connection.ExecuteAsync(s.Command("SELECT 1 FROM mcm.case_file WHERE id = @caseId FOR UPDATE", new { caseId }, ct));
     }
 
+    /// <summary>
+    /// One row per person and role; adult or minor is set by hand only when it can't be worked out
+    /// from the birth date (CASE-18), as of the day they went missing or the case opened.
+    /// </summary>
+    private static async Task CheckRoleAndAgeAsync(DbSession s, CaseParticipantUpdate p, CancellationToken ct)
+    {
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.case_participant
+                                WHERE case_id = @CaseId AND person_id = @PersonId AND role = @Role AND id <> @Id)
+                """, p, ct)))
+            throw new ChangeRefusedException("They already have that role on this case.");
+        if (p.AgeGroup is null)
+            return;
+        var age = await s.Connection.QuerySingleAsync<AgeRow>(s.Command("""
+            SELECT p.birth_date AS "BirthDate", p.birth_year AS "BirthYear",
+                   coalesce(c.missing_since, (c.opened_at AT TIME ZONE 'America/Chicago')::date) AS "OnDate"
+              FROM mcm.person p, mcm.case_file c
+             WHERE p.id = @PersonId AND c.id = @CaseId
+            """, p, ct));
+        var on = DateOnly.FromDateTime(age.OnDate);
+        var known = age.BirthDate is not null
+            || (age.BirthYear is { } year && on.Year - year != 18);
+        if (known)
+            throw new ChangeRefusedException("Adult or minor is worked out from the birth date, so it isn't set by hand (CASE-18).");
+    }
+
+    private sealed class AgeRow
+    {
+        public DateTime? BirthDate { get; set; }
+        public int? BirthYear { get; set; }
+        public DateTime OnDate { get; set; }
+    }
+
     private static void Check(CaseParticipantUpdate p)
     {
         if (!ParticipantRoles.All.Contains(p.Role))
@@ -344,6 +378,8 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         if (!ExternalReferenceKinds.All.Contains(r.Kind))
             throw new ChangeRefusedException("Choose the kind of reference.");
         var number = Trim(r.ReferenceNumber) ?? throw new ChangeRefusedException("Give the reference number.");
+        if (number.Length > 100)
+            throw new ChangeRefusedException("A reference number is at most 100 characters.");
         return r with { ReferenceNumber = number, Agency = Trim(r.Agency), Notes = Trim(r.Notes) };
     }
 

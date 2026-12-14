@@ -55,7 +55,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                    CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.id END AS "InquiryId",
                    CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.number END AS "InquiryNumber",
                    mcm.can_edit_case(@userId, c.id) AS "CanEdit",
-                   mcm.user_has_role(@userId, 'director') AS "IsDirector",
+                   mcm.user_has_role(@userId, 'director') AND NOT mcm.is_case_participant(@userId, c.id) AS "IsDirector",
                    c.xmin::text::bigint AS "Version"
               FROM mcm.case_file c
               JOIN mcm.case_category oc ON oc.id = c.opening_category_id
@@ -122,8 +122,9 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT mcm.can_see_case(@userId, @caseId)", new { userId = s.UserId, caseId }, ct)))
-            throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+                "SELECT mcm.can_see_case(@userId, @caseId) AND NOT mcm.is_case_participant(@userId, @caseId)",
+                new { userId = s.UserId, caseId }, ct)))
+            throw new RecordNotFoundException("That case doesn't exist, or you can't manage its assignments.");
         var rows = await s.Connection.QueryAsync<CandidateRow>(s.Command("""
             SELECT u.id AS "UserId", u.display_name AS "Name", u.person_id AS "PersonId",
                    coalesce((SELECT array_agg(k.name ORDER BY k.name) FROM mcm.person_skill ps
@@ -268,7 +269,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
     /// <summary>Locks the case row for the rest of the transaction, so assignment changes happen one at a time.</summary>
     private static async Task<string> LockCaseAsync(DbSession s, Guid caseId, CancellationToken ct)
         => await s.Connection.QuerySingleOrDefaultAsync<string>(s.Command(
-               "SELECT status FROM mcm.case_file WHERE id = @caseId AND mcm.can_see_case(@userId, id) FOR UPDATE",
+               "SELECT status FROM mcm.case_file WHERE id = @caseId AND mcm.can_see_case(@userId, id) AND NOT mcm.is_case_participant(@userId, id) FOR UPDATE",
                new { caseId, userId = s.UserId }, ct))
            ?? throw new RecordNotFoundException("That case doesn't exist.");
 

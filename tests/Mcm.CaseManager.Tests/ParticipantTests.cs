@@ -43,6 +43,8 @@ public sealed class ParticipantTests
     [DataRow("2010-06-15", null, "2026-06-14", AgeGroups.Minor)]
     [DataRow("2008-06-15", null, "2026-06-14", AgeGroups.Minor)]
     [DataRow("2008-06-15", null, "2026-06-15", AgeGroups.Adult)]
+    [DataRow("2008-02-29", null, "2026-02-28", AgeGroups.Minor)]
+    [DataRow("2008-02-29", null, "2026-03-01", AgeGroups.Adult)]
     [DataRow(null, 2000, "2026-01-01", AgeGroups.Adult)]
     [DataRow(null, 2010, "2026-01-01", AgeGroups.Minor)]
     [DataRow(null, 2008, "2026-01-01", null)]
@@ -75,6 +77,9 @@ public sealed class ParticipantTests
             le.PersonId = detective;
             le.Role = ParticipantRoles.LawEnforcement;
             Assert.IsTrue(le.IsTipContact);
+            le.Role = ParticipantRoles.Friend;
+            Assert.IsFalse(le.IsTipContact, "While adding, the box follows the role.");
+            le.Role = ParticipantRoles.LawEnforcement;
             le = await le.SaveAsync();
             // The same role twice is refused.
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await AddAsync(host, caseId, parent, ParticipantRoles.ParentGuardian));
@@ -108,6 +113,7 @@ public sealed class ParticipantTests
         var a = await AddAsync(host, caseId, unknownAge, ParticipantRoles.Subject);
         var b = await AddAsync(host, caseId, knownAge, ParticipantRoles.Subject);
 
+        var dal = new Mcm.CaseManager.Dal.Postgres.CaseParticipantDal(TestDatabase.SessionsFor(editor));
         a = await host.GetDataPortal<CaseParticipantEdit>().PortalFetchAsync(caseId, a.Id);
         Assert.IsTrue(a.CanSetAgeGroup);
         a.AgeGroup = AgeGroups.Adult;
@@ -121,14 +127,29 @@ public sealed class ParticipantTests
         b.AgeGroupReason = "x";
         Assert.IsFalse(b.IsSavable, "Worked out from the birth date.");
 
+        // Changing the subject to another role drops the hand-set value without blocking the save.
+        a = await host.GetDataPortal<CaseParticipantEdit>().PortalFetchAsync(caseId, a.Id);
+        Assert.AreEqual(AgeGroups.Adult, a.AgeGroup);
+        a.Role = ParticipantRoles.Relative;
+        Assert.IsTrue(a.IsSavable);
+        a.Role = ParticipantRoles.Subject;
+
+        // A role they already hold is refused with a message, not a database error.
+        var other = await AddAsync(host, caseId, unknownAge, ParticipantRoles.Relative);
+        other.Role = ParticipantRoles.Subject;
+        var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await other.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+
         var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
-        var handSet = c.Participants.Single(p => p.PersonId == unknownAge);
+        var handSet = c.Participants.Single(p => p.PersonId == unknownAge && p.IsSubject);
         Assert.AreEqual(AgeGroups.Adult, handSet.AgeGroup);
         Assert.IsTrue(handSet.AgeGroupSetByHand);
         Assert.AreEqual(AgeGroups.Minor, c.Participants.Single(p => p.PersonId == knownAge).AgeGroup);
+        // Nor a hand-set value once the age can be worked out.
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.UpdateAsync(new CaseParticipantUpdate(
+            b.Id, caseId, knownAge, ParticipantRoles.Subject, null, null, null, false, AgeGroups.Adult, "x", b.Version)));
 
         // The data layer refuses a hand-set value for someone who isn't a subject.
-        var dal = new Mcm.CaseManager.Dal.Postgres.CaseParticipantDal(TestDatabase.SessionsFor(editor));
         await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.AddAsync(new CaseParticipantUpdate(
             Guid.Empty, caseId, unknownAge, ParticipantRoles.Relative, null, null, null, false, AgeGroups.Adult, "x", 0)));
     }
@@ -321,6 +342,10 @@ public sealed class ParticipantTests
         {
             var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
             Assert.IsFalse(c.CanEdit, "Read-only assignment; being a Director doesn't override it here.");
+            Assert.IsFalse(c.IsDirector, "They don't manage the assignments of their own case.");
+            var own = c.Assignments.Single(a => a.UserId == otherDirector).Id;
+            await Assert.ThrowsExactlyAsync<DataPortalException>(
+                async () => await host.GetDataPortal<SetAssignmentAccessCommand>().PortalExecuteAsync(caseId, own, CaseAccess.Edit));
         }
     }
 }

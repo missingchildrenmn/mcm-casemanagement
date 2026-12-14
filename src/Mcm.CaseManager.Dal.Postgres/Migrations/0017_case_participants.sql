@@ -62,7 +62,7 @@ CREATE TABLE mcm.external_reference (
     case_id            uuid NOT NULL REFERENCES mcm.case_file (id),
     kind               text NOT NULL CHECK (kind IN ('law_enforcement', 'ncic', 'ncmec', 'namus', 'other')),
     agency             text,
-    reference_number   text NOT NULL CHECK (btrim(reference_number) <> ''),
+    reference_number   text NOT NULL CHECK (btrim(reference_number) <> '' AND char_length(reference_number) <= 100),
     match_key          text GENERATED ALWAYS AS (lower(regexp_replace(reference_number, '[\s-]', '', 'g'))) STORED,
     notes              text,
     created_at         timestamptz NOT NULL,

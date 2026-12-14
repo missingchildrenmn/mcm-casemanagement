@@ -21,8 +21,9 @@ public static class AgeGroupRules
     {
         if (birthDate is { } born)
         {
+            // By month and day, so a 29 February birthday comes round on 1 March in other years.
             var age = onDate.Year - born.Year;
-            if (onDate < born.AddYears(age))
+            if (onDate.Month < born.Month || (onDate.Month == born.Month && onDate.Day < born.Day))
                 age--;
             return age >= AdultAge ? AgeGroups.Adult : AgeGroups.Minor;
         }
@@ -198,6 +199,7 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
         BusinessRules.AddRule(new ReasonForAgeGroup(AgeGroupReasonProperty, AgeGroupProperty));
         BusinessRules.AddRule(new Dependency(RoleProperty, AgeGroupProperty));
         BusinessRules.AddRule(new Dependency(AgeGroupProperty, AgeGroupReasonProperty));
+        BusinessRules.AddRule(new Dependency(RoleProperty, AgeGroupReasonProperty));
     }
 
     [ObjectAuthorizationRules]
@@ -239,11 +241,13 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
         LoadProperty(ToOnProperty, CaseDates.ToDateTime(data.ToOn));
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(IsTipContactProperty, data.IsTipContact);
-        LoadProperty(AgeGroupProperty, data.AgeGroup ?? string.Empty);
-        LoadProperty(AgeGroupReasonProperty, data.AgeGroupReason);
-        LoadProperty(WorkedOutAgeGroupProperty, data.Role == ParticipantRoles.Subject
-            ? AgeGroupRules.WorkOut(data.BirthDate, data.BirthYear, data.AgeOnDate)
-            : null);
+        // Worked out whatever the role, so a role changed to subject still uses the birth date; a
+        // value set by hand earlier is dropped once the age can be worked out.
+        var workedOut = AgeGroupRules.WorkOut(data.BirthDate, data.BirthYear, data.AgeOnDate);
+        var handSet = workedOut is null && data.Role == ParticipantRoles.Subject ? data.AgeGroup : null;
+        LoadProperty(AgeGroupProperty, handSet ?? string.Empty);
+        LoadProperty(AgeGroupReasonProperty, handSet is null ? null : data.AgeGroupReason);
+        LoadProperty(WorkedOutAgeGroupProperty, workedOut);
         LoadProperty(VersionProperty, data.Version);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [data.PersonId], CaseId: data.CaseId,
             Detail: "case participant"));
@@ -289,9 +293,10 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
 
         protected override void Execute(IRuleContext context)
         {
+            // While adding, the box follows the role; after that it is the user's choice.
             if (context.Target is CaseParticipantEdit { IsNew: true }
-                && context.InputPropertyValues[PrimaryProperty!] as string == ParticipantRoles.LawEnforcement)
-                context.AddOutValue(_tipContact, true);
+                && context.InputPropertyValues[PrimaryProperty!] is string { Length: > 0 } role)
+                context.AddOutValue(_tipContact, role == ParticipantRoles.LawEnforcement);
         }
     }
 
@@ -315,11 +320,12 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
             var group = context.InputPropertyValues[PrimaryProperty!] as string;
             if (string.IsNullOrEmpty(group))
                 return;
+            // For anyone but a subject the value isn't saved (CanSetAgeGroup), so it needs no error
+            // on a field the form no longer shows.
             if (group is not (AgeGroups.Adult or AgeGroups.Minor))
                 context.AddErrorResult("Choose adult or minor.");
-            else if (context.InputPropertyValues[_role] as string != ParticipantRoles.Subject)
-                context.AddErrorResult("Adult or minor is only for a subject.");
-            else if (context.InputPropertyValues[_workedOut] is not null)
+            else if (context.InputPropertyValues[_role] as string == ParticipantRoles.Subject
+                     && context.InputPropertyValues[_workedOut] is not null)
                 context.AddErrorResult("It's worked out from the birth date, so it isn't set by hand.");
         }
     }
@@ -338,7 +344,8 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
 
         protected override void Execute(IRuleContext context)
         {
-            if (!string.IsNullOrEmpty(context.InputPropertyValues[_group] as string)
+            if (context.Target is CaseParticipantEdit { CanSetAgeGroup: true }
+                && !string.IsNullOrEmpty(context.InputPropertyValues[_group] as string)
                 && string.IsNullOrWhiteSpace(context.InputPropertyValues[PrimaryProperty!] as string))
                 context.AddErrorResult("Say why it's set by hand (CASE-18).");
         }

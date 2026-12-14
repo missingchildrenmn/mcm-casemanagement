@@ -36,12 +36,11 @@ internal static class SyntheticParticipants
             var (caseId, opened) = cases[i];
             var subject = people[(2 * i) % people.Count];
             var parent = people[(2 * i + 1) % people.Count];
-            await connection.ExecuteAsync(new CommandDefinition("""
+            count += await connection.ExecuteAsync(new CommandDefinition("""
                 INSERT INTO mcm.case_participant (case_id, person_id, role, is_tip_contact)
                 VALUES (@caseId, @subject, 'subject', false), (@caseId, @parent, 'parent_guardian', false)
                 ON CONFLICT DO NOTHING
                 """, new { caseId, subject, parent }, tx, cancellationToken: ct));
-            count += 2;
             await connection.ExecuteAsync(new CommandDefinition("""
                 INSERT INTO mcm.missing_person_profile (person_id, height, build, hair, eyes, last_seen_at, last_seen_location, circumstances)
                 VALUES (@subject, @height, @build, @hair, @eyes, @lastSeen, @place, 'Synthetic: left after an argument at home.')

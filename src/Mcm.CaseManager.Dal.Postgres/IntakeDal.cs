@@ -136,7 +136,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             """, new { caseId, inquiryId }, ct));
         await s.Connection.ExecuteAsync(s.Command("""
             INSERT INTO mcm.external_reference (case_id, kind, agency, reference_number)
-            SELECT @caseId, 'law_enforcement', nullif(btrim(i.police_agency), ''), btrim(i.police_case_number)
+            SELECT @caseId, 'law_enforcement', nullif(btrim(i.police_agency), ''), left(btrim(i.police_case_number), 100)
               FROM mcm.inquiry i
              WHERE i.id = @inquiryId AND btrim(coalesce(i.police_case_number, '')) <> ''
             """, new { caseId, inquiryId }, ct));

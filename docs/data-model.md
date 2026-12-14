@@ -372,10 +372,12 @@ minor is worked out as of `missing_since`, or the day the case opened when that 
 only a birth year, someone born 18 years before that day can't be told and is set by hand. A
 hand-set value is kept only while the age can't be worked out. `mcm.can_see_case` and
 `mcm.can_edit_case` now leave out a participant's own case unless they are assigned to it, Directors
-included (TEAM-11); the assignment list warns when a candidate takes part in the case (TEAM-7;
+included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case (TEAM-7;
 relationships with participants follow PER-7 in stage 11). A person's page lists the cases they are
 part of that the user may see and counts the others ("linked to 1 other case; ask a Director",
-HOME-3); for MCM's own people and the user's own record it shows nothing. The profile's change
+HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is reached only
+through a case where the person is a subject, so it follows the case's access (TEAM-8 lets those
+assigned see a team member's case); a second case about the same person shows the same profile. Its change
 history isn't in the person's History panel yet, since the person panel is open to the whole
 intake team; the case timeline (8e) covers it.
 
