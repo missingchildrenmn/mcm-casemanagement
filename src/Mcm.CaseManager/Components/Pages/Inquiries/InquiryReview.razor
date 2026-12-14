@@ -12,7 +12,7 @@
 
 @* INQ-10: the intake team's review lists, oldest first. *@
 <div class="list-picker mb-3" role="tablist" aria-label="Lists">
-    @foreach (var (kind, title) in Lists)
+    @foreach (var (kind, title) in Lists.Where(l => l.Kind != InquiryListKind.UnattachedTips || seesOldTips))
     {
         <button type="button" role="tab" aria-selected="@(kind == current ? "true" : "false")"
                 class="@(kind == current ? "btn btn-primary btn-sm" : "btn btn-outline-primary btn-sm")"
@@ -48,6 +48,7 @@ else
         (InquiryListKind.Unclassified, "Not yet classified"),
         (InquiryListKind.OpenHelpRequests, "Open help requests"),
         (InquiryListKind.NewTips, "New tips"),
+        (InquiryListKind.UnattachedTips, "Unattached tips"),
         (InquiryListKind.Recent, "Most recent"),
     ];
 
@@ -62,11 +63,25 @@ else
     {
         InquiryListKind.Unclassified => "Open inquiries whose type hasn't been chosen yet, oldest first.",
         InquiryListKind.OpenHelpRequests => "Open help requests, oldest first.",
-        InquiryListKind.NewTips => "Tips still within the intake team's window after they were recorded, oldest first.",
+        InquiryListKind.NewTips => "Open tips still within the intake team's window and not yet attached to a case, oldest first.",
+        InquiryListKind.UnattachedTips => "Open tips past the intake window and attached to no case, for case workers and Directors to review: pass them on, attach them, or close them. Oldest first.",
         _ => "The latest inquiries received, newest first.",
     };
 
-    protected override Task OnInitializedAsync() => ShowAsync(current);
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    /// <summary>Tips past the intake window are for case workers and Directors (TIP-9, TIP-12).</summary>
+    private bool seesOldTips;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+        {
+            var user = (await AuthState).User;
+            seesOldTips = user.IsInRole(McmRoles.CaseWorker) || user.IsInRole(McmRoles.Director);
+        }
+        await ShowAsync(current);
+    }
 
     private async Task ShowAsync(InquiryListKind kind)
     {

@@ -246,7 +246,14 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             InquiryListKind.Recent => ("TRUE", "i.received_at DESC"),
             InquiryListKind.Unclassified => ("t.code = 'unclassified' AND i.status = 'open'", "i.received_at"),
             InquiryListKind.OpenHelpRequests => ("t.code = 'help_request' AND i.status = 'open'", "i.received_at"),
-            InquiryListKind.NewTips => ("t.code = 'tip' AND now() < i.recorded_at + make_interval(hours => mcm.tip_window_hours())", "i.recorded_at"),
+            InquiryListKind.NewTips => ("""
+                t.code = 'tip' AND i.status = 'open' AND mcm.tip_in_window(i.id)
+                AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
+                """, "i.recorded_at"),
+            InquiryListKind.UnattachedTips => ("""
+                t.code = 'tip' AND i.status = 'open' AND NOT mcm.tip_in_window(i.id)
+                AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
+                """, "i.recorded_at"),
             InquiryListKind.MyOpen => ("""
                 i.status = 'open' AND (i.recorded_by = @userId OR h.assigned_user_id = @userId OR tp.follow_up_user_id = @userId)
                 """, "i.received_at DESC"),
@@ -318,6 +325,117 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             """, new { userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows];
+    }
+
+    public async Task<IReadOnlyList<CaseTimelineData>?> GetTimelineAsync(Guid inquiryId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await CanSeeAsync(s, inquiryId, ct))
+        {
+            await s.CommitAsync(ct);
+            return null;
+        }
+        // From the records themselves, and for what is only kept as a change (type, verification,
+        // protection, attachments) from the change log. A case is named only to those who can see it.
+        var rows = await s.Connection.QueryAsync<TimelineRow>(s.Command("""
+            WITH tip AS (SELECT id FROM mcm.inquiry_tip WHERE inquiry_id = @inquiryId),
+            entries AS (
+                SELECT i.recorded_at AS at, 'inquiry' AS kind, 'Recorded: ' || ft.name AS title,
+                       NULL::text AS detail, i.recorded_by AS who, NULL::uuid AS link_id, 0 AS ord
+                  FROM mcm.inquiry i JOIN mcm.inquiry_type ft ON ft.id = i.first_type_id
+                 WHERE i.id = @inquiryId
+                UNION ALL
+                SELECT h.changed_at, 'status', CASE h.to_status WHEN 'closed' THEN 'Closed' ELSE 'Reopened' END,
+                       h.reason, h.changed_by, NULL, 1
+                  FROM mcm.inquiry_status_history h
+                 WHERE h.inquiry_id = @inquiryId AND h.from_status IS NOT NULL
+                UNION ALL
+                SELECT x.at, 'type', 'Type changed to: ' || coalesce(t.name, 'another type'),
+                       'From: ' || coalesce(f.name, 'another type'), x.user_id, NULL, 2
+                  FROM audit.change_log x
+                  LEFT JOIN mcm.inquiry_type t ON t.id = (x.new_values ->> 'type_id')::uuid
+                  LEFT JOIN mcm.inquiry_type f ON f.id = (x.old_values ->> 'type_id')::uuid
+                 WHERE x.table_name = 'mcm.inquiry' AND x.record_id = @inquiryId AND x.operation = 'update'
+                   AND x.new_values ? 'type_id'
+                UNION ALL
+                SELECT x.at, 'verification',
+                       'Verification: ' || CASE x.new_values ->> 'verification'
+                                               WHEN 'could_not_verify' THEN 'could not be verified'
+                                               ELSE x.new_values ->> 'verification' END,
+                       NULL, x.user_id, NULL, 3
+                  FROM audit.change_log x
+                 WHERE x.table_name = 'mcm.inquiry_tip' AND x.record_id IN (SELECT id FROM tip)
+                   AND x.new_values ? 'verification'
+                   AND (x.operation = 'update' OR x.new_values ->> 'verification' <> 'unverified')
+                UNION ALL
+                SELECT x.at, 'verification',
+                       CASE WHEN (x.new_values ->> 'source_protected')::boolean THEN 'Source protected' ELSE 'Source protection lifted' END,
+                       NULL, x.user_id, NULL, 4
+                  FROM audit.change_log x
+                 WHERE x.table_name = 'mcm.inquiry_tip' AND x.record_id IN (SELECT id FROM tip)
+                   AND x.new_values ? 'source_protected'
+                   AND (x.operation = 'update' OR (x.new_values ->> 'source_protected')::boolean)
+                UNION ALL
+                SELECT x.at, 'tip_case',
+                       CASE x.operation WHEN 'insert' THEN 'Attached to ' ELSE 'Detached from ' END
+                           || CASE WHEN mcm.can_see_case(@userId, c.id) THEN 'case ' || c.number ELSE 'a case' END,
+                       NULL, x.user_id, CASE WHEN mcm.can_see_case(@userId, c.id) THEN c.id END, 5
+                  FROM audit.change_log x
+                  JOIN mcm.case_file c ON c.id = (coalesce(x.new_values, x.old_values) ->> 'case_id')::uuid
+                 WHERE x.table_name = 'mcm.tip_case' AND x.operation IN ('insert', 'delete')
+                   AND coalesce(x.new_values, x.old_values) ->> 'inquiry_id' = @idText
+                UNION ALL
+                SELECT a.occurred_at, 'activity', t.name || coalesce(': ' || ag.name, ''), left(a.narrative, 200), a.recorded_by, a.id, 6
+                  FROM mcm.activity a
+                  JOIN mcm.activity_type t ON t.id = a.type_id
+                  LEFT JOIN mcm.organization ag ON ag.id = a.agency_organization_id
+                 WHERE a.inquiry_id = @inquiryId
+                UNION ALL
+                SELECT l.created_at, 'file', 'File added', coalesce(nullif(d.description, ''), d.file_name), l.linked_by, d.id, 7
+                  FROM mcm.document_link l JOIN mcm.document d ON d.id = l.document_id
+                 WHERE l.inquiry_id = @inquiryId AND mcm.can_see_document(@userId, d.id)
+                UNION ALL
+                SELECT k.created_at, 'task', 'Task added: ' || k.title, NULL, k.created_by_user, k.id, 8
+                  FROM mcm.task k
+                 WHERE k.inquiry_id = @inquiryId AND mcm.can_see_task(@userId, k.id)
+                UNION ALL
+                SELECT k.completed_at, 'task', CASE k.status WHEN 'cancelled' THEN 'Task cancelled: ' ELSE 'Task done: ' END || k.title,
+                       left(k.completion_note, 200), k.completed_by, k.id, 9
+                  FROM mcm.task k
+                 WHERE k.inquiry_id = @inquiryId AND k.completed_at IS NOT NULL AND mcm.can_see_task(@userId, k.id)
+                UNION ALL
+                SELECT x.referred_on::timestamp AT TIME ZONE 'America/Chicago', 'referral', 'Referred to ' || g.name,
+                       left(x.reason, 200), x.recorded_by, x.id, 10
+                  FROM mcm.referral x JOIN mcm.organization g ON g.id = x.organization_id
+                 WHERE x.inquiry_id = @inquiryId
+                UNION ALL
+                SELECT h.changed_at, 'referral',
+                       'Referral to ' || g.name || ' ' || CASE h.to_status WHEN 'sent' THEN 'sent again' ELSE h.to_status END,
+                       left(h.note, 200), h.changed_by, x.id, 11
+                  FROM mcm.referral_status_history h
+                  JOIN mcm.referral x ON x.id = h.referral_id
+                  JOIN mcm.organization g ON g.id = x.organization_id
+                 WHERE x.inquiry_id = @inquiryId AND h.from_status IS NOT NULL
+            )
+            -- By day in America/Chicago; a referral's date (no time) after that day's timed entries.
+            SELECT e.at AS "At", (e.ord = 10) AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
+                   u.display_name AS "Who", e.link_id AS "LinkId"
+              FROM entries e LEFT JOIN mcm.app_user u ON u.id = e.who
+             ORDER BY (e.at AT TIME ZONE 'America/Chicago')::date, e.ord = 10, e.at, e.ord, e.link_id
+            """, new { inquiryId, idText = inquiryId.ToString(), userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new CaseTimelineData(Utc(r.At), r.DateOnly, r.Kind, r.Title, r.Detail, r.Who, r.LinkId))];
+    }
+
+    private sealed class TimelineRow
+    {
+        public DateTime At { get; set; }
+        public bool DateOnly { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string? Detail { get; set; }
+        public string? Who { get; set; }
+        public Guid? LinkId { get; set; }
     }
 
     private static async Task<bool> CanSeeAsync(DbSession s, Guid inquiryId, CancellationToken ct)

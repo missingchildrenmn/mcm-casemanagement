@@ -61,6 +61,18 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// </summary>
     public partial bool SourceHidden { get; private set; }
 
+    /// <summary>TIP-6: a new tip recorded from a case is attached to it as it is saved, in the same transaction.</summary>
+    public partial Guid? AttachToCaseId { get; private set; }
+
+    /// <summary>Records this new tip from a case: saved as a tip, it is attached to the case.</summary>
+    public void RecordForCase(Guid caseId)
+    {
+        if (!IsNew)
+            throw new InvalidOperationException("Only a new inquiry is recorded from a case.");
+        LoadProperty(AttachToCaseIdProperty, caseId);
+        BusinessRules.CheckRules(TypeIdProperty);
+    }
+
     [Display(Name = "Who it is about")]
     [StringLength(200)]
     public partial string? AboutName { get; set; }
@@ -109,6 +121,8 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         TypeId = type.Id;
         LoadProperty(TypeCodeProperty, type.Code);
         LoadProperty(TypeNameProperty, type.Name);
+        // The type's rules read its code, set just now.
+        BusinessRules.CheckRules(TypeIdProperty);
     }
 
     /// <summary>Links the caller to a person record, or clears the link (the name and phone as given stay).</summary>
@@ -137,12 +151,36 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         base.AddBusinessRules();
         BusinessRules.AddRule(new NotInFutureRule(ReceivedAtProperty, "The time received can't be in the future."));
         BusinessRules.AddRule(new ChosenRule(TypeIdProperty, "Choose a type."));
+        BusinessRules.AddRule(new StaysATipRule(TypeIdProperty, TypeCodeProperty, AttachToCaseIdProperty));
         BusinessRules.AddRule(new OneOfRule(ChannelProperty, InquiryValues.Channels, allowEmpty: true, "Choose how they contacted us."));
         BusinessRules.AddRule(new OneOfRule(DescriptionSourceProperty, InquiryValues.Sources, allowEmpty: true, "Choose where this came from."));
         foreach (var caller in new Csla.Core.IPropertyInfo[] { CallerNameProperty, CallerPhoneProperty, CallerPersonIdProperty, CallerPersonNameProperty })
         {
             BusinessRules.AddRule(new SourceVisible(AuthorizationActions.ReadProperty, caller, SourceHiddenProperty));
             BusinessRules.AddRule(new SourceVisible(AuthorizationActions.WriteProperty, caller, SourceHiddenProperty));
+        }
+    }
+
+    /// <summary>TIP-6: a tip recorded from a case is attached to it as it is saved, so it stays a tip.</summary>
+    private sealed class StaysATipRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _code;
+        private readonly Csla.Core.IPropertyInfo _case;
+
+        public StaysATipRule(Csla.Core.IPropertyInfo type, Csla.Core.IPropertyInfo code, Csla.Core.IPropertyInfo forCase)
+            : base(type)
+        {
+            _code = code;
+            _case = forCase;
+            InputProperties.Add(type);
+            InputProperties.Add(code);
+            InputProperties.Add(forCase);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_case] is Guid && context.InputPropertyValues[_code] as string != InquiryValues.TypeTip)
+                context.AddErrorResult("Recorded from a case, this is a tip: choose Tip, or record it from the inquiries page instead.");
         }
     }
 
@@ -275,7 +313,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     }
 
     [Insert]
-    private async Task Insert([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
+    private async Task Insert([Inject] IInquiryDal dal, [Inject] ITipCaseDal tipCases, [Inject] IDalSessionFactory sessions)
     {
         await using var session = await sessions.BeginAsync();
         var result = await dal.InsertAsync(ToData());
@@ -284,6 +322,14 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(RecordedAtProperty, result.RecordedAt);
         LoadProperty(FirstTypeNameProperty, ReadProperty(TypeNameProperty));
         await FieldManager.UpdateChildrenAsync(result.Id);
+        // Attaching alerts the case's people (TIP-6); if it is refused, nothing is saved.
+        if (ReadProperty(AttachToCaseIdProperty) is { } caseId)
+        {
+            if (ReadProperty(TypeCodeProperty) != InquiryValues.TypeTip)
+                throw new ChangeRefusedException("Recorded from a case, this is saved as a tip.");
+            await tipCases.AttachAsync(result.Id, caseId);
+        }
+        LoadProperty(AttachToCaseIdProperty, null);
         LoadProperty(VersionProperty, result.Version);
         LoadProperty(StatusChangeReasonProperty, null);
         await session.CommitAsync();

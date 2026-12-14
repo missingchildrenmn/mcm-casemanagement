@@ -35,6 +35,9 @@ public interface IInquiryDal
 
     /// <summary>Active users who work with records, for assignment and follow-up pickers.</summary>
     Task<IReadOnlyList<LookupData>> ListRecordUsersAsync(CancellationToken ct = default);
+
+    /// <summary>TIP-10: everything done with an inquiry, oldest first; null when it can't be seen.</summary>
+    Task<IReadOnlyList<CaseTimelineData>?> GetTimelineAsync(Guid inquiryId, CancellationToken ct = default);
 }
 
 public sealed record InquiryData(
@@ -106,8 +109,11 @@ public enum InquiryListKind
     /// <summary>INQ-10: open help requests, oldest first.</summary>
     OpenHelpRequests,
 
-    /// <summary>INQ-10, TIP-9: tips recorded within the intake window, oldest first.</summary>
+    /// <summary>INQ-10, TIP-9: tips within the intake window not yet attached to a case, oldest first.</summary>
     NewTips,
+
+    /// <summary>TIP-9: open tips past the intake window and attached to no case, for case workers and Directors.</summary>
+    UnattachedTips,
 
     /// <summary>HOME-2: open inquiries the user recorded, is assigned to or follows up.</summary>
     MyOpen,

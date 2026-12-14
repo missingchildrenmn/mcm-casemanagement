@@ -32,6 +32,10 @@ else
     {
         <p class="text-muted">Another inquiry from the same call. The two will be linked.</p>
     }
+    @if (q.IsNew && q.AttachToCaseId is not null)
+    {
+        <p class="text-muted tip-for-case">A tip about a case: saved as a tip, it is attached to the case and the case's people are alerted.</p>
+    }
 
     @* Not a <form>: Enter in the person search must search, not save. *@
     <div class="inquiry-form">
@@ -184,6 +188,10 @@ else
     [SupplyParameterFromQuery(Name = "from")]
     public Guid? From { get; set; }
 
+    /// <summary>TIP-6: a tip recorded from a case, attached to it when saved.</summary>
+    [SupplyParameterFromQuery(Name = "case")]
+    public Guid? ForCase { get; set; }
+
     private const string HelpKey = "help";
     private const string TipKey = "tip";
 
@@ -308,6 +316,12 @@ else
             await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateFromCallAsync(from));
         else
             await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateAsync());
+
+        if (Id is null && ForCase is { } caseForTip && vm.Model is not null && types?.FirstOrDefault(t => t.Code == InquiryValues.TypeTip) is { } tipType)
+        {
+            vm.Model.SetType(tipType);
+            vm.Model.RecordForCase(caseForTip);
+        }
 
         attachedHere.Clear();
         savedTip = vm.Model is { IsNew: false, TypeCode: InquiryValues.TypeTip };

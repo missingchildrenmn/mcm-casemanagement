@@ -34,6 +34,11 @@ else
     var m = vm.Model;
     <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
         <h1 class="mb-0 me-auto">Case @m.Number</h1>
+        @* TIP-6: a tip that comes in about this case, recorded and attached in one go. *@
+        @if (m.CanEdit)
+        {
+            <a class="btn btn-sm btn-outline-primary record-tip" href="inquiries/new?case=@m.Id">Record a tip</a>
+        }
         <a class="btn btn-sm btn-outline-secondary" href="cases/@m.Id/timeline">Timeline</a>
     </div>
     <p class="case-meta">
