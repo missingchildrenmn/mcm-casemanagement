@@ -24,6 +24,25 @@ app:
   # valueFrom.secretKeyRef for anything secret.
   extraEnv: []
 
+# DOC-5: ClamAV's clamd checks every upload before it is stored. Its only outbound traffic is the
+# signature updates; files never leave the cluster. Runbook: deploy/runbooks/malware-scanning.md.
+malwareScanner:
+  enabled: true
+  image: clamav/clamav:1.5
+  # clamd keeps its signatures in memory (about 1.5 GB; reloads replace them one set at a time).
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  # Keeps the downloaded signatures across restarts (an emptyDir otherwise: a few minutes'
+  # download at each start).
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+
 ingress:
   enabled: true
   # "tailscale": reachable only on the tailnet, with a Tailscale certificate (SEC-3 for the POC).

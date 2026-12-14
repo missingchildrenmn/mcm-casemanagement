@@ -8,7 +8,7 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// the linked records' own checks. Bytes go through the <see cref="IDocumentStore"/> in the
 /// same session, so a document, its first link and its bytes are saved together.
 /// </summary>
-public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store) : IDocumentDal
+public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store, IMalwareScanner scanner) : IDocumentDal
 {
     private const long DefaultMaxMegabytes = 100;
 
@@ -26,7 +26,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
                    d.sha256 AS "Sha256", d.description AS "Description", d.source AS "Source",
                    d.document_date AS "DocumentDate", d.classification AS "Classification",
                    u.display_name AS "UploadedByName", d.uploaded_at AS "UploadedAt", d.xmin::text::bigint AS "Version",
-                   mcm.can_edit_document(@userId, d.id) AS "CanEdit"
+                   mcm.can_edit_document(@userId, d.id) AS "CanEdit", d.malware_scan = 'clean' AS "MalwareScanned"
               FROM mcm.document d
               LEFT JOIN mcm.app_user u ON u.id = d.uploaded_by
              WHERE d.id = @documentId AND mcm.can_see_document(@userId, d.id)
@@ -52,7 +52,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         return new DocumentData(row.Id, row.FileName, row.ContentType, row.SizeBytes, row.Sha256, row.Description,
             row.Source, TaskDal.Date(row.DocumentDate), row.Classification, row.UploadedByName, InquiryDal.Utc(row.UploadedAt),
             [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId, l.TeamKind, l.TeamRecordId)!, l.Label ?? "—", l.CaseOf))],
-            row.Version, row.CanEdit);
+            row.Version, row.CanEdit, row.MalwareScanned);
     }
 
     public async Task<DocumentInsertResult> InsertAsync(DocumentData document, RecordRef link, Stream content, long length, CancellationToken ct = default)
@@ -68,19 +68,25 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         // first, so no transaction is held open while it comes in.
         await using var buffered = content.CanSeek ? null : await BufferAsync(content, length, ct);
         var source = buffered ?? content;
+        // The user must be able to add a file to the record before it is scanned, so a refusal
+        // is never recorded against a record they can't see. Checked again below, in the
+        // transaction that stores the file.
+        await using (var pre = await sessions.BeginAsync(ct))
+            await EnsureCanAddFileAsync(pre, link, ct);
+        // DOC-5: checked before the transaction starts, so nothing about a refused file is stored
+        // and no transaction is held open during the scan.
+        await CheckFileAsync(source, ct);
 
         await using var s = await sessions.BeginAsync(ct);
-        if (link.IsTeam)
-            await EnsureCanAddTeamFileAsync(s, link, ct);
-        else
-            await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
+        await EnsureCanAddFileAsync(s, link, ct);
 
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.document (file_name, content_type, size_bytes, description, source, document_date,
-                                      classification, uploaded_by)
-            VALUES (@FileName, @ContentType, @length, @Description, @Source, @DocumentDate::date, @Classification, @userId)
+                                      classification, uploaded_by, malware_scan, malware_scanned_at)
+            VALUES (@FileName, @ContentType, @length, @Description, @Source, @DocumentDate::date, @Classification, @userId,
+                    CASE WHEN @scanned THEN 'clean' ELSE 'not_scanned' END, CASE WHEN @scanned THEN now() END)
             RETURNING id AS "Id", uploaded_at AS "UploadedAt"
-            """, Args(document, s.UserId, length), ct));
+            """, ScanArgs(Args(document, s.UserId, length), scanner.Enabled), ct));
         var (sha256, size) = await store.PutAsync(row.Id, source, length, ct);
         var version = await s.Connection.ExecuteScalarAsync<long>(s.Command("""
             UPDATE mcm.document SET sha256 = @sha256, size_bytes = @size WHERE id = @id
@@ -91,7 +97,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
             VALUES (@id, @PersonId, @InquiryId, @CaseId, @TeamKind, @TeamRecordId, @userId)
             """, new { id = row.Id, link.PersonId, link.InquiryId, link.CaseId, link.TeamKind, link.TeamRecordId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return new DocumentInsertResult(row.Id, sha256, size, InquiryDal.Utc(row.UploadedAt), version);
+        return new DocumentInsertResult(row.Id, sha256, size, InquiryDal.Utc(row.UploadedAt), version, scanner.Enabled);
     }
 
     public async Task<long> UpdateAsync(DocumentData document, CancellationToken ct = default)
@@ -245,6 +251,37 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         return megabytes * 1024 * 1024;
     }
 
+    /// <summary>
+    /// DOC-5: refuses a program or script whatever its name, then has the scanner check the file.
+    /// Leaves the stream where it started, for the store.
+    /// </summary>
+    private async Task CheckFileAsync(Stream source, CancellationToken ct)
+    {
+        var start = source.Position;
+        var header = new byte[ProgramSignatures.HeaderLength];
+        var got = 0;
+        int read;
+        while (got < header.Length && (read = await source.ReadAsync(header.AsMemory(got), ct)) > 0)
+            got += read;
+        if (ProgramSignatures.LooksLikeProgram(header.AsSpan(0, got)))
+            throw new ChangeRefusedException("This file is a program or script, which can't be uploaded, whatever its name.");
+        source.Position = start;
+        if (scanner.Enabled)
+        {
+            await scanner.ScanAsync(source, ct);
+            source.Position = start;
+        }
+    }
+
+    private static Task EnsureCanAddFileAsync(DbSession s, RecordRef link, CancellationToken ct)
+        => link.IsTeam ? EnsureCanAddTeamFileAsync(s, link, ct) : TaskDal.EnsureRecordVisibleAsync(s, link, ct);
+
+    private static DynamicParameters ScanArgs(DynamicParameters args, bool scanned)
+    {
+        args.Add("scanned", scanned);
+        return args;
+    }
+
     private static async Task<FileStream> BufferAsync(Stream content, long length, CancellationToken ct)
     {
         var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
@@ -354,5 +391,6 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         public DateTime UploadedAt { get; set; }
         public long Version { get; set; }
         public bool CanEdit { get; set; } = true;
+        public bool MalwareScanned { get; set; }
     }
 }

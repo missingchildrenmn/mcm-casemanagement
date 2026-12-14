@@ -58,6 +58,9 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
     /// </summary>
     public partial bool CanEditDetails { get; private set; }
 
+    /// <summary>DOC-5: whether the scanner checked the file when it was uploaded.</summary>
+    public partial bool MalwareScanned { get; private set; }
+
     /// <summary>The records this document is linked to that the user may see.</summary>
     public partial DocumentLinkList Links { get; private set; }
 
@@ -168,22 +171,40 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(UploadedAtProperty, data.UploadedAt);
         LoadProperty(VersionProperty, data.Version);
         LoadProperty(CanEditDetailsProperty, data.CanEdit);
+        LoadProperty(MalwareScannedProperty, data.MalwareScanned);
     }
 
     [Insert]
     private async Task Insert([Inject] IDocumentDal dal, [Inject] DocumentUploads uploads, [Inject] IUserContext user,
-        [Inject] IChildDataPortal<DocumentLinkList> linksPortal)
+        [Inject] IAuditDal audit, [Inject] IChildDataPortal<DocumentLinkList> linksPortal)
     {
         var upload = uploads.Take(ReadProperty(UploadTokenProperty), user.UserId)
             ?? throw new ChangeRefusedException("The chosen file is no longer available. Choose it again.");
         var link = new RecordRef(ReadProperty(NewLinkKindProperty)!, ReadProperty(NewLinkIdProperty)!.Value);
         await using var content = upload.Content;
-        var result = await dal.InsertAsync(ToData(), link, content, upload.Length);
+        DocumentInsertResult result;
+        try
+        {
+            result = await dal.InsertAsync(ToData(), link, content, upload.Length);
+        }
+        catch (MalwareFoundException ex)
+        {
+            // DOC-5: the refusal is recorded against the record the file was for, with the
+            // scanner's name for what it found (never the file name or its content).
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: link.Kind,
+                RecordIds: [link.Id], CaseId: await dal.GetCaseOfAsync(link), Detail: "upload refused: malware " + ex.Threat));
+            throw new ChangeRefusedException(ex.Message);
+        }
+        catch (MalwareScanFailedException ex)
+        {
+            throw new ChangeRefusedException(ex.Message);
+        }
         LoadProperty(IdProperty, result.Id);
         LoadProperty(Sha256Property, Convert.ToHexStringLower(result.Sha256));
         LoadProperty(SizeBytesProperty, result.SizeBytes);
         LoadProperty(UploadedAtProperty, result.UploadedAt);
         LoadProperty(VersionProperty, result.Version);
+        LoadProperty(MalwareScannedProperty, result.MalwareScanned);
         LoadProperty(LinksProperty, await linksPortal.FetchChildAsync(
             (IReadOnlyList<DocumentLinkData>)[new DocumentLinkData(link, ReadProperty(NewLinkLabelProperty) ?? "—")]));
     }
