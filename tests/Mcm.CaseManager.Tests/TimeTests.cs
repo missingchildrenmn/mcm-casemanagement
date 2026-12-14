@@ -1,6 +1,7 @@
 using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Inquiries;
+using Mcm.CaseManager.Business.Lists;
 using Mcm.CaseManager.Business.Team;
 using Mcm.CaseManager.Dal;
 using static Mcm.CaseManager.Tests.PeopleTests;
@@ -125,6 +126,92 @@ public sealed class TimeTests
         Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND record_type = 'time_entry' AND @workerPerson = ANY(record_ids))",
             new { director, workerPerson }));
+    }
+
+    [TestMethod]
+    public async Task TheReportTotalsHoursByPersonAndKindWithTheirValue()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var admin = await TestData.CreateUserAsync("administrator");
+        var a = await TeamPersonAsync();
+        var b = await TeamPersonAsync();
+        // A year nobody else's tests use.
+        _ = await LogAsync(director, a, 3m, "Board", new DateTime(2031, 3, 2));
+        _ = await LogAsync(director, a, 1.5m, "Training", new DateTime(2031, 3, 9));
+        _ = await LogAsync(director, b, 10m, "Events and outreach", new DateTime(2031, 4, 1), new DateTime(2031, 4, 7));
+        _ = await LogAsync(director, b, 2m, "Board", new DateTime(2030, 12, 31));
+
+        // VOL-6: the value of an hour, set by the Administrator.
+        await using (var host = HostFor(await SignInAsync(admin)))
+        {
+            var settings = await host.GetDataPortal<SettingsEdit>().PortalFetchAsync();
+            settings.VolunteerHourValue = 0m;
+            Assert.IsFalse(settings.IsValid);
+            settings.VolunteerHourValue = 33.49m;
+            _ = await settings.SaveAsync();
+        }
+        try
+        {
+            await using var host = HostFor(await SignInAsync(director));
+            var report = await host.GetDataPortal<HoursReport>().PortalFetchAsync(new DateTime(2031, 1, 1), new DateTime(2031, 12, 31), false);
+            Assert.AreEqual(14.5m, report.TotalHours);
+            Assert.AreEqual(2, report.PeopleCount);
+            Assert.AreEqual(33.49m, report.HourValue);
+            Assert.AreEqual(485.61m, report.TotalValue);
+            var lineA = report.ByPerson.Single(p => p.PersonId == a);
+            Assert.AreEqual(4.5m, lineA.Hours);
+            Assert.AreEqual("Board 3 · Training 1.5", lineA.Detail);
+            Assert.AreEqual(3m, report.ByType.Single(t => t.Label == "Board").Hours, "Only the period's entries.");
+            var csv = report.ToCsv();
+            StringAssert.StartsWith(csv, "Person,Kind of time,Hours,Entries,\"Value of all hours at $33.49 an hour\"\r\n");
+            StringAssert.Contains(csv, "\"All\",\"All\",14.5,3,485.61\r\n");
+            StringAssert.Contains(csv, "\"All\",\"Board\",3,1,\r\n", "The value is on the total only.");
+            Assert.AreEqual("1 person", report.ByType.Single(t => t.Label == "Training").Detail);
+            // Downloading it names people outside the app: the Export permission (ADM-3).
+            var ex = await Assert.ThrowsAsync<DataPortalException>(() =>
+                host.GetDataPortal<HoursReport>().PortalFetchAsync(new DateTime(2031, 1, 1), new DateTime(2031, 12, 31), true));
+            Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
+        }
+        finally
+        {
+            await using var host = HostFor(await SignInAsync(admin));
+            var settings = await host.GetDataPortal<SettingsEdit>().PortalFetchAsync();
+            settings.VolunteerHourValue = null;
+            _ = await settings.SaveAsync();
+        }
+
+        // It names people: Directors only, and logged with whose hours it showed.
+        var reporter = await TestData.CreateUserAsync("reporter");
+        await using (var host = HostFor(await SignInAsync(reporter)))
+            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
+                await host.GetDataPortal<HoursReport>().PortalFetchAsync(new DateTime(2031, 1, 1), new DateTime(2031, 12, 31), false));
+        await using var conn = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString);
+        Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND action = 'report' AND @a = ANY(record_ids) AND @b = ANY(record_ids))",
+            new { director, a, b }));
+    }
+
+    [TestMethod]
+    public async Task TheTimelineShowsEachYearsHours()
+    {
+        var (worker, person) = await VolunteerAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        _ = await LogAsync(worker, person, 2m, "Training", new DateTime(2025, 5, 1));
+        _ = await LogAsync(worker, person, 1.25m, "Training", new DateTime(2025, 6, 1));
+        _ = await LogAsync(worker, person, 4m, "Case work", new DateTime(2026, 1, 5));
+
+        await using (var host = HostFor(await SignInAsync(worker)))
+        {
+            var own = await host.GetDataPortal<MemberTimeline>().PortalFetchAsync(Guid.Empty);
+            var hours = own.Where(e => e.Kind == TimelineKinds.Hours).ToList();
+            CollectionAssert.AreEqual(new[] { "Volunteer hours in 2025: 3.25", "Volunteer hours in 2026: 4" }, hours.Select(e => e.What).ToArray(), string.Join(" | ", own.Select(e => $"{e.Kind}:{e.What}")));
+            Assert.AreEqual(new DateTime(2025, 12, 31), hours[0].On);
+        }
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var full = await host.GetDataPortal<MemberTimeline>().PortalFetchAsync(person);
+            Assert.AreEqual(2, full.Count(e => e.Kind == TimelineKinds.Hours));
+        }
     }
 
     [TestMethod]

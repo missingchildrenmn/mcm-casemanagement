@@ -24,6 +24,133 @@ public static class HoursText
     /// <summary>"Dec 8, 2026" or "Dec 8 – Dec 14, 2026" for a period.</summary>
     public static string When(DateTime on, DateTime? end)
         => end is { } e ? $"{on.ToString("d")} – {e.ToString("d")}" : on.ToString("d");
+
+    /// <summary>"1 person", "3 people".</summary>
+    public static string People(int count) => count == 1 ? "1 person" : $"{count} people";
+}
+
+/// <summary>One line of the hours report: a person, or a kind of time.</summary>
+[CslaImplementProperties]
+public partial class HoursReportLine : ReadOnlyBase<HoursReportLine>
+{
+    /// <summary>The person, or <see cref="Guid.Empty"/> on a kind-of-time line.</summary>
+    public partial Guid PersonId { get; private set; }
+    public partial string Label { get; private set; }
+    public partial decimal Hours { get; private set; }
+    public partial int Entries { get; private set; }
+
+    /// <summary>On a person's line: their hours by kind, such as "Case work 3 · Training 2".</summary>
+    public partial string Detail { get; private set; }
+
+    [FetchChild]
+    private void FetchChild(Guid personId, string label, decimal hours, int entries, string detail)
+    {
+        LoadProperty(PersonIdProperty, personId);
+        LoadProperty(LabelProperty, label);
+        LoadProperty(HoursProperty, hours);
+        LoadProperty(EntriesProperty, entries);
+        LoadProperty(DetailProperty, detail);
+    }
+}
+
+public partial class HoursReportLineList : ReadOnlyListBase<HoursReportLineList, HoursReportLine>
+{
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<HoursReportRow> rows, bool byPerson, [Inject] IChildDataPortal<HoursReportLine> childPortal)
+    {
+        using (LoadListMode)
+        {
+            if (byPerson)
+            {
+                foreach (var p in rows.GroupBy(r => (r.PersonId, r.PersonName)))
+                    Add(await childPortal.FetchChildAsync(p.Key.PersonId, p.Key.PersonName, p.Sum(r => r.Hours), p.Sum(r => r.Entries),
+                        string.Join(" · ", p.OrderBy(r => r.TypeName, StringComparer.CurrentCulture).Select(r => $"{r.TypeName} {HoursText.Figure(r.Hours)}"))));
+            }
+            else
+            {
+                foreach (var t in rows.GroupBy(r => r.TypeName).OrderByDescending(g => g.Sum(r => r.Hours)).ThenBy(g => g.Key, StringComparer.CurrentCulture))
+                    Add(await childPortal.FetchChildAsync(Guid.Empty, t.Key, t.Sum(r => r.Hours), t.Sum(r => r.Entries),
+                        HoursText.People(t.Select(r => r.PersonId).Distinct().Count())));
+            }
+        }
+        IsReadOnly = true;
+    }
+}
+
+/// <summary>
+/// VOL-6: hours by person and kind of time for a period, the organization's total, and its value
+/// at the Administrator's hourly rate when one is set. Directors only: it names people. An entry
+/// counts in the period it starts in. Logged as a report, or an export, of the people in it.
+/// </summary>
+[CslaImplementProperties]
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class HoursReport : ReadOnlyBase<HoursReport>
+{
+    public partial DateTime From { get; private set; }
+    public partial DateTime To { get; private set; }
+    public partial decimal? HourValue { get; private set; }
+    public partial decimal TotalHours { get; private set; }
+    public partial int PeopleCount { get; private set; }
+    public partial HoursReportLineList ByPerson { get; private set; }
+    public partial HoursReportLineList ByType { get; private set; }
+
+    /// <summary>The value of the period's hours, or null when no rate is set.</summary>
+    public decimal? TotalValue => HourValue is { } rate ? decimal.Round(rate * TotalHours, 2, MidpointRounding.AwayFromZero) : null;
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+        => BusinessRules.AddRule(typeof(HoursReport), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
+
+    /// <param name="forExport">Logged as an export; needs the Export permission (ADM-3), since it names people.</param>
+    [Fetch]
+    private async Task Fetch(DateTime from, DateTime to, bool forExport, [Inject] ITimeDal dal, [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions, [Inject] ApplicationContext applicationContext,
+        [Inject] IChildDataPortal<HoursReportLineList> linesPortal)
+    {
+        if (forExport && !McmPermissions.Has(applicationContext.Principal, McmPermissions.Export))
+            throw new Csla.Security.SecurityException("Exporting needs the Export permission.");
+        var (start, end) = Reports.ReportPeriod.Check(from, to);
+        await using var session = await sessions.BeginAsync();
+        var data = await dal.GetReportAsync(start, end)
+            ?? throw new Csla.Security.SecurityException("The hours report is for Directors.");
+        LoadProperty(FromProperty, from.Date);
+        LoadProperty(ToProperty, to.Date);
+        LoadProperty(HourValueProperty, data.HourValue);
+        LoadProperty(TotalHoursProperty, data.Rows.Sum(r => r.Hours));
+        var people = data.Rows.Select(r => r.PersonId).Distinct().ToArray();
+        LoadProperty(PeopleCountProperty, people.Length);
+        LoadProperty(ByPersonProperty, await linesPortal.FetchChildAsync(data.Rows, true));
+        LoadProperty(ByTypeProperty, await linesPortal.FetchChildAsync(data.Rows, false));
+        await audit.WriteAccessAsync(new AccessLogEntry(forExport ? AccessAction.Export : AccessAction.Report, RecordType: "time_entry",
+            RecordIds: people, Detail: $"hours report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}"));
+        await session.CommitAsync();
+    }
+
+    /// <summary>
+    /// The report as CSV (RFC 4180): a line per person, a line per kind of time, then the total;
+    /// when a rate is set, a value column filled on the total line (rate times all the hours).
+    /// </summary>
+    public string ToCsv()
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var rate = HourValue;
+        var csv = new System.Text.StringBuilder(rate is null ? "Person,Kind of time,Hours,Entries\r\n"
+            : $"Person,Kind of time,Hours,Entries,\"Value of all hours at ${rate.Value.ToString("0.00", c)} an hour\"\r\n");
+        void Line(string person, string kind, decimal hours, int entries, decimal? value = null)
+        {
+            csv.Append(Reports.Csv.Field(person)).Append(',').Append(Reports.Csv.Field(kind)).Append(',')
+               .Append(hours.ToString("0.##", c)).Append(',').Append(entries.ToString(c));
+            if (rate is not null)
+                csv.Append(',').Append(value is { } v ? v.ToString("0.00", c) : string.Empty);
+            csv.Append("\r\n");
+        }
+        foreach (var p in ByPerson)
+            Line(p.Label, "All", p.Hours, p.Entries);
+        foreach (var t in ByType)
+            Line("All", t.Label, t.Hours, t.Entries);
+        Line("All", "All", TotalHours, ByPerson.Sum(p => p.Entries), TotalValue);
+        return csv.ToString();
+    }
 }
 
 /// <summary>What "Log time" on "my work" needs (VOL-2): the user's person record, last type and hours this year.</summary>

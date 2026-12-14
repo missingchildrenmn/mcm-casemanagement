@@ -184,6 +184,42 @@ public sealed class TimeDal(DbSessionFactory sessions) : ITimeDal
         public Guid? CaseId { get; set; }
     }
 
+    public async Task<HoursReportData?> GetReportAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var allowed = await s.Connection.QuerySingleAsync<(bool Allowed, string? Value)>(s.Command(
+            "SELECT mcm.user_has_role(@userId, 'director'), (SELECT value FROM mcm.setting WHERE name = 'volunteer_hour_value')",
+            new { userId = s.UserId }, ct));
+        if (!allowed.Allowed)
+        {
+            await s.CommitAsync(ct);
+            return null;
+        }
+        var rows = await s.Connection.QueryAsync<ReportRow>(s.Command("""
+            SELECT p.id AS "PersonId",
+                   coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)') AS "PersonName",
+                   t.name AS "TypeName", sum(e.hours) AS "Hours", count(*)::int AS "Entries"
+              FROM mcm.time_entry e
+              JOIN mcm.person p ON p.id = e.person_id
+              JOIN mcm.time_type t ON t.id = e.time_type_id
+             WHERE e.worked_on BETWEEN @from::date AND @to::date
+             GROUP BY p.id, p.given_name, p.family_name, t.name
+             ORDER BY 2, 1, 3
+            """, new { from = from.ToDateTime(TimeOnly.MinValue), to = to.ToDateTime(TimeOnly.MinValue) }, ct));
+        await s.CommitAsync(ct);
+        return new HoursReportData(SettingsDal.HourValue(allowed.Value),
+            [.. rows.Select(r => new HoursReportRow(r.PersonId, r.PersonName, r.TypeName, r.Hours, r.Entries))]);
+    }
+
+    private sealed class ReportRow
+    {
+        public Guid PersonId { get; set; }
+        public string PersonName { get; set; } = string.Empty;
+        public string TypeName { get; set; } = string.Empty;
+        public decimal Hours { get; set; }
+        public int Entries { get; set; }
+    }
+
     public async Task<IReadOnlyList<LookupData>> ListTeamAsync(CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
