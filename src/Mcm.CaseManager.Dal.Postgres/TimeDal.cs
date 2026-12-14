@@ -235,15 +235,18 @@ public sealed class TimeDal(DbSessionFactory sessions) : ITimeDal
         if (e.CaseId is { } caseId && !await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.case_assignment a JOIN mcm.app_user u ON u.id = a.user_id
                                 WHERE a.case_id = @caseId AND u.person_id = @PersonId)
-                """, new { caseId, e.PersonId }, ct)))
+                    OR EXISTS (SELECT 1 FROM mcm.time_entry x WHERE x.id = @Id AND x.case_id = @caseId)
+                """, new { caseId, e.PersonId, e.Id }, ct)))
             throw new ChangeRefusedException("Choose one of the person's own cases, or none.");
     }
 
     private static void Check(TimeEntryUpdate e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (e.Hours <= 0 || e.Hours > TimeLimits.MaxHours)
+        if (e.Hours <= 0)
             throw new ChangeRefusedException("Enter the hours, more than 0.");
+        if (e.Hours > TimeLimits.MaxHours)
+            throw new ChangeRefusedException($"At most {TimeLimits.MaxHours:0} hours in one entry.");
         if (e.PeriodEnd is { } end && end <= e.WorkedOn)
             throw new ChangeRefusedException("A period ends after the day it starts.");
         var days = (e.PeriodEnd ?? e.WorkedOn).DayNumber - e.WorkedOn.DayNumber + 1;

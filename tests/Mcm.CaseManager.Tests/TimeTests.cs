@@ -231,6 +231,19 @@ public sealed class TimeTests
         e = await e.SaveAsync();
         var sheet = await host.GetDataPortal<TimeSheet>().PortalFetchAsync(person, new DateTime(2000, 1, 1), new DateTime(2100, 1, 1));
         Assert.AreEqual(mine, sheet.Entries.Single().CaseId);
+
+        // The account is later unlinked from the person: a Director can still correct the entry, case kept.
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = NULL WHERE id = @worker", new { worker }));
+            await s.CommitAsync();
+        }
+        var director = await TestData.CreateUserAsync("director");
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var fix = await directorHost.GetDataPortal<TimeEntryEdit>().PortalFetchAsync(e.Id);
+        fix.Hours = 3m;
+        fix = await fix.SaveAsync();
+        Assert.AreEqual(mine.ToString(), fix.CaseId);
     }
 
     [TestMethod]

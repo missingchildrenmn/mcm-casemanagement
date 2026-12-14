@@ -224,11 +224,41 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
         BusinessRules.AddRule(new Required(HoursProperty) { MessageText = "Enter the hours." });
         BusinessRules.AddRule(new Required(TimeTypeIdProperty) { MessageText = "Choose the kind of time." });
         BusinessRules.AddRule(new HoursRule(HoursProperty, WorkedOnProperty, IsPeriodProperty, PeriodEndProperty));
+        BusinessRules.AddRule(new PeriodEndRule(PeriodEndProperty, WorkedOnProperty, IsPeriodProperty));
         foreach (var p in new Csla.Core.IPropertyInfo[] { WorkedOnProperty, IsPeriodProperty, PeriodEndProperty })
             BusinessRules.AddRule(new Dependency(p, HoursProperty));
+        BusinessRules.AddRule(new Dependency(WorkedOnProperty, PeriodEndProperty));
+        BusinessRules.AddRule(new Dependency(IsPeriodProperty, PeriodEndProperty));
     }
 
-    /// <summary>More than 0, and no more than the day or period holds; a period ends after it starts.</summary>
+    /// <summary>A period has an end, after the day it starts.</summary>
+    private sealed class PeriodEndRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo workedOn;
+        private readonly Csla.Core.IPropertyInfo isPeriod;
+
+        public PeriodEndRule(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo workedOn, Csla.Core.IPropertyInfo isPeriod)
+            : base(primary)
+        {
+            this.workedOn = workedOn;
+            this.isPeriod = isPeriod;
+            InputProperties.Add(primary);
+            InputProperties.Add(workedOn);
+            InputProperties.Add(isPeriod);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[isPeriod] is not true)
+                return;
+            if (context.InputPropertyValues[PrimaryProperty!] is not DateTime end)
+                context.AddErrorResult("Enter when the period ends.");
+            else if (context.InputPropertyValues[workedOn] is DateTime start && end.Date <= start.Date)
+                context.AddErrorResult("A period ends after the day it starts.");
+        }
+    }
+
+    /// <summary>More than 0, and no more than the day or period holds (when the period is valid).</summary>
     private sealed class HoursRule : BusinessRule
     {
         private readonly Csla.Core.IPropertyInfo workedOn;
@@ -253,7 +283,7 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
                 return;
             if (hours <= 0)
             {
-                context.AddErrorResult("Enter more than 0 hours.");
+                context.AddErrorResult("Enter a number of hours above 0, such as 1.5.");
                 return;
             }
             if (hours > TimeLimits.MaxHours)
@@ -266,11 +296,9 @@ public partial class TimeEntryEdit : BusinessBase<TimeEntryEdit>
             var days = 1;
             if (context.InputPropertyValues[isPeriod] is true)
             {
+                // PeriodEndRule reports a missing or early end on its own field.
                 if (context.InputPropertyValues[periodEnd] is not DateTime end || end.Date <= start.Date)
-                {
-                    context.AddErrorResult("Enter when the period ends, after the date it starts.");
                     return;
-                }
                 days = (end.Date - start.Date).Days + 1;
             }
             if (hours > 24m * days)

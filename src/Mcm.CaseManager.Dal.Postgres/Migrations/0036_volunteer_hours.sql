@@ -1,4 +1,4 @@
--- Stage 10b: volunteer hours (VOL-1 to VOL-6). data-model.md "Affiliations and the team directory".
+-- Stage 10b: volunteer hours (VOL-1 to VOL-5). data-model.md "Affiliations and the team directory".
 
 -- VOL-1: the kinds of time, a list the Administrator maintains (ADM-1).
 CREATE TABLE mcm.time_type (
@@ -62,12 +62,13 @@ BEGIN
     IF TG_OP = 'UPDATE' AND NEW.person_id IS DISTINCT FROM OLD.person_id AND mcm.is_merge_move(OLD.person_id, NEW.person_id) THEN
         RETURN NEW;
     END IF;
-    IF NEW.case_id IS NOT NULL AND NOT EXISTS (
+    -- Checked when set: an entry stays correctable after the person's account link changes.
+    IF NEW.case_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.case_id IS DISTINCT FROM OLD.case_id) AND NOT EXISTS (
            SELECT 1 FROM mcm.case_assignment a JOIN mcm.app_user u ON u.id = a.user_id
             WHERE a.case_id = NEW.case_id AND u.person_id = NEW.person_id) THEN
         RAISE EXCEPTION 'An entry can name only one of the person''s own cases.' USING ERRCODE = 'check_violation';
     END IF;
-    IF NEW.activity_id IS NOT NULL AND NOT EXISTS (
+    IF NEW.activity_id IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.activity_id IS DISTINCT FROM OLD.activity_id) AND NOT EXISTS (
            SELECT 1 FROM mcm.activity a JOIN mcm.app_user u ON u.id = a.recorded_by
             WHERE a.id = NEW.activity_id AND u.person_id = NEW.person_id) THEN
         RAISE EXCEPTION 'Hours from an activity go to the person who recorded it.' USING ERRCODE = 'check_violation';
@@ -78,7 +79,3 @@ $$;
 CREATE TRIGGER time_entry_case_check
     BEFORE INSERT OR UPDATE OF case_id, activity_id, person_id ON mcm.time_entry
     FOR EACH ROW EXECUTE FUNCTION mcm.time_entry_case_check();
-
--- VOL-6: the value of an hour of volunteer time, for grant applications; empty when not used.
-INSERT INTO mcm.setting (name, value) VALUES ('volunteer_hour_value', '')
-ON CONFLICT (name) DO NOTHING;
