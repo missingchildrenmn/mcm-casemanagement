@@ -1,0 +1,174 @@
+@page "/tasks/team"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Tasks
+@inject IDataPortal<TaskList> TaskPortal
+@inject IDataPortal<TaskOwnerList> OwnerPortal
+@inject IDataPortal<ReassignTasksCommand> ReassignPortal
+@inject IDataPortal<LookupList> LookupPortal
+@inject NavigationManager Navigation
+
+@* TASK-4: Directors see and reassign anyone's open tasks (those on records they may see). *@
+
+<PageTitle>Everyone's tasks · MCM Case Manager</PageTitle>
+
+<h1>Everyone's tasks</h1>
+<p class="text-muted small">Open tasks on records you can see, the earliest due first. Open a task to change it or give it to someone else.</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (owners is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-sm-8 col-md-5">
+            <label class="form-label" for="t-owner">Whose</label>
+            <select id="t-owner" class="form-select team-tasks-owner" value="@(OwnerQuery?.ToString() ?? "")" @onchange="ChooseOwner">
+                <option value="">Everyone (@owners.Sum(o => o.Open))</option>
+                @if (OwnerQuery is { } chosen && !owners.Any(o => o.UserId == chosen))
+                {
+                    <option value="@chosen">@(users?.FirstOrDefault(u => u.Id == chosen)?.Name ?? "This person") (0)</option>
+                }
+                @foreach (var o in owners)
+                {
+                    <option value="@o.UserId">@o.Name (@o.Open@(o.Overdue > 0 ? $", {o.Overdue} overdue" : ""))</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (tasks is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (tasks.Count == 0)
+    {
+        <p>Nothing open.</p>
+    }
+    else
+    {
+        <TaskTable Tasks="tasks" ShowRecord="true" />
+        @if (tasks.Count < (OwnerQuery is null ? owners.Sum(o => o.Open) : OwnerOpen))
+        {
+            <p class="text-muted small">Showing the first @tasks.Count, the earliest due. Choose a person to narrow the list.</p>
+        }
+    }
+
+    @if (OwnerQuery is { } from && tasks is { Count: > 0 } && users is not null)
+    {
+        <section class="mt-4 team-tasks-reassign">
+            <h2 class="h5">Give all of these to someone else</h2>
+            <p class="text-muted small">For example when someone steps back. A task on a record the new person can't see stays where it is.</p>
+            <div class="row g-2 align-items-end">
+                <div class="col-sm-8 col-md-5">
+                    <label class="form-label" for="t-to">Give to</label>
+                    <select id="t-to" class="form-select" @bind="toUser">
+                        <option value="">Choose…</option>
+                        @foreach (var u in users.Where(u => u.Id != from))
+                        {
+                            <option value="@u.Id">@u.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button type="button" class="btn btn-primary" disabled="@(busy || !Guid.TryParse(toUser, out _))" @onclick="ReassignAsync">
+                        @(busy ? "Moving…" : $"Give {Count(OwnerOpen)}")
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+    @if (result is not null)
+    {
+        <div class="alert alert-success mt-3" role="status">@result</div>
+    }
+    @if (reassignError is not null)
+    {
+        <div class="alert alert-danger mt-3" role="alert">@reassignError</div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "owner")] public Guid? OwnerParameter { get; set; }
+
+    private Guid? OwnerQuery => OwnerParameter is { } o && o != Guid.Empty ? o : null;
+
+    private TaskOwnerList? owners;
+    private TaskList? tasks;
+    private LookupList? users;
+    private string? toUser;
+    private string? error;
+    private string? result;
+    private string? reassignError;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        tasks = null;
+        result = null;
+        reassignError = null;
+        toUser = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            owners = await OwnerPortal.PortalFetchAsync();
+            tasks = await TaskPortal.PortalFetchAsync(OwnerQuery ?? Guid.Empty);
+            users ??= await LookupPortal.PortalFetchAsync(LookupKind.RecordUsers);
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private void ChooseOwner(ChangeEventArgs e)
+    {
+        result = null;
+        Navigation.NavigateTo(Guid.TryParse(e.Value as string, out var id) ? $"tasks/team?owner={id}" : "tasks/team");
+    }
+
+    private async Task ReassignAsync()
+    {
+        if (busy || OwnerQuery is not { } from || !Guid.TryParse(toUser, out var to))
+            return;
+        busy = true;
+        result = reassignError = null;
+        try
+        {
+            var done = await ReassignPortal.PortalExecuteAsync(from, to, owners?.FirstOrDefault(o => o.UserId == from)?.Fingerprint ?? string.Empty);
+            var name = users?.FirstOrDefault(u => u.Id == to)?.Name ?? "them";
+            toUser = null;
+            tasks = null;
+            await LoadAsync();
+            result = done.Kept == 0
+                ? $"{Count(done.Moved)} given to {name}."
+                : $"{Count(done.Moved)} given to {name}; {Count(done.Kept)} stayed, because {name} can't see their records.";
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            var message = UiMessages.For(ex);
+            tasks = null;
+            await LoadAsync();
+            reassignError = message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Count(int n) => n == 1 ? "1 task" : $"{n} tasks";
+
+    /// <summary>All of the chosen person's open tasks you can see (the list may show fewer).</summary>
+    private int OwnerOpen => owners?.FirstOrDefault(o => o.UserId == OwnerQuery)?.Open ?? 0;
+}
