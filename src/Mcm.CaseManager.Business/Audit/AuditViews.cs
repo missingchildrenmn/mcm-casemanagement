@@ -195,7 +195,7 @@ public partial class AuditSearch : ReadOnlyListBase<AuditSearch, AuditRowInfo>
 }
 
 /// <summary>
-/// The access report for a person or an inquiry (AUD-9; Directors): everyone who viewed or did
+/// The access report for a person, an inquiry or a case (AUD-9; Directors): everyone who viewed or did
 /// anything with it, its activities, tasks and files, in date order. Itself access-logged.
 /// </summary>
 [DataPortalExtensions(Prefix = "Portal")]

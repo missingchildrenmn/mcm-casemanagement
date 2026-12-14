@@ -1,6 +1,7 @@
 using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Audit;
+using Mcm.CaseManager.Business.Cases;
 using Mcm.CaseManager.Business.Documents;
 using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.People;
@@ -190,6 +191,32 @@ public sealed class AuditReportTests
         var none = await directorHost.GetDataPortal<RecordAccessReport>().PortalFetchAsync(
             HistoryKinds.Inquiry, inquiryId, director, string.Empty, string.Empty);
         Assert.IsTrue(none.All(r => r.Who != null));
+    }
+
+    /// <summary>AUD-9: a case's report includes its own changes, its tasks and who opened it.</summary>
+    [TestMethod]
+    public async Task ACaseAccessReportCoversWhatHangsOffIt()
+    {
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, worker, "edit", lead: true);
+        Guid taskId;
+        await using (var host = HostFor(await SignInAsync(worker)))
+        {
+            await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
+            var task = await host.GetDataPortal<TaskEdit>().PortalCreateForRecordAsync(RecordRef.Case, caseId);
+            task.Title = "Synthetic case follow-up";
+            taskId = (await task.SaveAsync()).Id;
+        }
+
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var report = await directorHost.GetDataPortal<RecordAccessReport>().PortalFetchAsync(
+            HistoryKinds.Case, caseId, Guid.Empty, string.Empty, string.Empty);
+        Assert.IsTrue(report.Any(r => r.Log == "change" && r.Subject == "task"));
+        Assert.IsTrue(report.Any(r => r.Log == "access" && r.Who != null && r.RecordIds.Contains(caseId.ToString(), StringComparison.Ordinal)));
+        CollectionAssert.AreEqual(report.Select(r => r.At).ToList(), report.Select(r => r.At).Order().ToList());
+        Assert.IsTrue(report.Any(r => r.RecordIds.Contains(taskId.ToString(), StringComparison.Ordinal)));
     }
 
     [TestMethod]

@@ -8,10 +8,10 @@
 <PageTitle>Access report · MCM Case Manager</PageTitle>
 
 <h1>Access report</h1>
-@if (On is "person" or "inquiry" && Record is { } recordId)
+@if (On is "person" or "inquiry" or "case" && Record is { } recordId)
 {
     <p>
-        Everyone who opened or did anything with this @On@(On == "inquiry" ? " (and its activities, tasks and files)" : " (and their tasks and files)"),
+        Everyone who opened or did anything with this @On@(On switch { "inquiry" => " (and its activities, tasks and files)", "case" => " (and its people, activities, tasks, files, consent forms and publicity)", _ => " (and their tasks and files)" }),
         oldest first. <RecordLink Kind="@On" Id="recordId" Label="Back to the record" />
     </p>
 
@@ -71,7 +71,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        if (On is not ("person" or "inquiry") || Record is null)
+        if (On is not ("person" or "inquiry" or "case") || Record is null)
             return;
         try
         {

@@ -114,7 +114,7 @@
     private bool loading;
     private string? error;
 
-    private string? AccessReportHref => Kind is "person" or "inquiry" ? $"reports/access?on={Kind}&record={Id}" : null;
+    private string? AccessReportHref => Kind is "person" or "inquiry" or "case" ? $"reports/access?on={Kind}&record={Id}" : null;
 
     private string? shownKey;
 
