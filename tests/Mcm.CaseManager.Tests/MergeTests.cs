@@ -95,6 +95,53 @@ public sealed class MergeTests
     }
 
     [TestMethod]
+    public async Task WorkContactsMoveAndDuplicateRowsKeepWhatTheyAdd()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var lead = await TestData.CreateUserAsync("case_worker");
+        var kept = await TestData.CreatePersonAsync("Officer", Unique("Kept"));
+        var merged = await TestData.CreatePersonAsync("Officer", Unique("Merged"));
+        var caseId = await CaseWithAsync(kept, lead, ParticipantRoles.LawEnforcement);
+        await CaseWithAsync(merged, lead, ParticipantRoles.LawEnforcement, caseId);
+        var unrelated = await TestData.CreatePersonAsync("Someone", Unique("Else"));
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            // The merged record works somewhere, with a work phone, and is the case's tip contact.
+            var org = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.organization (name, kind) VALUES (@name, 'law_enforcement') RETURNING id", new { name = Unique("Synthetic PD ") }));
+            var link = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.person_organization (person_id, organization_id) VALUES (@merged, @org) RETURNING id", new { merged, org }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.contact_method (person_id, kind, value, person_organization_id) VALUES (@merged, 'phone', '651-555-0199', @link)",
+                new { merged, link }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "UPDATE mcm.case_participant SET is_tip_contact = true, notes = 'Synthetic: desk sergeant' WHERE person_id = @merged",
+                new { merged }));
+            // A waiting pair between the merged record and someone else, with an alert.
+            var pair = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.match_candidate (person_a, person_b, score, name_similarity, matched_on) VALUES (least(@merged, @unrelated), greatest(@merged, @unrelated), 1, 1, '{}') RETURNING id",
+                new { merged, unrelated }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.alert (user_id, kind, record_type, record_id) VALUES (@director, 'possible_match', 'match_candidate', @pair)",
+                new { director, pair }));
+            await s.CommitAsync();
+        }
+
+        await using (var host = HostFor(await SignInAsync(director)))
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(kept, merged, "Synthetic: same officer", (Guid?)null);
+
+        Assert.AreEqual(1, await ScalarAsync<int>(
+            "SELECT count(*) FROM mcm.contact_method c JOIN mcm.person_organization o ON o.id = c.person_organization_id WHERE c.person_id = @kept AND o.person_id = @kept",
+            new { kept }), "The work phone moves with its organization connection.");
+        Assert.IsTrue(await ScalarAsync<bool>(
+            "SELECT is_tip_contact AND notes LIKE '%desk sergeant%' FROM mcm.case_participant WHERE case_id = @caseId AND person_id = @kept",
+            new { caseId, kept }), "The duplicate part keeps what the merged row added.");
+        Assert.AreEqual(0, await ScalarAsync<int>(
+            "SELECT count(*) FROM mcm.alert WHERE user_id = @director AND kind = 'possible_match' AND read_at IS NULL AND record_id IN (SELECT id FROM mcm.match_candidate WHERE @merged IN (person_a, person_b))",
+            new { director, merged }), "Alerts for the merged record's other waiting pairs are settled.");
+    }
+
+    [TestMethod]
     public async Task OnlyDirectorsMergeAndNeverTheirOwnOrTwoUsersRecords()
     {
         var director = await TestData.CreateUserAsync("director");

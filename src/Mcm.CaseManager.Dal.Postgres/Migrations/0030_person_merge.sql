@@ -21,6 +21,17 @@ CREATE INDEX person_merge_kept_idx ON mcm.person_merge (kept_person_id);
 SELECT mcm.enable_standard_triggers('mcm.person_merge');
 REVOKE UPDATE, DELETE ON mcm.person_merge FROM mcm_app;
 
+-- Two free-text values as one: the first, then the second when it adds something.
+CREATE FUNCTION mcm.merge_text(p_first text, p_second text)
+RETURNS text
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog
+AS $$
+    SELECT CASE WHEN nullif(btrim(p_second), '') IS NULL OR btrim(p_second) = btrim(coalesce(p_first, '')) THEN p_first
+                WHEN nullif(btrim(p_first), '') IS NULL THEN p_second
+                ELSE p_first || E'\n\n' || p_second END
+$$;
+
 -- PER-6: moves everything that names p_merged to p_kept, in one transaction, and marks p_merged
 -- as merged into p_kept. Every change goes through the change log like any other. The caller
 -- (the data layer) checks that the user is a Director who may see both people.
@@ -73,14 +84,37 @@ BEGIN
                        AND least(m.person_a, m.person_b) = least(p_kept, p_merged)
                        AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged));
 
-    -- Settle collisions with the kept person's own rows.
+    -- Settle collisions with the kept person's own rows: what the merged row adds is folded into
+    -- the kept one first, then the duplicate goes (the change log keeps it).
+    UPDATE mcm.person_language k
+       SET can_interpret = k.can_interpret OR m.can_interpret,
+           is_primary = k.is_primary OR (m.is_primary AND NOT EXISTS (
+               SELECT 1 FROM mcm.person_language p WHERE p.person_id = p_kept AND p.is_primary)),
+           notes = mcm.merge_text(k.notes, m.notes)
+      FROM mcm.person_language m
+     WHERE k.person_id = p_kept AND m.person_id = p_merged AND m.language_id = k.language_id;
     DELETE FROM mcm.person_language m USING mcm.person_language k
      WHERE m.person_id = p_merged AND k.person_id = p_kept AND k.language_id = m.language_id;
     IF EXISTS (SELECT 1 FROM mcm.person_language WHERE person_id = p_kept AND is_primary) THEN
         UPDATE mcm.person_language SET is_primary = false WHERE person_id = p_merged AND is_primary;
     END IF;
+    UPDATE mcm.person_skill k SET note = mcm.merge_text(k.note, m.note)
+      FROM mcm.person_skill m
+     WHERE k.person_id = p_kept AND m.person_id = p_merged AND m.skill_id = k.skill_id;
     DELETE FROM mcm.person_skill m USING mcm.person_skill k
      WHERE m.person_id = p_merged AND k.person_id = p_kept AND k.skill_id = m.skill_id;
+    UPDATE mcm.case_participant k
+       -- Missing dates come from the merged row where they still make a valid range.
+       SET from_on = CASE WHEN k.from_on IS NULL AND (k.to_on IS NULL OR m.from_on <= k.to_on) THEN m.from_on ELSE k.from_on END,
+           to_on = CASE WHEN k.to_on IS NULL AND (k.from_on IS NULL OR m.to_on >= k.from_on) THEN m.to_on ELSE k.to_on END,
+           notes = mcm.merge_text(k.notes, m.notes),
+           is_tip_contact = k.is_tip_contact OR m.is_tip_contact,
+           age_group = coalesce(k.age_group, m.age_group),
+           age_group_reason = CASE WHEN k.age_group IS NULL THEN m.age_group_reason ELSE k.age_group_reason END,
+           age_group_set_by = CASE WHEN k.age_group IS NULL THEN m.age_group_set_by ELSE k.age_group_set_by END,
+           age_group_set_at = CASE WHEN k.age_group IS NULL THEN m.age_group_set_at ELSE k.age_group_set_at END
+      FROM mcm.case_participant m
+     WHERE k.person_id = p_kept AND m.person_id = p_merged AND m.case_id = k.case_id AND m.role = k.role;
     DELETE FROM mcm.case_participant m USING mcm.case_participant k
      WHERE m.person_id = p_merged AND k.person_id = p_kept AND k.case_id = m.case_id AND k.role = m.role;
     DELETE FROM mcm.document_link m USING mcm.document_link k
@@ -94,7 +128,9 @@ BEGIN
          WHERE c.contype = 'f' AND c.confrelid = 'mcm.person'::regclass
            AND NOT (c.conrelid = 'mcm.person'::regclass AND a.attname = 'merged_into')
            AND c.conrelid NOT IN ('mcm.match_candidate'::regclass, 'mcm.person_merge'::regclass)
-         ORDER BY 1, 2
+         -- A work contact detail is checked against its organization connection, so the
+         -- connections move first.
+         ORDER BY c.conrelid = 'mcm.contact_method'::regclass, 1, 2
     LOOP
         EXECUTE format('UPDATE %s SET %I = $1 WHERE %I = $2', fk.tbl, fk.col, fk.col) USING p_kept, p_merged;
     END LOOP;
@@ -130,17 +166,20 @@ BEGIN
     INSERT INTO mcm.person_merge (kept_person_id, merged_person_id, reason, match_candidate_id, merged_by)
     VALUES (p_kept, p_merged, btrim(p_reason), p_candidate, p_user)
     RETURNING id INTO v_id;
-    -- The pair is decided, if it came from the review (LINK-3).
+    -- The pair is decided (LINK-3), whatever was decided before: they are one record now.
     UPDATE mcm.match_candidate
-       SET status = 'same_person', decided_by = p_user, decided_at = now(), note = coalesce(note, btrim(p_reason))
+       SET status = 'same_person', decided_by = p_user, decided_at = now(), note = btrim(p_reason)
      WHERE least(person_a, person_b) = least(p_kept, p_merged) AND greatest(person_a, person_b) = greatest(p_kept, p_merged)
-       AND status = 'open';
-    -- Their alerts are settled.
+       AND status <> 'same_person';
+    -- Its alerts, and those of the merged record's other waiting pairs, are settled: those pairs
+    -- drop out of the review (a merged record isn't decided on), and the check below raises them
+    -- again against the kept record where they still match.
     UPDATE mcm.alert a SET read_at = now()
      WHERE a.kind = 'possible_match' AND a.read_at IS NULL
        AND a.record_id IN (SELECT m.id FROM mcm.match_candidate m
-                            WHERE least(m.person_a, m.person_b) = least(p_kept, p_merged)
-                              AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged));
+                            WHERE (least(m.person_a, m.person_b) = least(p_kept, p_merged)
+                                   AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged))
+                               OR (m.status = 'open' AND p_merged IN (m.person_a, m.person_b)));
     -- The kept person, with everything they now have, is checked again (LINK-2).
     PERFORM mcm.check_person_matches(p_kept);
     RETURN v_id;

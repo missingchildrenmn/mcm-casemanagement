@@ -87,7 +87,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION
             -- Merges into this record (PER-6).
             SELECT x.table_name, x.record_id FROM audit.change_log x
-             WHERE x.table_name = 'mcm.person_merge' AND x.operation = 'insert' AND x.new_values ->> 'kept_person_id' = @idText
+             WHERE x.table_name = 'mcm.person_merge' AND x.operation = 'insert' AND x.new_values ->> 'kept_person_id' = ANY(@idTexts)
             """ : kind == HistoryKinds.Case ? """
 
             UNION
@@ -143,16 +143,17 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         var k = Kinds[HistoryKinds.Check(kind)];
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
+        var ids = await IdsAsync(s, kind, id, ct);
         var rows = await s.Connection.QueryAsync<AccessRow>(s.Command($"""
             SELECT a.id AS "Id", a.at AS "At", u.display_name AS "UserName", a.action AS "Action",
                    a.record_type AS "RecordType", a.detail AS "Detail"
               FROM audit.access_log a
               LEFT JOIN mcm.app_user u ON u.id = a.user_id
-             WHERE a.record_ids @> ARRAY[@id]::uuid[] AND a.action IN ('view', 'view-file', 'download')
+             WHERE a.record_ids && @ids AND a.action IN ('view', 'view-file', 'download')
                AND {k.CanSee}(@userId, @id)
              ORDER BY a.id DESC
              LIMIT @limit
-            """, new { userId = s.UserId, id, limit = AuditLimits.Viewers }, ct));
+            """, new { userId = s.UserId, id, ids, limit = AuditLimits.Viewers }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new AccessEntryData(r.Id, InquiryDal.Utc(r.At), r.UserName, r.Action, r.RecordType, r.Detail))];
     }

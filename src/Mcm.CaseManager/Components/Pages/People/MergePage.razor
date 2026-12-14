@@ -20,7 +20,7 @@
 {
     <p>Choose the other record of the same person.</p>
     <PersonPicker Label="The other record" OnChosen="c => ChooseOther(c.Id)" />
-    <a class="btn btn-link px-0" href="people/@A">Cancel</a>
+    <a class="btn btn-link px-0" href="@(Back is null ? $"people/{A}" : CancelHref)">Cancel</a>
 }
 else if (preview is null && error is null)
 {
@@ -88,16 +88,17 @@ else if (preview is not null)
     private string? reason;
     private bool busy;
 
-    // Only a path inside the app, so the link can't lead somewhere else.
-    private string CancelHref => Back is { Length: > 0 } back && !back.Contains(':') && !back.StartsWith('/') && !back.StartsWith('\\')
-        ? back
-        : "connections";
+    // Only a plain path inside the app (letters, digits, '/', '-'), so the link can't lead elsewhere.
+    private string CancelHref => Back is { } back && SafeBack.IsMatch(back) ? back : "connections";
+
+    private static readonly System.Text.RegularExpressions.Regex SafeBack = new(@"^[A-Za-z0-9][A-Za-z0-9/-]{0,200}\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     protected override async Task OnParametersSetAsync()
     {
         error = null;
         preview = null;
-        if (A is null)
+        if (A is null || A == B)
         {
             error = "Choose two records to merge.";
             return;
@@ -117,8 +118,14 @@ else if (preview is not null)
 
     private void ChooseOther(Guid? other)
     {
-        if (other is { } b && A is { } a)
-            Navigation.NavigateTo($"people/merge?a={a}&b={b}");
+        if (other is not { } b || A is not { } a)
+            return;
+        if (b == a)
+        {
+            error = "That is the same record. Choose the other record of this person.";
+            return;
+        }
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("b", (Guid?)b));
     }
 
     private async Task MergeAsync()

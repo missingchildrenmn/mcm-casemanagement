@@ -158,8 +158,8 @@ else if (list is not null)
 }
 
 @code {
-    // PER-6: only two records still standing and both open to the Director can be merged.
-    private static bool CanMerge(MatchCandidateInfo m) => m.PersonA.CanSee && m.PersonB.CanSee && !m.PersonA.Merged && !m.PersonB.Merged;
+    // PER-6: only two records still standing, both seen in full, neither the Director's own.
+    private static bool CanMerge(MatchCandidateInfo m) => m.PersonA.CanMerge && m.PersonB.CanMerge;
 
     private PossibleConnections? list;
     private string? error;
