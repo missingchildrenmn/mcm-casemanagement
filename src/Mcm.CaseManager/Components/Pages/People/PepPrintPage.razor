@@ -28,9 +28,6 @@ else if (file is null)
 }
 else
 {
-    @* Repeated at the top and bottom of every printed page. *@
-    <div class="print-confidential print-confidential-top" aria-hidden="true">CONFIDENTIAL · Missing Children Minnesota · PEP file: @file.Name</div>
-    <div class="print-confidential print-confidential-bottom" aria-hidden="true">CONFIDENTIAL · Printed @printedAt by @printedBy · Not to be shared outside MCM</div>
 
     <div class="no-print d-flex flex-wrap align-items-center gap-2 mb-3">
         <button type="button" class="btn btn-primary btn-sm pep-print-button" @onclick="PrintAsync">Print or save as PDF</button>
@@ -38,6 +35,11 @@ else
         <span class="small text-muted">Every page is marked confidential. This printout was recorded in the access log.</span>
     </div>
 
+    @* A table's header and footer repeat on every printed page: the confidential marking. *@
+    <table class="pep-print-frame">
+        <thead><tr><td class="print-confidential">CONFIDENTIAL · Missing Children Minnesota · PEP file: @file.Name</td></tr></thead>
+        <tfoot><tr><td class="print-confidential">CONFIDENTIAL · Printed @printedAt by @printedBy · Not to be shared outside MCM</td></tr></tfoot>
+        <tbody><tr><td>
     <article class="pep-print">
         <div class="alert alert-dark py-2 mb-3 pep-print-confidential" role="note">
             <strong>CONFIDENTIAL.</strong> For Missing Children Minnesota's Directors. Being a previously encountered person says nothing about guilt.
@@ -177,6 +179,8 @@ else
             </section>
         }
     </article>
+        </td></tr></tbody>
+    </table>
 }
 
 @code {
@@ -195,15 +199,29 @@ else
     private string? error;
     private string printedAt = "";
     private string printedBy = "";
+    private (Guid Id, string? Sections)? loaded;
 
     protected override async Task OnParametersSetAsync()
     {
+        // Each printout is fetched, and logged as an export, once.
+        if (loaded == (Id, Sections))
+            return;
+        loaded = (Id, Sections);
         error = null;
+        summary = null;
+        records = null;
+        notes = null;
         sections = PepPrintSections.Parse(Sections);
         try
         {
             // The export is checked and logged here, before anything else is read.
             file = await FilePortal.PortalFetchAsync(Id, string.Join(",", sections));
+        }
+        catch (DataPortalException ex) when (ex.BusinessException is Csla.Security.SecurityException)
+        {
+            file = null;
+            error = "Printing the file needs the Export permission. Ask the Administrator.";
+            return;
         }
         catch (DataPortalException ex)
         {
@@ -214,7 +232,7 @@ else
         catch (Csla.Security.SecurityException)
         {
             file = null;
-            error = "Printing the file needs the Export permission. Ask the Administrator.";
+            error = "Only Directors may print the file.";
             return;
         }
         printedAt = AccessText.When(DateTime.UtcNow);

@@ -592,52 +592,41 @@ h1:focus {
     height: 12rem;
 }
 
-/* PEP-15: the printable PEP file. The confidential lines repeat on every printed page. */
-.print-confidential {
-    display: none;
+/* PEP-15: the printable PEP file. The frame table's header and footer repeat on every printed
+   page (the confidential marking); on screen they show once. Only that page's printing changes. */
+.pep-print-frame {
+    width: 100%;
+}
+
+.pep-print-frame > thead .print-confidential,
+.pep-print-frame > tfoot .print-confidential {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+    padding: 0.25rem 0;
 }
 
 @media print {
-    @page {
-        margin: 22mm 15mm;
-    }
-
-    .app-header,
-    .app-nav,
-    nav,
-    .no-print,
-    #blazor-error-ui {
+    body:has(.pep-print-frame) .app-header,
+    body:has(.pep-print-frame) nav,
+    body:has(.pep-print-frame) .no-print,
+    body:has(.pep-print-frame) #blazor-error-ui {
         display: none !important;
     }
 
-    .print-confidential {
-        display: block;
-        position: fixed;
-        left: 0;
-        right: 0;
-        font-size: 9pt;
-        font-weight: 600;
-        text-align: center;
-        color: #000;
+    body:has(.pep-print-frame) main.content {
+        padding: 0 !important;
     }
 
-    .print-confidential-top {
-        top: -14mm;
+    .pep-print-frame > thead {
+        display: table-header-group;
     }
 
-    .print-confidential-bottom {
-        bottom: -14mm;
-    }
-
-    .pep-print-section {
-        break-inside: auto;
+    .pep-print-frame > tfoot {
+        display: table-footer-group;
     }
 
     .pep-print h2 {
         break-after: avoid;
-    }
-
-    main.content {
-        padding: 0 !important;
     }
 }

@@ -41,11 +41,4 @@ public static class PepPrintSections
         ArgumentNullException.ThrowIfNull(item);
         return sections.Contains(item.Kind) || (item.HighlightId is not null && sections.Contains(Highlights));
     }
-
-    public static bool Shows(IReadOnlyList<string> sections, PepItemInfo item)
-    {
-        ArgumentNullException.ThrowIfNull(sections);
-        ArgumentNullException.ThrowIfNull(item);
-        return sections.Contains(item.Kind) || (item.IsHighlight && sections.Contains(Highlights));
-    }
 }

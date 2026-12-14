@@ -153,7 +153,7 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
     private Task Fetch(Guid personId, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal,
         [Inject] IChildDataPortal<PepLostHighlightList> lostPortal)
-        => LoadAsync(personId, null, dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
+        => LoadAsync(personId, null, [], dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
 
     /// <summary>
     /// PEP-15: the file for printing, with the sections chosen (<see cref="PepPrintSections"/>);
@@ -163,18 +163,34 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
     [Fetch]
     private async Task Fetch(Guid personId, string printSections, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions, [Inject] ApplicationContext applicationContext,
+        [Inject] IPepRecordDal recordDal, [Inject] IPepNoteDal noteDal,
         [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal,
         [Inject] IChildDataPortal<PepLostHighlightList> lostPortal)
     {
         if (!McmPermissions.Has(applicationContext.Principal, McmPermissions.Export))
+        {
+            // A refused export is recorded too.
+            await using (var denied = await sessions.BeginAsync())
+            {
+                await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "person", RecordIds: [personId],
+                    Detail: "pep consolidated print"));
+                await denied.CommitAsync();
+            }
             throw new Csla.Security.SecurityException("Printing the file needs the Export permission.");
+        }
         var sections = PepPrintSections.Parse(printSections);
         if (sections.Count == 0)
             throw new ChangeRefusedException("Choose at least one section to print.");
-        await LoadAsync(personId, sections, dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
+        // The outside records and notes the printout will show, named in the export entry too.
+        List<Guid> extra = [];
+        if (sections.Contains(PepPrintSections.Records))
+            extra.AddRange((await recordDal.ListAsync(personId) ?? []).Select(r => r.Id));
+        if (sections.Contains(PepPrintSections.Notes))
+            extra.AddRange((await noteDal.ListAsync(personId) ?? []).Select(n => n.Id));
+        await LoadAsync(personId, sections, extra, dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
     }
 
-    private async Task LoadAsync(Guid personId, IReadOnlyList<string>? printSections, IPepConsolidatedDal dal, IAuditDal audit,
+    private async Task LoadAsync(Guid personId, IReadOnlyList<string>? printSections, IReadOnlyList<Guid> printedRecords, IPepConsolidatedDal dal, IAuditDal audit,
         IDalSessionFactory sessions, IChildDataPortal<PepItemList> itemsPortal, IChildDataPortal<PepIdentityList> identityPortal,
         IChildDataPortal<PepLostHighlightList> lostPortal)
     {
@@ -201,7 +217,7 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
             RecordIds: [data.PersonId, .. items.Select(i => i.Id),
                 .. items.Where(i => i.CaseId is not null).Select(i => i.CaseId!.Value),
                 .. items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value),
-                .. printSections is null ? data.LostHighlights.Select(l => l.HighlightId) : []],
+                .. printSections is null ? data.LostHighlights.Select(l => l.HighlightId) : printedRecords],
             Detail: printSections is null ? "consolidated" : "consolidated print: " + string.Join(",", printSections)));
         await session.CommitAsync();
     }

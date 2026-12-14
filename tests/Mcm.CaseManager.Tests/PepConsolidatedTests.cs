@@ -98,6 +98,9 @@ public sealed class PepConsolidatedTests
         }
 
         await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.AreEqual(1, await conn.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM audit.access_log WHERE user_id = @director AND action = 'access-denied' AND detail = 'pep consolidated print'",
+            new { director }), "A refused print is recorded.");
         var logged = (await conn.QueryAsync<(string Detail, Guid[] Ids)>(
             "SELECT detail, record_ids FROM audit.access_log WHERE user_id = @exporter AND action = 'export' AND record_type = 'pep_file'",
             new { exporter })).ToList();
