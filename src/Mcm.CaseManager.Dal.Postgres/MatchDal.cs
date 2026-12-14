@@ -35,8 +35,7 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
                    coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)') AS "Name",
                    p.birth_date AS "BirthDate", p.birth_year AS "BirthYear", p.merged_into IS NOT NULL AS "Merged",
                    p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AS "CanSee", mcm.is_team_person(p.id) AS "IsTeamPerson",
-                   p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id)
-                   AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = @userId AND u.person_id = p.id) AS "CanMerge"
+                   mcm.can_merge_person(@userId, p.id) AS "CanMerge"
               FROM mcm.person p WHERE p.id = ANY(@personIds)
             """, new { personIds, userId = s.UserId }, ct))).ToDictionary(p => p.Id);
         var cases = (await s.Connection.QueryAsync<CaseRow>(s.Command("""

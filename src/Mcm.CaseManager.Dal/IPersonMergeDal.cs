@@ -23,3 +23,9 @@ public sealed record MergePreviewData(MergePersonData PersonA, MergePersonData P
 public sealed record MergePersonData(
     Guid Id, string Name, DateTime? BirthDate, int? BirthYear, IReadOnlyList<string> OtherNames, int ContactMethods,
     IReadOnlyList<string> Cases, int Inquiries, int Files, bool HasUser, bool IsTeamPerson);
+
+/// <summary>Messages shared by the merge layers.</summary>
+public static class MergeMessages
+{
+    public const string CantMerge = "One of the records doesn't exist or was already merged, or you can't merge it: a Director merges only records they see in full, with every case and inquiry they are on, and never their own.";
+}

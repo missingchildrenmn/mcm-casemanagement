@@ -67,7 +67,7 @@ public partial class MergePreview : ReadOnlyBase<MergePreview>
         {
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "person", RecordIds: [personA, personB], Detail: "merge"));
             await session.CommitAsync();
-            throw new RecordNotFoundException("One of the records doesn't exist, was already merged, or you can't merge it.");
+            throw new RecordNotFoundException(MergeMessages.CantMerge);
         }
         LoadProperty(PersonAProperty, await personPortal.FetchChildAsync(data.PersonA));
         LoadProperty(PersonBProperty, await personPortal.FetchChildAsync(data.PersonB));

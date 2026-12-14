@@ -21,6 +21,25 @@ CREATE INDEX person_merge_kept_idx ON mcm.person_merge (kept_person_id);
 SELECT mcm.enable_standard_triggers('mcm.person_merge');
 REVOKE UPDATE, DELETE ON mcm.person_merge FROM mcm_app;
 
+-- PER-6: whether p_user may merge p_person into or with another record: a Director who sees it in
+-- full (never their own record), and every case and inquiry it is on, since a merge rewrites them.
+CREATE FUNCTION mcm.can_merge_person(p_user uuid, p_person uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog
+SET jit = off
+AS $$
+    SELECT mcm.user_has_role(p_user, 'director')
+       AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = p_person AND p.merged_into IS NULL)
+       AND mcm.can_see_person(p_user, p_person)
+       AND mcm.can_see_client_data(p_user, p_person)
+       AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = p_user AND u.person_id = p_person)
+       AND NOT EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.person_id = p_person AND NOT mcm.can_see_case(p_user, cp.case_id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.missing_person_profile mp WHERE mp.person_id = p_person AND NOT mcm.can_see_case(p_user, mp.case_id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.inquiry i WHERE i.caller_person_id = p_person AND NOT mcm.can_see_inquiry(p_user, i.id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.subject_person_id = p_person AND NOT mcm.can_see_inquiry(p_user, h.inquiry_id))
+$$;
+
 -- Two free-text values as one: the first, then the second when it adds something.
 CREATE FUNCTION mcm.merge_text(p_first text, p_second text)
 RETURNS text
@@ -55,27 +74,27 @@ DECLARE
     fk       record;
 BEGIN
     IF p_kept = p_merged THEN
-        RAISE EXCEPTION 'Choose two different records.' USING ERRCODE = 'check_violation';
+        RAISE EXCEPTION 'Choose two different records.' USING ERRCODE = 'MM001';
     END IF;
     -- Lock both, in a fixed order.
     PERFORM 1 FROM mcm.person WHERE id IN (p_kept, p_merged) ORDER BY id FOR UPDATE;
     SELECT * INTO v_kept FROM mcm.person WHERE id = p_kept;
     SELECT * INTO v_merged FROM mcm.person WHERE id = p_merged;
     IF v_kept.id IS NULL OR v_merged.id IS NULL OR v_kept.merged_into IS NOT NULL OR v_merged.merged_into IS NOT NULL THEN
-        RAISE EXCEPTION 'One of the records doesn''t exist or was already merged.' USING ERRCODE = 'no_data_found';
+        RAISE EXCEPTION 'One of the records doesn''t exist or was already merged.' USING ERRCODE = 'MM001';
     END IF;
     IF (SELECT count(*) FROM mcm.app_user WHERE person_id IN (p_kept, p_merged)) > 1 THEN
-        RAISE EXCEPTION 'Both records belong to app users: an Administrator must unlink one user first.' USING ERRCODE = 'check_violation';
+        RAISE EXCEPTION 'Both records belong to app users: an Administrator must unlink one user first.' USING ERRCODE = 'MM001';
     END IF;
     IF EXISTS (SELECT 1 FROM mcm.missing_person_profile a JOIN mcm.missing_person_profile b ON b.case_id = a.case_id
                 WHERE a.person_id = p_kept AND b.person_id = p_merged) THEN
-        RAISE EXCEPTION 'Both records have a missing-person profile on the same case: keep one profile first.' USING ERRCODE = 'check_violation';
+        RAISE EXCEPTION 'Both records have a missing-person profile on the same case: keep one profile first.' USING ERRCODE = 'MM001';
     END IF;
     IF EXISTS (SELECT 1 FROM mcm.case_participant a
                  JOIN mcm.case_participant b ON b.case_id = a.case_id AND b.role = a.role
                  JOIN mcm.background_finding f ON f.case_participant_id = b.id
                 WHERE a.person_id = p_kept AND b.person_id = p_merged) THEN
-        RAISE EXCEPTION 'Both records have the same part in a case and the merged one has background findings on it.' USING ERRCODE = 'check_violation';
+        RAISE EXCEPTION 'Both records have the same part in a case and the merged one has background findings on it.' USING ERRCODE = 'MM001';
     END IF;
 
     -- Only the pair's own possible connection is recorded with the merge.
@@ -83,6 +102,10 @@ BEGIN
                      WHERE m.id = p_candidate
                        AND least(m.person_a, m.person_b) = least(p_kept, p_merged)
                        AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged));
+
+    -- From here on the merged record is out of the match check: the triggers that the moves below
+    -- fire check the kept record, which must not be paired with the record it is absorbing.
+    UPDATE mcm.person SET merged_into = p_kept WHERE id = p_merged;
 
     -- Settle collisions with the kept person's own rows: what the merged row adds is folded into
     -- the kept one first, then the duplicate goes (the change log keeps it).
@@ -157,9 +180,19 @@ BEGIN
            interpreter_needed = v_kept.interpreter_needed OR v_merged.interpreter_needed,
            notes = nullif(concat_ws(E'\n\n', nullif(btrim(v_kept.notes), ''),
                                     CASE WHEN nullif(btrim(v_merged.notes), '') IS NOT NULL
-                                         THEN 'From the merged record: ' || btrim(v_merged.notes) END), '')
+                                         THEN 'From the merged record: ' || btrim(v_merged.notes) END,
+                                    -- What the two records disagreed on, so nothing is lost.
+                                    CASE WHEN (v_kept.birth_date IS NOT NULL OR v_kept.birth_year IS NOT NULL)
+                                              AND (v_merged.birth_date IS NOT NULL OR v_merged.birth_year IS NOT NULL)
+                                              AND coalesce(extract(year FROM v_kept.birth_date)::int, v_kept.birth_year)
+                                                  IS DISTINCT FROM coalesce(extract(year FROM v_merged.birth_date)::int, v_merged.birth_year)
+                                                  OR (v_kept.birth_date IS NOT NULL AND v_merged.birth_date IS NOT NULL
+                                                      AND v_kept.birth_date <> v_merged.birth_date)
+                                         THEN 'The merged record gave the birth date as '
+                                              || coalesce(to_char(v_merged.birth_date, 'YYYY-MM-DD'), 'about ' || v_merged.birth_year) || '.' END,
+                                    CASE WHEN v_kept.gender IS NOT NULL AND v_merged.gender IS NOT NULL AND v_kept.gender <> v_merged.gender
+                                         THEN 'The merged record gave the gender as ' || v_merged.gender || '.' END), '')
      WHERE id = p_kept;
-    UPDATE mcm.person SET merged_into = p_kept WHERE id = p_merged;
     -- Records merged into the merged one earlier now point at the kept one.
     UPDATE mcm.person SET merged_into = p_kept WHERE merged_into = p_merged;
 
@@ -180,7 +213,9 @@ BEGIN
                             WHERE (least(m.person_a, m.person_b) = least(p_kept, p_merged)
                                    AND greatest(m.person_a, m.person_b) = greatest(p_kept, p_merged))
                                OR (m.status = 'open' AND p_merged IN (m.person_a, m.person_b)));
-    -- The kept person, with everything they now have, is checked again (LINK-2).
+    -- Pairs the kept person now shares a case or inquiry with drop out (LINK-2), and the kept
+    -- person, with everything they now have, is checked again.
+    PERFORM mcm.settle_shared_pairs(p_kept);
     PERFORM mcm.check_person_matches(p_kept);
     RETURN v_id;
 END

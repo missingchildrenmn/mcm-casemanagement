@@ -107,6 +107,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             WITH rows AS ({RowsSql(k)}{teamFiles})
             SELECT c.id AS "Id", c.at AS "At", c.table_name AS "Table", c.record_id AS "RecordId", c.operation AS "Operation",
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
+                   -- PER-6: a change made to a record later merged into this one.
+                   CASE WHEN c.table_name = 'mcm.person' THEN c.record_id <> @id
+                        ELSE coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') <> @idText
+                             AND coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') = ANY(@idTexts) END AS "FromMerged",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.
                    CASE WHEN hide.caller THEN (c.old_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
                         -- LINK-4: only Directors see why cases are related.
@@ -128,7 +132,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                 children = k.Children, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new ChangeEntryData(r.Id, InquiryDal.Utc(r.At), r.Table, r.RecordId, r.Operation,
-            r.UserName, r.DbLogin, r.OldValues, r.NewValues))];
+            r.UserName, r.DbLogin, r.OldValues, r.NewValues, kind == HistoryKinds.Person && r.FromMerged == true))];
     }
 
     /// <summary>The record, and for a person the records merged into it (PER-6).</summary>
@@ -463,6 +467,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         public string DbLogin { get; set; } = string.Empty;
         public string? OldValues { get; set; }
         public string? NewValues { get; set; }
+        public bool? FromMerged { get; set; }
     }
 
     private sealed class AccessRow

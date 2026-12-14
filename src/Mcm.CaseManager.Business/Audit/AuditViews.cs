@@ -495,11 +495,11 @@ public static class HistoryText
         foreach (var e in entries)
         {
             var who = e.UserName ?? $"System ({e.DbLogin})";
-            var what = $"{AuditText.Operation(e.Operation)} {AuditText.Table(e.Table)}";
+            var what = $"{AuditText.Operation(e.Operation)} {AuditText.Table(e.Table)}{(e.FromMerged ? " (on the merged record)" : "")}";
             var oldValues = Parse(e.OldValues);
             var newValues = Parse(e.NewValues);
             var fields = (e.Operation == "delete" ? oldValues.Keys : newValues.Keys)
-                .Where(k => !Hidden.Contains(k) && k != ParentColumn(kind))
+                .Where(k => !Hidden.Contains(k) && (k != ParentColumn(kind) || Moved(e.Operation, oldValues, newValues, k)))
                 .OrderBy(k => k, StringComparer.Ordinal)
                 .ToList();
             var added = 0;
@@ -517,6 +517,11 @@ public static class HistoryText
         }
         return lines;
     }
+
+    /// <summary>A row moved to another parent (as a merge does, PER-6): the parent key is worth showing then.</summary>
+    private static bool Moved(string operation, Dictionary<string, JsonElement> oldValues, Dictionary<string, JsonElement> newValues, string key)
+        => operation == "update" && oldValues.TryGetValue(key, out var o) && newValues.TryGetValue(key, out var n)
+           && o.ToString() != n.ToString();
 
     /// <summary>Puts names in place of the ids <see cref="Lines"/> marked.</summary>
     public static string? Resolve(string? value, IReadOnlyDictionary<Guid, string> labels)

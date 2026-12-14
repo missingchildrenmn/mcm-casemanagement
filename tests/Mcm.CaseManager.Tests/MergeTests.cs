@@ -71,7 +71,9 @@ public sealed class MergeTests
             // The history of the kept record shows the merge and the merged record's own changes.
             var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, kept);
             Assert.IsTrue(history.Any(h => h.What.Contains("merge", StringComparison.OrdinalIgnoreCase)));
-            Assert.IsTrue(history.Any(h => h.What == "Added person" && h.Field == "Given name" && h.NewValue == "Rowen"));
+            Assert.IsTrue(history.Any(h => h.What == "Added person (on the merged record)" && h.Field == "Given name" && h.NewValue == "Rowen"),
+                "The merged record's own changes are marked as such.");
+            Assert.IsTrue(history.Any(h => h.What == "Added person" && h.Field == "Given name" && h.NewValue == "Rowan"));
 
             // A second merge of the same record is refused.
             var other = await TestData.CreatePersonAsync("Rowan", Unique("Other"));
@@ -190,5 +192,24 @@ public sealed class MergeTests
                 await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(stranger, own, "Synthetic", (Guid?)null));
         }
         Assert.IsNull(await ScalarAsync<Guid?>("SELECT merged_into FROM mcm.person WHERE id = @own", new { own }));
+
+        // A record on a case the Director can't see (here one they take part in, TEAM-11) isn't theirs to merge.
+        var subject = await TestData.CreatePersonAsync("Sasha", Unique("Hidden"));
+        var duplicate = await TestData.CreatePersonAsync("Sasha", Unique("Hidden"));
+        var hiddenCase = await CaseWithAsync(subject, await TestData.CreateUserAsync("case_worker"));
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@hiddenCase, @own, 'reporting_party')", new { hiddenCase, own }));
+            await s.CommitAsync();
+        }
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<MergePreview>().PortalFetchAsync(subject, duplicate));
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(duplicate, subject, "Synthetic", (Guid?)null));
+        }
+        Assert.IsNull(await ScalarAsync<Guid?>("SELECT merged_into FROM mcm.person WHERE id = @subject", new { subject }));
     }
 }

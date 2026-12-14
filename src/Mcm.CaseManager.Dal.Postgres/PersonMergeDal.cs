@@ -7,14 +7,11 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// <summary>Merging two person records (PER-6). Directors only; the work is mcm.merge_people.</summary>
 public sealed class PersonMergeDal(DbSessionFactory sessions) : IPersonMergeDal
 {
-    /// <summary>Who may merge these two: a Director who sees both records in full, neither their own.</summary>
-    private const string MayMergeSql = """
-        mcm.user_has_role(@userId, 'director')
-        AND (SELECT bool_and(p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id))
-               FROM mcm.person p WHERE p.id IN (@a, @b)) IS TRUE
-        AND (SELECT count(*) FROM mcm.person WHERE id IN (@a, @b)) = 2
-        AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = @userId AND u.person_id IN (@a, @b))
-        """;
+    /// <summary>Who may merge these two: see mcm.can_merge_person.</summary>
+    private const string MayMergeSql = "mcm.can_merge_person(@userId, @a) AND mcm.can_merge_person(@userId, @b)";
+
+    /// <summary>The SQLSTATE of the refusals mcm.merge_people raises itself.</summary>
+    private const string MergeRefused = "MM001";
 
     public async Task<MergePreviewData?> PreviewAsync(Guid personA, Guid personB, CancellationToken ct = default)
     {
@@ -61,7 +58,7 @@ public sealed class PersonMergeDal(DbSessionFactory sessions) : IPersonMergeDal
             throw new ChangeRefusedException("Choose two different records.");
         await using var s = await sessions.BeginAsync(ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {MayMergeSql}", new { a = keptId, b = mergedId, userId = s.UserId }, ct)))
-            throw new RecordNotFoundException("One of the records doesn't exist, was already merged, or you can't merge it.");
+            throw new RecordNotFoundException(MergeMessages.CantMerge);
         try
         {
             var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
@@ -70,7 +67,7 @@ public sealed class PersonMergeDal(DbSessionFactory sessions) : IPersonMergeDal
             await s.CommitAsync(ct);
             return id;
         }
-        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.CheckViolation or PostgresErrorCodes.NoDataFound)
+        catch (PostgresException ex) when (ex.SqlState == MergeRefused)
         {
             throw new ChangeRefusedException(ex.MessageText);
         }
