@@ -32,6 +32,58 @@ public sealed class SyntheticDataTests
         Assert.Contains("Refusing", ex.Message);
     }
 
+    /// <summary>
+    /// Managed servers (Azure) refuse a custom database setting, so bootstrap-managed.sql keeps the
+    /// environment in public.mcm_environment; the database setting still wins when there is one.
+    /// </summary>
+    [TestMethod]
+    public async Task TheEnvironmentComesFromTheTableWhenTheDatabaseHasNoSetting()
+    {
+        var database = "mcm_tbl_" + Guid.NewGuid().ToString("N")[..8];
+        await TestDatabase.BootstrapAsync(TestDatabase.AdminConnectionString, database, "production", createRoles: false);
+        var appConnection = TestDatabase.ConnectionStringFor(database, "mcm_app", TestDatabase.AppPassword);
+
+        await using (var admin = new NpgsqlConnection(TestDatabase.AdminConnectionString))
+        {
+            await admin.OpenAsync();
+            await admin.ExecuteAsync($"ALTER DATABASE {database} RESET mcm.environment");
+        }
+        await using (var dataSource = NpgsqlDataSource.Create(appConnection))
+            Assert.IsNull(await DatabaseInfo.GetEnvironmentAsync(dataSource));
+
+        await using (var owner = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(TestDatabase.AdminConnectionString) { Database = database }.ConnectionString))
+        {
+            await owner.OpenAsync();
+            await owner.ExecuteAsync("""
+                SET ROLE mcm_owner;
+                CREATE TABLE public.mcm_environment (
+                    one  boolean PRIMARY KEY DEFAULT true CHECK (one),
+                    name text NOT NULL CHECK (name IN ('development', 'test', 'pilot', 'production')));
+                INSERT INTO public.mcm_environment (name) VALUES ('test');
+                REVOKE ALL ON public.mcm_environment FROM PUBLIC;
+                GRANT SELECT ON public.mcm_environment TO mcm_app;
+                RESET ROLE;
+                """);
+        }
+        await using (var dataSource = NpgsqlDataSource.Create(appConnection))
+        {
+            Assert.AreEqual("test", await DatabaseInfo.GetEnvironmentAsync(dataSource));
+            // The application's login can read it but not change it.
+            await using var connection = await dataSource.OpenConnectionAsync();
+            await Assert.ThrowsAsync<PostgresException>(() =>
+                connection.ExecuteAsync("UPDATE public.mcm_environment SET name = 'production'"));
+        }
+
+        await using (var admin = new NpgsqlConnection(TestDatabase.AdminConnectionString))
+        {
+            await admin.OpenAsync();
+            await admin.ExecuteAsync($"ALTER DATABASE {database} SET mcm.environment = 'pilot'");
+        }
+        await using (var dataSource = NpgsqlDataSource.Create(appConnection))
+            Assert.AreEqual("pilot", await DatabaseInfo.GetEnvironmentAsync(dataSource));
+    }
+
     [TestMethod]
     public async Task TheGeneratorFillsAnEmptyTestDatabaseOnce()
     {

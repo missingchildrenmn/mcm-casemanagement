@@ -15,6 +15,10 @@ public static class DatabaseInfo
     /// Reads the value stored on the database itself (ALTER DATABASE ... SET), not
     /// <c>current_setting</c>: a session can override a setting with SET or a connection string's
     /// <c>Options=-c ...</c>, and that must not turn a production database into a "test" one.
+    /// Managed servers without a superuser (Azure Database for PostgreSQL) refuse to store a
+    /// custom setting on a database; there the bootstrap writes it to the one-row table
+    /// <c>public.mcm_environment</c> instead, owned by mcm_owner and only readable by mcm_app
+    /// (deploy/db/bootstrap-managed.sql). The database setting wins when both exist.
     /// </summary>
     public static async Task<string?> GetEnvironmentAsync(NpgsqlConnection connection, CancellationToken ct = default)
     {
@@ -29,6 +33,12 @@ public static class DatabaseInfo
                AND s.setrole = 0
                AND c LIKE 'mcm.environment=%'
             """, cancellationToken: ct));
+        if (value is null && await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+                "SELECT to_regclass('public.mcm_environment') IS NOT NULL", cancellationToken: ct)))
+        {
+            value = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT nullif(name, '') FROM public.mcm_environment", cancellationToken: ct));
+        }
         return value?.Trim().ToLowerInvariant();
     }
 
