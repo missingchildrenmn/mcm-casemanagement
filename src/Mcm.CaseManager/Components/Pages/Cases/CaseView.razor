@@ -62,6 +62,12 @@ else
             <strong>No signed consent:</strong> no search assistance, flyers, alerts or social media.
         </div>
     }
+    else if (m.ServicesWithoutConsent.Length > 0)
+    {
+        <div class="alert alert-warning consent-notice" role="note">
+            <strong>No signed consent for:</strong> @m.ServicesWithoutConsent.
+        </div>
+    }
 
     <dl class="person-details">
         <dt>Category</dt>

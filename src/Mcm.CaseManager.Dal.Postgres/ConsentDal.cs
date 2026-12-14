@@ -32,7 +32,9 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                             WHERE cp.case_id = @caseId AND cp.role = 'subject' AND mcm.subject_is_adult(@caseId, cp.person_id)
                               AND NOT EXISTS (SELECT 1 FROM mcm.consent k
                                                WHERE k.case_id = @caseId AND k.subject_person_id = cp.person_id
-                                                 AND mcm.consent_is_current(k.id))) AS "AdultNeedsConsent"
+                                                 AND mcm.consent_is_current(k.id))) AS "AdultNeedsConsent",
+                   coalesce((SELECT array_agg(cs.name ORDER BY cs.sort_order, cs.name) FROM mcm.consent_service cs
+                              WHERE NOT cs.retired AND NOT mcm.case_has_consent(@caseId, cs.id)), '{}') AS "Uncovered"
              WHERE mcm.can_see_case(@userId, @caseId)
             """, new { caseId, userId = s.UserId }, ct));
         if (flags is null)
@@ -41,11 +43,11 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             return null;
         }
         var rows = await s.Connection.QueryAsync<SummaryRow>(s.Command(
-            SummarySql + " WHERE k.case_id = @caseId ORDER BY k.withdrawn_at IS NOT NULL, k.signed_on DESC, k.id DESC",
+            SummarySql + " WHERE k.case_id = @caseId ORDER BY k.withdrawn_at IS NOT NULL, NOT mcm.consent_is_current(k.id), k.signed_on DESC, k.id DESC",
             new { caseId }, ct));
         await s.CommitAsync(ct);
         var list = rows.Select(r => r.ToData()).ToList();
-        return new CaseConsentsData(list, list.Any(c => c.IsCurrent), flags.AdultNeedsConsent);
+        return new CaseConsentsData(list, list.Any(c => c.IsCurrent), flags.AdultNeedsConsent, flags.Uncovered);
     }
 
     public async Task<ConsentData?> GetAsync(Guid consentId, CancellationToken ct = default)
@@ -80,6 +82,11 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             return null;
         }
         var choices = await ChoicesAsync(s, row.CaseId, row.CaseNumber, ct);
+        // A withdrawn form's people may have left the case since: it still shows who they were.
+        if (!choices.Subjects.Any(p => p.PersonId == row.SubjectPersonId))
+            choices = choices with { Subjects = [.. choices.Subjects, new ConsentPersonChoice(row.SubjectPersonId, row.SubjectName, null, row.SubjectIsAdult)] };
+        if (!choices.Signers.Any(p => p.PersonId == row.SignedByPersonId))
+            choices = choices with { Signers = [.. choices.Signers, new ConsentPersonChoice(row.SignedByPersonId, row.SignedByName, null, false)] };
         await s.CommitAsync(ct);
         return new ConsentData(row.Id, row.CaseId, row.CaseNumber, row.SubjectPersonId, row.SubjectName, row.SignedByPersonId,
             row.SignedByName, row.Authority, row.AuthorityNote, DateOnly.FromDateTime(row.SignedOn), row.Notes, row.ServiceIds,
@@ -129,6 +136,9 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                    verified_at = CASE WHEN subject_person_id = @SubjectPersonId AND signed_by_person_id = @SignedByPersonId
                                            AND authority = @Authority AND authority_note IS NOT DISTINCT FROM @AuthorityNote
                                       THEN verified_at END,
+                   verified_as_adult = CASE WHEN subject_person_id = @SubjectPersonId AND signed_by_person_id = @SignedByPersonId
+                                                 AND authority = @Authority AND authority_note IS NOT DISTINCT FROM @AuthorityNote
+                                            THEN verified_as_adult ELSE false END,
                    subject_person_id = @SubjectPersonId, signed_by_person_id = @SignedByPersonId, authority = @Authority,
                    authority_note = @AuthorityNote, signed_on = @SignedOn::date, notes = @Notes
              WHERE id = @Id AND case_id = @CaseId AND xmin::text::bigint = @Version
@@ -149,7 +159,8 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         var state = await s.Connection.QuerySingleAsync<VerifyRow>(s.Command("""
             SELECT mcm.subject_is_adult(k.case_id, k.subject_person_id) AS "IsAdult", k.authority AS "Authority",
                    EXISTS (SELECT 1 FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id) AS "HasFiles",
-                   k.verified_at IS NOT NULL AS "Verified",
+                   k.verified_at IS NOT NULL
+                   AND (k.verified_as_adult OR NOT mcm.subject_is_adult(k.case_id, k.subject_person_id)) AS "Verified",
                    EXISTS (SELECT 1 FROM mcm.case_participant cp
                             WHERE cp.case_id = k.case_id AND cp.person_id = k.subject_person_id AND cp.role = 'subject') AS "IsSubject"
               FROM mcm.consent k WHERE k.id = @consentId
@@ -163,8 +174,8 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         if (state.IsAdult && !state.HasFiles)
             throw new ChangeRefusedException("Attach the documents that show the signer's legal authority first (CASE-20).");
         await s.Connection.ExecuteAsync(s.Command(
-            "UPDATE mcm.consent SET verified_by = @userId, verified_at = now() WHERE id = @consentId",
-            new { consentId, userId = s.UserId }, ct));
+            "UPDATE mcm.consent SET verified_by = @userId, verified_at = now(), verified_as_adult = @adult WHERE id = @consentId",
+            new { consentId, userId = s.UserId, adult = state.IsAdult }, ct));
         await s.CommitAsync(ct);
     }
 
@@ -224,6 +235,11 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
     /// <summary>The form is for a subject of the case and signed by someone else on the case; an adult needs a legal authority (CASE-20).</summary>
     private static async Task CheckPeopleAsync(DbSession s, ConsentUpdate c, CancellationToken ct)
     {
+        // Held until the form is saved, so removing either person waits for it (and then sees it).
+        await s.Connection.ExecuteAsync(s.Command("""
+            SELECT 1 FROM mcm.case_participant
+             WHERE case_id = @CaseId AND person_id IN (@SubjectPersonId, @SignedByPersonId) FOR SHARE
+            """, c, ct));
         var check = await s.Connection.QuerySingleAsync<PeopleRow>(s.Command("""
             SELECT EXISTS (SELECT 1 FROM mcm.case_participant WHERE case_id = @CaseId AND person_id = @SubjectPersonId AND role = 'subject') AS "IsSubject",
                    EXISTS (SELECT 1 FROM mcm.case_participant WHERE case_id = @CaseId AND person_id = @SignedByPersonId AND role <> 'subject') AS "SignerOnCase",
@@ -299,6 +315,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
     private sealed class FlagsRow
     {
         public bool AdultNeedsConsent { get; set; }
+        public string[] Uncovered { get; set; } = [];
     }
 
     private sealed class SummaryRow

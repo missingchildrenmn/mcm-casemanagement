@@ -101,6 +101,8 @@ public sealed class ConsentTests
         c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
         Assert.IsTrue(c.HasCurrentConsent);
         Assert.IsTrue(c.Consents.Single().IsCurrent, "A minor's form counts once signed.");
+        StringAssert.Contains(c.ServicesWithoutConsent, "Search assistance", "The notice names what is still not covered.");
+        Assert.DoesNotContain("Flyers", c.ServicesWithoutConsent);
         // While the form stands, its person stays a subject and its signer stays on the case.
         foreach (var person in new[] { subject, parent })
         {

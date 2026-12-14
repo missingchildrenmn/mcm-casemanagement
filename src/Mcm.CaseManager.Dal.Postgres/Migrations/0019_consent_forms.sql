@@ -50,6 +50,9 @@ CREATE TABLE mcm.consent (
     recorded_by         uuid REFERENCES mcm.app_user (id),
     verified_by         uuid REFERENCES mcm.app_user (id),
     verified_at         timestamptz,
+    -- Checked as an adult's form, with the legal documents (CASE-20): a check made while the
+    -- person counted as a minor doesn't carry over if they turn out to be an adult.
+    verified_as_adult   boolean NOT NULL DEFAULT false,
     withdrawn_at        timestamptz,
     withdrawn_by        uuid REFERENCES mcm.app_user (id),
     withdrawal_note     text,
@@ -58,6 +61,7 @@ CREATE TABLE mcm.consent (
     updated_at          timestamptz NOT NULL,
     updated_by          uuid,
     CHECK ((verified_by IS NULL) = (verified_at IS NULL)),
+    CHECK (verified_by IS NOT NULL OR NOT verified_as_adult),
     CHECK (withdrawn_at IS NOT NULL OR (withdrawn_by IS NULL AND withdrawal_note IS NULL)),
     CHECK (authority <> 'other' OR btrim(coalesce(authority_note, '')) <> '')
 );
@@ -113,7 +117,7 @@ AS $$
                AND EXISTS (SELECT 1 FROM mcm.case_participant cp
                             WHERE cp.case_id = k.case_id AND cp.person_id = k.subject_person_id AND cp.role = 'subject')
                AND (NOT mcm.subject_is_adult(k.case_id, k.subject_person_id)
-                    OR (k.authority <> 'parent' AND k.verified_by IS NOT NULL
+                    OR (k.authority <> 'parent' AND k.verified_by IS NOT NULL AND k.verified_as_adult
                         AND EXISTS (SELECT 1 FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id)))
           FROM mcm.consent k WHERE k.id = p_consent), false)
 $$;

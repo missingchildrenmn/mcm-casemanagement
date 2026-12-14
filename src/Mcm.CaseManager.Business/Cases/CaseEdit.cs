@@ -68,8 +68,11 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     /// <summary>A current signed consent form is on file (CASE-28).</summary>
     public partial bool HasCurrentConsent { get; private set; }
 
-    /// <summary>A subject is an adult and no current form for an adult subject is on file (CASE-21).</summary>
+    /// <summary>An adult subject has no current form of their own on file (CASE-21).</summary>
     public partial bool AdultNeedsConsent { get; private set; }
+
+    /// <summary>The services no current form covers, by name, separated by commas (CASE-28); empty when all are covered.</summary>
+    public partial string ServicesWithoutConsent { get; private set; }
 
     public bool IsOpen => Status == "open";
 
@@ -124,6 +127,7 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         LoadProperty(ConsentsProperty, await consentsPortal.FetchChildAsync(consents.Consents));
         LoadProperty(HasCurrentConsentProperty, consents.HasCurrent);
         LoadProperty(AdultNeedsConsentProperty, consents.AdultNeedsConsent);
+        LoadProperty(ServicesWithoutConsentProperty, string.Join(", ", consents.ServicesWithoutConsent));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
         // The participants' names show too: it shows in each person's access report.
         if (participants.Count > 0)

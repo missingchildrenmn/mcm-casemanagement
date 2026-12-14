@@ -317,6 +317,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.screening_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.incident_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.milestone_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.consent_service WHERE id = ANY(@ids)
+            UNION ALL SELECT k.id, mcm.team_record_label('consent', k.id) FROM mcm.consent k
+                       WHERE k.id = ANY(@ids) AND mcm.can_see_case(@userId, k.case_id)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
                         FROM (SELECT id, 'training' AS kind FROM mcm.person_training WHERE id = ANY(@ids)
                               UNION ALL SELECT id, 'screening' FROM mcm.person_screening WHERE id = ANY(@ids)

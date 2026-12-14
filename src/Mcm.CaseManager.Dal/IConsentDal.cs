@@ -61,8 +61,10 @@ public static class ConsentAuthorities
 }
 
 /// <param name="HasCurrent">A current form is on file (CASE-28).</param>
-/// <param name="AdultNeedsConsent">A subject is an adult and no current form for an adult subject is on file (CASE-21).</param>
-public sealed record CaseConsentsData(IReadOnlyList<ConsentSummaryData> Consents, bool HasCurrent, bool AdultNeedsConsent);
+/// <param name="AdultNeedsConsent">An adult subject has no current form of their own on file (CASE-21).</param>
+/// <param name="ServicesWithoutConsent">The services still offered that no current form covers (CASE-28).</param>
+public sealed record CaseConsentsData(IReadOnlyList<ConsentSummaryData> Consents, bool HasCurrent, bool AdultNeedsConsent,
+    IReadOnlyList<string> ServicesWithoutConsent);
 
 /// <param name="IsCurrent">Counts for the services it covers (CASE-28).</param>
 /// <param name="SubjectIsAdult">The person it is for is an adult (CASE-18), so it needs documents and a check (CASE-20).</param>

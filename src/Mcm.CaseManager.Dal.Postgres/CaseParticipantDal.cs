@@ -342,6 +342,9 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     /// <param name="newRole">The role being saved, or null when the participant is being removed.</param>
     private static async Task EnsureKeepsConsentPeopleAsync(DbSession s, Guid caseId, Guid participantId, string? newRole, CancellationToken ct)
     {
+        // Waits for a form being saved with this person, then sees it.
+        await s.Connection.ExecuteAsync(s.Command(
+            "SELECT 1 FROM mcm.case_participant WHERE id = @participantId AND case_id = @caseId FOR UPDATE", new { participantId, caseId }, ct));
         var row = await s.Connection.QuerySingleOrDefaultAsync<ConsentPeopleRow>(s.Command("""
             SELECT cp.role AS "Role",
                    EXISTS (SELECT 1 FROM mcm.consent k WHERE k.case_id = cp.case_id AND k.subject_person_id = cp.person_id

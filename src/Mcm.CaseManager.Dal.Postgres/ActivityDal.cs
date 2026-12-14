@@ -139,7 +139,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT id AS "Id", name AS "Name", NULL::text AS "Code" FROM mcm.activity_type
-             WHERE NOT retired ORDER BY sort_order, name
+             -- For inquiries: a type that needs signed consent is recorded only on a case (CASE-28).
+             WHERE NOT retired AND consent_service_id IS NULL ORDER BY sort_order, name
             """, null, ct));
         await s.CommitAsync(ct);
         return [.. rows];
@@ -185,14 +186,15 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
 
     /// <summary>
     /// An activity whose type belongs to a service needing consent (search assistance) is
-    /// recorded only on a case with a current signed consent form covering it (CASE-28).
+    /// recorded only on a case with a current signed consent form covering it (CASE-28). A
+    /// service the Administrator has retired no longer needs consent.
     /// </summary>
     private static async Task EnsureConsentAsync(DbSession s, Guid? caseId, Guid typeId, CancellationToken ct)
     {
         var service = await s.Connection.QuerySingleOrDefaultAsync<ServiceRow>(s.Command("""
             SELECT cs.id AS "Id", cs.name AS "Name"
               FROM mcm.activity_type t
-              JOIN mcm.consent_service cs ON cs.id = t.consent_service_id
+              JOIN mcm.consent_service cs ON cs.id = t.consent_service_id AND NOT cs.retired
              WHERE t.id = @typeId
             """, new { typeId }, ct));
         if (service is null)
@@ -207,10 +209,9 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             """, new { caseId, serviceId = service.Id }, ct))).Any();
         if (covered)
             return;
-        var check = new ConsentCheckRow { Service = service.Name };
         throw new ChangeRefusedException(caseId is null
-            ? $"{check.Service} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
-            : $"No signed consent form covering {check.Service.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
+            ? $"{service.Name} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
+            : $"No signed consent form covering {service.Name.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
     }
 
     private sealed class ServiceRow
@@ -225,10 +226,6 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public Guid TypeId { get; set; }
     }
 
-    private sealed class ConsentCheckRow
-    {
-        public string Service { get; set; } = string.Empty;
-    }
 
     private sealed class InsertRow
     {

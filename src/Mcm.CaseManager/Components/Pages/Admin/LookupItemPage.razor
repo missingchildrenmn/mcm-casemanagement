@@ -103,9 +103,16 @@ else
         {
             // Services still offered, and the one this entry already names even if retired since.
             var current = vm.Model.ConsentServiceId;
-            var list = await ListPortal.PortalFetchAsync(LookupLists.ConsentServices);
-            services = [.. list.Where(x => !x.Retired || x.Id.ToString() == current)
-                .Select(x => (x.Id.ToString(), x.Retired ? $"{x.Name} (retired)" : x.Name))];
+            try
+            {
+                var list = await ListPortal.PortalFetchAsync(LookupLists.ConsentServices);
+                services = [.. list.Where(x => !x.Retired || x.Id.ToString() == current)
+                    .Select(x => (x.Id.ToString(), x.Retired ? $"{x.Name} (retired)" : x.Name))];
+            }
+            catch (DataPortalException ex)
+            {
+                loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            }
         }
     }
 
