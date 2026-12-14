@@ -175,7 +175,32 @@ public sealed class MatchTests
                 "INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@y, 'phone', @p)", new { y, p = phone + "1" }));
             await s.CommitAsync();
             Assert.IsNull(await FindAsync(director, x, y));
+            await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+            Assert.AreEqual(0L, await conn.ExecuteScalarAsync<long>(
+                "SELECT count(*) FROM mcm.match_candidate WHERE least(person_a, person_b) = least(@x, @y) AND greatest(person_a, person_b) = greatest(@x, @y)",
+                new { x, y }), "It isn't raised at all.");
         }
+
+        // A pair raised before the two meet on one case leaves the review, its alerts marked read.
+        var family2 = Unique("Laterjoin");
+        var phone2 = UniquePhone();
+        var first = await TestData.CreatePersonAsync("Avery", family2, phones: [phone2]);
+        var second = await TestData.CreatePersonAsync("Avery", family2, phones: [phone2]);
+        var raised = await FindAsync(director, first, second);
+        Assert.IsNotNull(raised);
+        Assert.AreEqual(1, await AlertsAsync(director, raised.Id));
+        var together = await CaseWithAsync(first, lead);
+        await using (var host = HostFor(await SignInAsync(lead)))
+        {
+            var p = await host.GetDataPortal<CaseParticipantEdit>().PortalCreateAsync(together);
+            p.PersonId = second;
+            p.Role = ParticipantRoles.Relative;
+            _ = await p.SaveAsync();
+        }
+        Assert.IsNull(await FindAsync(director, first, second));
+        await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            Assert.AreEqual(0L, await conn.ExecuteScalarAsync<long>(
+                "SELECT count(*) FROM mcm.alert WHERE user_id = @director AND record_id = @id AND read_at IS NULL", new { director, id = raised.Id }));
     }
 
     [TestMethod]

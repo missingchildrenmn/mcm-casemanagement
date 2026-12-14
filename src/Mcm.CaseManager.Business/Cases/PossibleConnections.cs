@@ -128,7 +128,9 @@ public static class MatchText
             "age" => "about the same age",
             _ => m,
         }).ToList();
-        parts.Add(nameSimilarity >= 0.9 ? "same name" : nameSimilarity >= 0.6 ? "name similar" : "name somewhat similar");
+        // Stored as a real: compare at that precision, so 0.9 counts as 0.9.
+        var similarity = (float)nameSimilarity;
+        parts.Add(similarity >= 0.9f ? "same name" : similarity >= 0.6f ? "name similar" : "name somewhat similar");
         return string.Join("; ", parts);
     }
 

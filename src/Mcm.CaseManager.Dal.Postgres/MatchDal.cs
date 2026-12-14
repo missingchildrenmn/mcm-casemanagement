@@ -77,6 +77,8 @@ public sealed class MatchDal(DbSessionFactory sessions, IRelatedCaseDal related)
     public async Task DecideRelatedAsync(Guid candidateId, Guid caseId, Guid otherCaseId, string reason, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(reason);
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ChangeRefusedException("Give the reason the cases are related.");
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
         // One case of each person.

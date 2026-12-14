@@ -61,7 +61,8 @@ public sealed partial class NightlyMatchCheck(NpgsqlDataSource dataSource, TimeP
             LogRun(logger, raised);
             return raised;
         }
-        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or TimeoutException)
+        // Whatever goes wrong, one failed night never stops the app.
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFailed(logger, ex.GetType().Name);
             return null;

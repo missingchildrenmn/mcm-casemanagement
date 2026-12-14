@@ -130,18 +130,16 @@ DECLARE
     r       record;
     v_id    uuid;
     v_raise boolean;
-    v_status text;
-    v_known  text[];
     v_count integer := 0;
 BEGIN
-    FOR r IN SELECT * FROM mcm.match_people(p_person) LOOP
+    -- In a fixed order, so two checks lock shared pairs in the same order.
+    FOR r IN SELECT * FROM mcm.match_people(p_person) ORDER BY other LOOP
         CONTINUE WHEN mcm.people_share_record(p_person, r.other);
         v_raise := false;
         v_id := NULL;
-        SELECT m.id, m.status, m.matched_on INTO v_id, v_status, v_known
+        SELECT m.id INTO v_id
           FROM mcm.match_candidate m
-         WHERE m.person_a = least(p_person, r.other) AND m.person_b = greatest(p_person, r.other)
-           FOR UPDATE;
+         WHERE m.person_a = least(p_person, r.other) AND m.person_b = greatest(p_person, r.other);
         IF v_id IS NULL THEN
             -- Another transaction may be adding the same pair: whoever inserts it raises it.
             INSERT INTO mcm.match_candidate (person_a, person_b, score, name_similarity, matched_on)
@@ -149,18 +147,20 @@ BEGIN
             ON CONFLICT (person_a, person_b) DO NOTHING
             RETURNING id INTO v_id;
             v_raise := v_id IS NOT NULL;
-        ELSIF NOT (r.matched_on <@ v_known) THEN
+        ELSE
             -- Something new matched: keep it, and a "not the same person" pair opens again (LINK-3).
-            v_raise := v_status = 'not_same';
+            -- Only then is the row touched (and locked), so a person's every save doesn't fill the
+            -- change log or wait on other checks.
             UPDATE mcm.match_candidate
                SET score = r.score, name_similarity = r.name_similarity, last_found_at = now(),
-                   matched_on = ARRAY(SELECT DISTINCT x FROM unnest(v_known || r.matched_on) x ORDER BY x),
-                   status = CASE WHEN v_raise THEN 'open' ELSE status END,
-                   decided_by = CASE WHEN v_raise THEN NULL ELSE decided_by END,
-                   decided_at = CASE WHEN v_raise THEN NULL ELSE decided_at END
-             WHERE id = v_id;
+                   matched_on = ARRAY(SELECT DISTINCT x FROM unnest(matched_on || r.matched_on) x ORDER BY x),
+                   status = CASE WHEN status = 'not_same' THEN 'open' ELSE status END,
+                   decided_by = CASE WHEN status = 'not_same' THEN NULL ELSE decided_by END,
+                   decided_at = CASE WHEN status = 'not_same' THEN NULL ELSE decided_at END
+             WHERE id = v_id AND NOT (r.matched_on <@ matched_on)
+            RETURNING old.status = 'not_same' INTO v_raise;
+            v_raise := coalesce(v_raise, false);
         END IF;
-        -- An unchanged known pair isn't touched, so a person's every save doesn't fill the change log.
         IF v_raise THEN
             v_count := v_count + 1;
             -- LINK-2, LINK-6: to Directors only, never to one who is either person.
@@ -173,6 +173,20 @@ BEGIN
     END LOOP;
     RETURN v_count;
 END
+$$;
+
+-- Once two people of an open pair are on one case or inquiry together, the pair is that record's
+-- team's to see: it leaves the review, and the Directors' alerts about it are marked read.
+CREATE FUNCTION mcm.settle_shared_pairs(p_person uuid)
+RETURNS void
+LANGUAGE sql
+SET search_path = pg_catalog
+AS $$
+    UPDATE mcm.alert a SET read_at = now()
+     WHERE a.kind = 'possible_match' AND a.read_at IS NULL
+       AND a.record_id IN (SELECT m.id FROM mcm.match_candidate m
+                            WHERE m.status = 'open' AND p_person IN (m.person_a, m.person_b)
+                              AND mcm.people_share_record(m.person_a, m.person_b))
 $$;
 
 -- Every person who isn't merged away, in one transaction (the app's nightly run instead checks one
@@ -208,11 +222,16 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'inquiry' THEN
         IF NEW.caller_person_id IS NOT NULL THEN
             PERFORM mcm.check_person_matches(NEW.caller_person_id);
+            PERFORM mcm.settle_shared_pairs(NEW.caller_person_id);
         END IF;
     ELSIF TG_TABLE_NAME = 'inquiry_help_request' THEN
         IF NEW.subject_person_id IS NOT NULL THEN
             PERFORM mcm.check_person_matches(NEW.subject_person_id);
+            PERFORM mcm.settle_shared_pairs(NEW.subject_person_id);
         END IF;
+    ELSIF TG_TABLE_NAME = 'case_participant' THEN
+        PERFORM mcm.check_person_matches(NEW.person_id);
+        PERFORM mcm.settle_shared_pairs(NEW.person_id);
     ELSE
         PERFORM mcm.check_person_matches(NEW.person_id);
     END IF;
