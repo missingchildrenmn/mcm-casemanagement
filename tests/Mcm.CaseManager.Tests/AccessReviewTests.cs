@@ -64,12 +64,34 @@ public sealed class AccessReviewTests
         StringAssert.Contains(csv, "\r\nWhen,Whose access,What,Changed by\r\n");
         StringAssert.Contains(csv, $"\"Given Export permission\",\"{adminName}\"");
         Assert.AreEqual("Added an authenticator app", AccessChangeInfo.Describe("second-step-added", "authenticator_app"));
-
+        var onlyExport = new Mcm.CaseManager.Dal.AccessReviewUserData(Guid.NewGuid(), "x", true, ["export"], ["google"], true, false,
+            DateTimeOffset.UtcNow, 1, [], 0);
+        Assert.AreEqual("No roles", string.Join("; ", AccessReviewUserInfo.ConcernsFor(onlyExport, DateTimeOffset.UtcNow)));
         // Logged as a report naming the cases it listed.
         await using var conn = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString);
         Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND action = 'report' AND @open = ANY(record_ids) AND detail LIKE 'access review %')",
             new { director, open }));
+    }
+
+    [TestMethod]
+    public async Task AResetIsListedOnceEvenWhenSetupWasStillOpen()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var admin = await TestData.CreateUserAsync("administrator");
+        var user = await TestData.CreateUserAsync("intake");
+        // Test users start with setup open; the Administrator's reset then changes no column,
+        // and the Directors' alerts (one each) are what records it.
+        await using (var s = await TestDatabase.SessionsFor(admin).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET second_factor_setup_open = true WHERE id = @user", new { user }));
+            await s.Connection.ExecuteAsync(s.Command("SELECT mcm.raise_alert('director', 'second_factor_reset', 'user', @user)", new { user }));
+            await s.CommitAsync();
+        }
+        await using var host = HostFor(await SignInAsync(director));
+        var review = await host.GetDataPortal<AccessReview>().PortalFetchAsync(Today.AddDays(-1), Today, false);
+        Assert.AreEqual(1, review.Changes.Count(c => c.UserId == user && c.What == "Second step reset"));
+
     }
 
     [TestMethod]

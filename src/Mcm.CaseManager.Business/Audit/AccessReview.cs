@@ -114,9 +114,8 @@ public partial class AccessReviewUserInfo : ReadOnlyBase<AccessReviewUserInfo>
         LoadProperty(RoleNamesProperty, roles.Count == 0 ? "None" : string.Join(", ", roles));
         LoadProperty(AccountsProperty, data.Providers.Count == 0 ? "None"
             : string.Join(", ", data.Providers.GroupBy(p => p).Select(g => ProviderName(g.Key) + (g.Count() > 1 ? $" ({g.Count()})" : ""))));
-        LoadProperty(SecondStepProperty, data.SecondFactorSetupOpen
-            ? (data.HasSecondFactor ? "Reset: must set up again" : "Not set up yet")
-            : data.HasSecondFactor ? "Set up" : "None");
+        // A reset removes every second step and reopens setup, so a reset user reads as new.
+        LoadProperty(SecondStepProperty, data.SecondFactorSetupOpen ? "Not set up yet" : data.HasSecondFactor ? "Set up" : "None");
         LoadProperty(LastSignInProperty, data.LastSignIn);
         LoadProperty(SignInsInPeriodProperty, data.SignInsInPeriod);
         var cases = data.Assignments.Select(a =>
@@ -146,7 +145,8 @@ public partial class AccessReviewUserInfo : ReadOnlyBase<AccessReviewUserInfo>
                 yield return "Disabled, but still assigned to cases";
             yield break;
         }
-        if (data.Roles.Count == 0)
+        // Permissions (download, export) are stored with the roles but give no access on their own.
+        if (!data.Roles.Any(r => r is not McmPermissions.Download and not McmPermissions.Export))
             yield return "No roles";
         if (data.Providers.Count == 0)
             yield return "No sign-in account";

@@ -49,7 +49,8 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
                    x.subject AS "UserId", coalesce(u.display_name, '(unknown user)') AS "UserName",
                    x.kind AS "Kind", x.value AS "Value"
               FROM (
-                  SELECT c.at, c.id, c.user_id, c.db_login,
+                SELECT * FROM (
+                 (SELECT c.at, c.id, c.user_id, c.db_login,
                          CASE WHEN c.table_name = 'mcm.app_user' THEN c.record_id
                               ELSE coalesce(c.new_values ->> 'user_id', c.old_values ->> 'user_id')::uuid END AS subject,
                          CASE
@@ -79,9 +80,24 @@ public sealed class AccessReviewDal(DbSessionFactory sessions) : IAccessReviewDa
                               AND (c.operation = 'insert'
                                    OR (c.operation = 'update'
                                        AND (c.new_values ->> 'status' IS NOT NULL
-                                            OR (c.new_values ->> 'second_factor_setup_open') = 'true')))))
-                   ORDER BY c.at DESC, c.id DESC
-                   LIMIT @limit) x
+                                            OR (c.new_values ->> 'second_factor_setup_open') = 'true'))))))
+                 UNION ALL
+                 -- A reset while setup was already open changes no column the change log keeps,
+                 -- so it is found from the Directors' alert (one per Director: counted once).
+                 (SELECT DISTINCT ON (c.txid, c.new_values ->> 'record_id')
+                         c.at, c.id, c.user_id, c.db_login, (c.new_values ->> 'record_id')::uuid,
+                         'second-step-reset', NULL::text
+                    FROM audit.change_log c
+                   WHERE c.table_name = 'mcm.alert' AND c.operation = 'insert'
+                     AND c.at >= @from AND c.at < @to
+                     AND c.new_values ->> 'kind' = 'second_factor_reset'
+                     AND NOT EXISTS (
+                         SELECT 1 FROM audit.change_log y
+                          WHERE y.table_name = 'mcm.app_user' AND y.record_id = (c.new_values ->> 'record_id')::uuid
+                            AND y.txid = c.txid AND y.new_values ->> 'second_factor_setup_open' = 'true')
+                   ORDER BY c.txid, c.new_values ->> 'record_id', c.id)) z
+                 ORDER BY z.at DESC, z.id DESC
+                 LIMIT @limit) x
               LEFT JOIN mcm.app_user b ON b.id = x.user_id
               LEFT JOIN mcm.app_user u ON u.id = x.subject
              ORDER BY x.at, x.id
