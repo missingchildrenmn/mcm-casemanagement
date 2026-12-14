@@ -321,6 +321,7 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         // The form shows the case's people.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
             Detail: "new consent form"));
+        await LogPeopleAsync(audit, caseId, choices);
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
@@ -361,8 +362,18 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         LoadProperty(CanChangeProperty, data.CanEdit);
         LoadProperty(VersionProperty, data.Version);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "consent", RecordIds: [data.Id], CaseId: data.CaseId));
+        await LogPeopleAsync(audit, data.CaseId, data.Choices);
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
+    }
+
+    /// <summary>The form shows the names of the case's people: it shows in each person's access report.</summary>
+    private static async Task LogPeopleAsync(IAuditDal audit, Guid caseId, ConsentChoicesData choices)
+    {
+        Guid[] people = [.. choices.Subjects.Concat(choices.Signers).Select(p => p.PersonId).Distinct()];
+        if (people.Length > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: people, CaseId: caseId,
+                Detail: "consent form"));
     }
 
     [Insert]

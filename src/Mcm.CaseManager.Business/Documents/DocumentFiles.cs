@@ -47,7 +47,7 @@ public sealed class DocumentFiles(IDocumentDal dal, IAuditDal audit)
             case FileOpenResult.Ok:
                 await audit.WriteAccessAsync(new AccessLogEntry(
                     use == FileUse.Download ? AccessAction.Download : AccessAction.ViewFile, RecordType: "document", RecordIds: [documentId],
-                    CaseId: document!.Links.Select(l => l.Record.CaseId).FirstOrDefault(c => c is not null)), ct);
+                    CaseId: document!.Links.Select(l => l.CaseId ?? l.Record.CaseId).FirstOrDefault(c => c is not null)), ct);
                 break;
         }
         return (result == FileOpenResult.Ok ? document : null, result);

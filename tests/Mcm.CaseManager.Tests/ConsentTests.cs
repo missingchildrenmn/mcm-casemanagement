@@ -101,6 +101,13 @@ public sealed class ConsentTests
         c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
         Assert.IsTrue(c.HasCurrentConsent);
         Assert.IsTrue(c.Consents.Single().IsCurrent, "A minor's form counts once signed.");
+        // While the form stands, its person stays a subject and its signer stays on the case.
+        foreach (var person in new[] { subject, parent })
+        {
+            var row = c.Participants.Single(p => p.PersonId == person);
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<RemoveCaseParticipantCommand>().PortalExecuteAsync(caseId, row.Id));
+        }
         // It doesn't cover search assistance yet.
         await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await RecordSearchAsync(editor, caseId, null, search));
 

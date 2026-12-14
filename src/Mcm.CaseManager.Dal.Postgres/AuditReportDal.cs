@@ -76,6 +76,15 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                     WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
                       AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
                AND mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid)
+            """ : kind == HistoryKinds.Case ? """
+
+            UNION
+            SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name IN ('mcm.consent_covered_service', 'mcm.document_link') AND x.operation = 'insert'
+               AND coalesce(x.new_values ->> 'consent_id',
+                            CASE WHEN x.new_values ->> 'team_kind' = 'consent' THEN x.new_values ->> 'team_record_id' END) IN (
+                   SELECT y.record_id::text FROM audit.change_log y
+                    WHERE y.table_name = 'mcm.consent' AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
             """ : string.Empty;
         var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)}{teamFiles})

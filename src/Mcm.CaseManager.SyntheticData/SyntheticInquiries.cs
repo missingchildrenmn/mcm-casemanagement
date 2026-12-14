@@ -60,7 +60,7 @@ internal static class SyntheticInquiries
             "SELECT id, code FROM mcm.inquiry_type WHERE code IS NOT NULL", transaction: tx, cancellationToken: ct)))
             .ToDictionary(t => t.Code, t => t.Id);
         var activityTypes = (await connection.QueryAsync<Guid>(new CommandDefinition(
-            "SELECT id FROM mcm.activity_type ORDER BY sort_order", transaction: tx, cancellationToken: ct))).ToList();
+            "SELECT id FROM mcm.activity_type WHERE consent_service_id IS NULL ORDER BY sort_order", transaction: tx, cancellationToken: ct))).ToList();
         var workers = (await connection.QueryAsync<(Guid Id, string Role)>(new CommandDefinition(
             "SELECT user_id, role FROM mcm.app_user_role WHERE role IN ('intake', 'case_worker', 'director') ORDER BY user_id",
             transaction: tx, cancellationToken: ct))).ToList();

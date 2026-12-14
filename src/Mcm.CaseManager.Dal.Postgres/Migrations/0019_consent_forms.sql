@@ -30,7 +30,8 @@ ALTER TABLE mcm.activity_type ADD COLUMN consent_service_id uuid REFERENCES mcm.
 INSERT INTO mcm.activity_type (name, sort_order, definition, consent_service_id)
 SELECT 'Search assistance', 7, 'Volunteers helping to look for the missing person. Needs a signed consent form.', s.id
   FROM mcm.consent_service s WHERE s.name = 'Search assistance'
-    ON CONFLICT (name) DO NOTHING;
+    ON CONFLICT (name) DO UPDATE SET consent_service_id = EXCLUDED.consent_service_id
+    WHERE mcm.activity_type.consent_service_id IS NULL;
 
 -- ---------------------------------------------------------------------------------------------
 -- Consent forms (PER-9). A form is for one subject of the case and is signed by someone with
@@ -98,7 +99,8 @@ AS $$
      WHERE cp.case_id = p_case AND cp.person_id = p_person AND cp.role = 'subject'
 $$;
 
--- Whether a consent form counts (CASE-28): not withdrawn; and for an adult subject (CASE-20)
+-- Whether a consent form counts (CASE-28): not withdrawn, its person still a subject of the case;
+-- and for an adult subject (CASE-20)
 -- signed under a legal authority (not as a parent), with at least one document attached and
 -- checked by someone at MCM.
 CREATE FUNCTION mcm.consent_is_current(p_consent uuid)
@@ -108,6 +110,8 @@ SET search_path = pg_catalog
 AS $$
     SELECT coalesce((
         SELECT k.withdrawn_at IS NULL
+               AND EXISTS (SELECT 1 FROM mcm.case_participant cp
+                            WHERE cp.case_id = k.case_id AND cp.person_id = k.subject_person_id AND cp.role = 'subject')
                AND (NOT mcm.subject_is_adult(k.case_id, k.subject_person_id)
                     OR (k.authority <> 'parent' AND k.verified_by IS NOT NULL
                         AND EXISTS (SELECT 1 FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id)))

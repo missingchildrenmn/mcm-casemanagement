@@ -51,6 +51,11 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         ArgumentNullException.ThrowIfNull(activity);
         await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT CASE WHEN @InquiryId::uuid IS NOT NULL THEN mcm.can_edit_inquiry(@userId, @InquiryId)
+                            ELSE mcm.can_edit_case(@userId, @CaseId) END
+                """, new { activity.InquiryId, activity.CaseId, userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("You can't add activities to this record.");
         await EnsureConsentAsync(s, activity.CaseId, activity.TypeId, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.activity (inquiry_id, case_id, type_id, occurred_at, duration_minutes, participants,
@@ -73,7 +78,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         // Changing an activity to a type that needs consent is checked like a new one; an
         // activity recorded under a form withdrawn since stays as it was (CASE-28).
         var stored = await s.Connection.QuerySingleOrDefaultAsync<StoredRow>(s.Command(
-            "SELECT case_id AS \"CaseId\", type_id AS \"TypeId\" FROM mcm.activity WHERE id = @Id", activity, ct));
+            "SELECT case_id AS \"CaseId\", type_id AS \"TypeId\" FROM mcm.activity WHERE id = @Id AND mcm.can_edit_activity(@userId, id)",
+            new { activity.Id, userId = s.UserId }, ct));
         if (stored is not null && stored.TypeId != activity.TypeId)
             await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
         // The inquiry or case an activity belongs to never changes.
@@ -183,17 +189,34 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     /// </summary>
     private static async Task EnsureConsentAsync(DbSession s, Guid? caseId, Guid typeId, CancellationToken ct)
     {
-        var check = await s.Connection.QuerySingleOrDefaultAsync<ConsentCheckRow>(s.Command("""
-            SELECT cs.name AS "Service", CASE WHEN @caseId::uuid IS NULL THEN false ELSE mcm.case_has_consent(@caseId, cs.id) END AS "Covered"
+        var service = await s.Connection.QuerySingleOrDefaultAsync<ServiceRow>(s.Command("""
+            SELECT cs.id AS "Id", cs.name AS "Name"
               FROM mcm.activity_type t
               JOIN mcm.consent_service cs ON cs.id = t.consent_service_id
              WHERE t.id = @typeId
-            """, new { caseId, typeId }, ct));
-        if (check is null || check.Covered)
+            """, new { typeId }, ct));
+        if (service is null)
             return;
+        // The covering forms are held until this transaction ends, so a withdrawal waits for it
+        // (and one that commits first is seen: withdrawn_at is checked on the locked row).
+        var covered = caseId is not null && (await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT k.id FROM mcm.consent k
+              JOIN mcm.consent_covered_service x ON x.consent_id = k.id AND x.service_id = @serviceId
+             WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND mcm.consent_is_current(k.id)
+               FOR SHARE OF k
+            """, new { caseId, serviceId = service.Id }, ct))).Any();
+        if (covered)
+            return;
+        var check = new ConsentCheckRow { Service = service.Name };
         throw new ChangeRefusedException(caseId is null
             ? $"{check.Service} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
             : $"No signed consent form covering {check.Service.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
+    }
+
+    private sealed class ServiceRow
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
     }
 
     private sealed class StoredRow
@@ -205,7 +228,6 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     private sealed class ConsentCheckRow
     {
         public string Service { get; set; } = string.Empty;
-        public bool Covered { get; set; }
     }
 
     private sealed class InsertRow

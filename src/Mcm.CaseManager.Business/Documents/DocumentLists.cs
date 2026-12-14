@@ -98,7 +98,7 @@ public partial class DocumentList : ReadOnlyListBase<DocumentList, DocumentInfo>
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(
                 AccessAction.Search, RecordType: "document", RecordIds: [.. rows.Select(r => r.Id)],
-                CaseId: record.CaseId, Detail: $"documents on {record.Kind} {record.Id}"));
+                CaseId: await dal.GetCaseOfAsync(record), Detail: $"documents on {record.Kind} {record.Id}"));
     }
 }
 

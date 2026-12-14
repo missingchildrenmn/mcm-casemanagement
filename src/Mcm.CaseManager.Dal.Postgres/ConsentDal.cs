@@ -29,10 +29,10 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await using var s = await sessions.BeginAsync(ct);
         var flags = await s.Connection.QuerySingleOrDefaultAsync<FlagsRow>(s.Command("""
             SELECT EXISTS (SELECT 1 FROM mcm.case_participant cp
-                            WHERE cp.case_id = @caseId AND cp.role = 'subject' AND mcm.subject_is_adult(@caseId, cp.person_id)) AS "HasAdult",
-                   EXISTS (SELECT 1 FROM mcm.consent k
-                            WHERE k.case_id = @caseId AND mcm.consent_is_current(k.id)
-                              AND mcm.subject_is_adult(@caseId, k.subject_person_id)) AS "AdultCovered"
+                            WHERE cp.case_id = @caseId AND cp.role = 'subject' AND mcm.subject_is_adult(@caseId, cp.person_id)
+                              AND NOT EXISTS (SELECT 1 FROM mcm.consent k
+                                               WHERE k.case_id = @caseId AND k.subject_person_id = cp.person_id
+                                                 AND mcm.consent_is_current(k.id))) AS "AdultNeedsConsent"
              WHERE mcm.can_see_case(@userId, @caseId)
             """, new { caseId, userId = s.UserId }, ct));
         if (flags is null)
@@ -45,7 +45,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             new { caseId }, ct));
         await s.CommitAsync(ct);
         var list = rows.Select(r => r.ToData()).ToList();
-        return new CaseConsentsData(list, list.Any(c => c.IsCurrent), flags.HasAdult && !flags.AdultCovered);
+        return new CaseConsentsData(list, list.Any(c => c.IsCurrent), flags.AdultNeedsConsent);
     }
 
     public async Task<ConsentData?> GetAsync(Guid consentId, CancellationToken ct = default)
@@ -149,11 +149,15 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         var state = await s.Connection.QuerySingleAsync<VerifyRow>(s.Command("""
             SELECT mcm.subject_is_adult(k.case_id, k.subject_person_id) AS "IsAdult", k.authority AS "Authority",
                    EXISTS (SELECT 1 FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id) AS "HasFiles",
-                   k.verified_at IS NOT NULL AS "Verified"
+                   k.verified_at IS NOT NULL AS "Verified",
+                   EXISTS (SELECT 1 FROM mcm.case_participant cp
+                            WHERE cp.case_id = k.case_id AND cp.person_id = k.subject_person_id AND cp.role = 'subject') AS "IsSubject"
               FROM mcm.consent k WHERE k.id = @consentId
             """, new { consentId }, ct));
         if (state.Verified)
             throw new ChangeRefusedException("This form has already been checked.");
+        if (!state.IsSubject)
+            throw new ChangeRefusedException("The person this form is for is no longer a subject of the case.");
         if (state.IsAdult && !ConsentAuthorities.IsLegal(state.Authority))
             throw new ChangeRefusedException("For an adult, the form must be signed by someone with legal authority for them (CASE-20).");
         if (state.IsAdult && !state.HasFiles)
@@ -294,8 +298,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
 
     private sealed class FlagsRow
     {
-        public bool HasAdult { get; set; }
-        public bool AdultCovered { get; set; }
+        public bool AdultNeedsConsent { get; set; }
     }
 
     private sealed class SummaryRow
@@ -366,6 +369,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         public string Authority { get; set; } = string.Empty;
         public bool HasFiles { get; set; }
         public bool Verified { get; set; }
+        public bool IsSubject { get; set; }
     }
 
     private sealed class IdVersionRow

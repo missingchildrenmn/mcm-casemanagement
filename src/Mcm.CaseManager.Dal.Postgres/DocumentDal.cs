@@ -40,6 +40,8 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         var links = await s.Connection.QueryAsync<LinkRow>(s.Command($"""
             SELECT l.person_id AS "PersonId", l.inquiry_id AS "InquiryId", l.case_id AS "CaseId",
                    l.team_kind AS "TeamKind", l.team_record_id AS "TeamRecordId",
+                   CASE WHEN l.team_kind = 'consent' THEN (SELECT k.case_id FROM mcm.consent k WHERE k.id = l.team_record_id)
+                        ELSE l.case_id END AS "CaseOf",
                    CASE WHEN l.team_record_id IS NOT NULL THEN mcm.team_record_label(l.team_kind, l.team_record_id)
                         ELSE {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} END AS "Label"
               FROM mcm.document_link l
@@ -49,7 +51,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         await s.CommitAsync(ct);
         return new DocumentData(row.Id, row.FileName, row.ContentType, row.SizeBytes, row.Sha256, row.Description,
             row.Source, TaskDal.Date(row.DocumentDate), row.Classification, row.UploadedByName, InquiryDal.Utc(row.UploadedAt),
-            [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId, l.TeamKind, l.TeamRecordId)!, l.Label ?? "—"))],
+            [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId, l.TeamKind, l.TeamRecordId)!, l.Label ?? "—", l.CaseOf))],
             row.Version, row.CanEdit);
     }
 
@@ -193,7 +195,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
     {
         ArgumentNullException.ThrowIfNull(record);
         if (!record.IsTeam)
-            throw new ArgumentException("A training, screening or reference is needed.", nameof(record));
+            throw new ArgumentException("A team record or a consent form is needed.", nameof(record));
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<TeamRow>(s.Command("""
             SELECT mcm.team_record_label(@kind, @id) AS "Label", mcm.team_record_person(@kind, @id) AS "PersonId",
@@ -217,6 +219,20 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
                 return false;
         }
         return await store.CopyToAsync(documentId, destination, ct);
+    }
+
+    public async Task<Guid?> GetCaseOfAsync(RecordRef record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (record.Kind == RecordRef.Case)
+            return record.Id;
+        if (record.Kind != RecordRef.Consent)
+            return null;
+        await using var s = await sessions.BeginAsync(ct);
+        var caseId = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
+            "SELECT case_id FROM mcm.consent WHERE id = @id", new { id = record.Id }, ct));
+        await s.CommitAsync(ct);
+        return caseId;
     }
 
     public async Task<long> GetMaxUploadBytesAsync(CancellationToken ct = default)
@@ -318,6 +334,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         public Guid? CaseId { get; set; }
         public string? TeamKind { get; set; }
         public Guid? TeamRecordId { get; set; }
+        public Guid? CaseOf { get; set; }
         public string? Label { get; set; }
     }
 
