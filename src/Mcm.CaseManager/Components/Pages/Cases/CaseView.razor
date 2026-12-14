@@ -1,0 +1,408 @@
+@page "/cases/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<CaseEdit> CasePortal
+@inject IDataPortal<AssignmentCandidateList> CandidatePortal
+@inject IDataPortal<AssignCaseWorkerCommand> AssignPortal
+@inject IDataPortal<EndAssignmentCommand> EndPortal
+@inject IDataPortal<SetLeadCommand> LeadPortal
+@inject IDataPortal<SetAssignmentAccessCommand> AccessPortal
+@inject Csla.Blazor.ViewModel<CaseEdit> vm
+
+@* CASE-3, CASE-7, CASE-8, CASE-26: the case record, its assignments and status history. *@
+
+<PageTitle>Case · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Case</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="">Back to my work</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <h1 class="mb-0 me-auto">Case @m.Number</h1>
+    </div>
+    <p class="case-meta">
+        <span class="badge @(m.IsOpen ? "text-bg-success" : "text-bg-secondary")">@(m.IsOpen ? "Open" : "Closed")</span>
+        <span class="text-muted">&nbsp;· opened @AccessText.When(m.OpenedAt)</span>
+        @if (m.ClosedAt is { } closed)
+        {
+            <span class="text-muted">&nbsp;· closed @AccessText.When(closed)</span>
+        }
+        @if (m.InquiryId is { } inquiryId)
+        {
+            <span class="text-muted">&nbsp;· from inquiry <a href="inquiries/@inquiryId">@m.InquiryNumber</a></span>
+        }
+    </p>
+
+    <dl class="person-details">
+        <dt>Category</dt>
+        <dd>
+            @m.CurrentCategory
+            @if (m.OpeningCategory != m.CurrentCategory)
+            {
+                <span class="text-muted small">(opened as @m.OpeningCategory)</span>
+            }
+            @if (m.ClosingCategory is not null)
+            {
+                <span class="text-muted small">· closed as @m.ClosingCategory</span>
+            }
+        </dd>
+        <dt>Lead contact</dt>
+        <dd>@(m.Assignments.Lead?.UserName ?? "None yet")</dd>
+        @if (m.ClosureReason is not null)
+        {
+            <dt>Closure reason</dt>
+            <dd>@m.ClosureReason</dd>
+        }
+    </dl>
+
+    <section class="mt-3 case-dates">
+        <h2 class="h5">Key dates</h2>
+        @if (m.CanEdit)
+        {
+            <form class="case-dates-form" @onsubmit="SaveDatesAsync">
+                <div class="d-flex flex-wrap gap-3">
+                    <DateField Property="vm.GetPropertyInfo(() => m.MissingSince)" Max="@Today" />
+                    <DateField Property="vm.GetPropertyInfo(() => m.ReportedOn)" Max="@Today" />
+                    <DateField Property="vm.GetPropertyInfo(() => m.LocatedOn)" Max="@Today" />
+                </div>
+                @if (datesSaved)
+                {
+                    <div class="alert alert-success" role="status">Saved.</div>
+                }
+                @if (datesError is not null)
+                {
+                    <div class="alert alert-danger" role="alert">@datesError</div>
+                }
+                <button type="submit" class="btn btn-primary btn-sm" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save dates")</button>
+            </form>
+        }
+        else
+        {
+            <dl class="person-details">
+                <dt>Missing since</dt><dd>@DateText(m.MissingSince)</dd>
+                <dt>Reported to police</dt><dd>@DateText(m.ReportedOn)</dd>
+                <dt>Located</dt><dd>@DateText(m.LocatedOn)</dd>
+            </dl>
+        }
+    </section>
+
+    <section class="mt-4 case-assignments">
+        <h2 class="h5">Assigned</h2>
+        @{
+            var active = m.Assignments.Where(a => a.IsActive).ToList();
+            var ended = m.Assignments.Where(a => !a.IsActive).ToList();
+        }
+        @if (active.Count == 0)
+        {
+            <p class="text-muted">Nobody yet@(m.IsDirector ? ": assign a case worker below." : ".")</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle assignment-table">
+                <thead><tr><th>Name</th><th>Access</th><th>Since</th>@if (m.IsDirector) { <th></th> }</tr></thead>
+                <tbody>
+                    @foreach (var a in active)
+                    {
+                        <tr @key="a.Id">
+                            <td>@a.UserName @if (a.IsLead) { <span class="badge text-bg-primary ms-1">Lead</span> }</td>
+                            <td>@(a.CanEdit ? "Edit" : "Read only")</td>
+                            <td class="small">@AccessText.When(a.AssignedAt)@(a.AssignedBy is null ? "" : $" by {a.AssignedBy}")</td>
+                            @if (m.IsDirector)
+                            {
+                                <td class="text-end text-nowrap">
+                                    @if (!a.IsLead && a.CanEdit)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy" @onclick="() => SetLeadAsync(a.Id)">Make lead</button>
+                                    }
+                                    @if (!a.IsLead)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
+                                                @onclick="() => SetAccessAsync(a.Id, a.CanEdit ? CaseAccess.Read : CaseAccess.Edit)">
+                                            @(a.CanEdit ? "Make read only" : "Allow edit")
+                                        </button>
+                                    }
+                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@busy" @onclick="() => StartEnd(a)">Remove</button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (ending is not null)
+        {
+            <div class="alert alert-warning end-assignment" role="alert">
+                <p class="mb-2">Remove @ending.UserName from this case? The case keeps a record that they worked on it.</p>
+                @if (ending.IsLead && m.IsOpen && active.Count > 1)
+                {
+                    var editors = active.Where(a => a.Id != ending.Id && a.CanEdit).ToList();
+                    @if (editors.Count == 0)
+                    {
+                        <p class="mb-2">They're the lead contact, and nobody else on the case has edit access: allow edit for someone first.</p>
+                    }
+                    else
+                    {
+                        <label class="form-label" for="new-lead">New lead contact (required)</label>
+                        <select id="new-lead" class="form-select mb-2" @bind="newLeadId">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var e in editors)
+                            {
+                                <option value="@e.Id">@e.UserName</option>
+                            }
+                        </select>
+                    }
+                }
+                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NeedsNewLead(active))" @onclick="EndAsync">Remove</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => ending = null">Cancel</button>
+            </div>
+        }
+
+        @if (assignError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@assignError</div>
+        }
+
+        @if (m.IsDirector)
+        {
+            <div class="mt-3 assign-panel">
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="ToggleAssignAsync">@(showAssign ? "Close" : "Assign a case worker…")</button>
+                @if (showAssign && candidates is null)
+                {
+                    <p class="mt-2">Loading…</p>
+                }
+                else if (showAssign && candidates is not null)
+                {
+                    <div class="d-flex flex-wrap gap-3 align-items-center my-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="assign-access" id="assign-edit" checked="@(assignAccess == CaseAccess.Edit)" @onchange="() => assignAccess = CaseAccess.Edit" />
+                            <label class="form-check-label" for="assign-edit">Edit</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="assign-access" id="assign-read" checked="@(assignAccess == CaseAccess.Read)" @onchange="() => assignAccess = CaseAccess.Read" />
+                            <label class="form-check-label" for="assign-read">Read only</label>
+                        </div>
+                    </div>
+                    <ul class="list-group candidate-list">
+                        @foreach (var c in candidates.Where(c => !c.IsAssigned))
+                        {
+                            <li class="list-group-item" @key="c.UserId">
+                                <div class="d-flex flex-wrap align-items-start gap-2">
+                                    <div class="me-auto">
+                                        <div class="fw-semibold">@c.Name</div>
+                                        <div class="small text-muted">Skills: @(c.Skills.Length == 0 ? "—" : c.Skills) · Languages: @(c.Languages.Length == 0 ? "—" : c.Languages)</div>
+                                        @foreach (var w in c.WarningList)
+                                        {
+                                            <div class="small text-warning-emphasis">⚠ @w</div>
+                                        }
+                                    </div>
+                                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => AssignAsync(c.UserId)">Assign</button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    @if (candidates.All(c => c.IsAssigned))
+                    {
+                        <p class="text-muted mt-2">Every case worker is already on this case.</p>
+                    }
+                    <p class="small text-muted mt-2">Warnings don't stop an assignment. The first case worker with edit access becomes the lead contact.</p>
+                }
+            </div>
+        }
+
+        @if (ended.Count > 0)
+        {
+            <h3 class="h6 mt-3">Earlier</h3>
+            <ul class="list-unstyled small">
+                @foreach (var a in ended)
+                {
+                    <li>@a.UserName · @AccessText.When(a.AssignedAt) to @AccessText.When(a.EndedAt)</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mt-4 status-history">
+        <h2 class="h5">Status history</h2>
+        <ul class="list-unstyled small">
+            @foreach (var h in m.StatusHistory)
+            {
+                <li>@AccessText.When(h.ChangedAt): @(h.FromStatus is null ? "opened" : h.ToStatus == "closed" ? "closed" : "reopened") by @(h.ChangedBy ?? "—")@(h.Reason is null ? "" : $": {h.Reason}")</li>
+            }
+        </ul>
+    </section>
+
+    <RecordHistoryPanel Kind="case" Id="m.Id" />
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private static string Today => McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private AssignmentCandidateList? candidates;
+    private CaseAssignmentInfo? ending;
+    private Guid newLeadId;
+    private string assignAccess = CaseAccess.Edit;
+    private string? loadError;
+    private string? datesError;
+    private string? assignError;
+    private bool datesSaved;
+    private bool saving;
+    private bool busy;
+
+    private static string DateText(DateTime? value) => value is { } d ? d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "—";
+
+    private Guid shownId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shownId != Id)
+        {
+            // Blazor reuses this page for another case: drop the last case's panel state.
+            shownId = Id;
+            candidates = null;
+            showAssign = false;
+            ending = null;
+            newLeadId = Guid.Empty;
+            assignError = null;
+            datesError = null;
+            datesSaved = false;
+        }
+        vm.ModelPropertyChanged -= OnModelChanged;
+        vm.ModelPropertyChanged += OnModelChanged;
+        vm.PropertyChanged -= OnVmChanged;
+        vm.PropertyChanged += OnVmChanged;
+        await ReloadAsync();
+    }
+
+    private async void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        datesSaved = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task ReloadAsync()
+    {
+        loadError = null;
+        await vm.RefreshAsync(async () => await CasePortal.PortalFetchAsync(Id));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveDatesAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        datesError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                datesSaved = true;
+            else
+                datesError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            datesError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private bool showAssign;
+
+    private async Task ToggleAssignAsync()
+    {
+        showAssign = !showAssign;
+        if (showAssign)
+            await LoadCandidatesAsync();
+    }
+
+    private async Task LoadCandidatesAsync()
+    {
+        if (candidates is not null)
+            return;
+        try
+        {
+            candidates = await CandidatePortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            assignError = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private Task AssignAsync(Guid userId) => RunAsync(() => AssignPortal.PortalExecuteAsync(Id, userId, assignAccess, false));
+
+    private Task SetLeadAsync(Guid assignmentId) => RunAsync(() => LeadPortal.PortalExecuteAsync(Id, assignmentId));
+
+    private Task SetAccessAsync(Guid assignmentId, string access) => RunAsync(() => AccessPortal.PortalExecuteAsync(Id, assignmentId, access));
+
+    /// <summary>Removing the lead of an open case while others stay needs a new lead chosen (CASE-26).</summary>
+    private bool NeedsNewLead(List<CaseAssignmentInfo> active)
+        => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1 && newLeadId == Guid.Empty;
+
+    private void StartEnd(CaseAssignmentInfo assignment)
+    {
+        ending = assignment;
+        newLeadId = Guid.Empty;
+        assignError = null;
+    }
+
+    private async Task EndAsync()
+    {
+        if (ending is null)
+            return;
+        var id = ending.Id;
+        await RunAsync(() => EndPortal.PortalExecuteAsync(Id, id, newLeadId));
+        if (assignError is null)
+            ending = null;
+    }
+
+    /// <summary>Runs an assignment change, then shows the case as stored.</summary>
+    private async Task RunAsync<T>(Func<Task<T>> change)
+    {
+        if (busy)
+            return;
+        if (vm.Model is { IsDirty: true })
+        {
+            assignError = "Save or undo your date changes first.";
+            return;
+        }
+        busy = true;
+        assignError = null;
+        try
+        {
+            await change();
+            candidates = null;
+            await ReloadAsync();
+            if (showAssign)
+                await LoadCandidatesAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            assignError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

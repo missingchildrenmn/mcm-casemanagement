@@ -1,9 +1,11 @@
 @page "/inquiries/{Id:guid}"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<InquiryEdit> InquiryPortal
 @inject IDataPortal<ActivityList> ActivityPortal
 @inject IDataPortal<StatusHistoryList> HistoryPortal
+@inject IDataPortal<IntakeList> IntakePortal
 
 <PageTitle>Inquiry · MCM Case Manager</PageTitle>
 
@@ -112,6 +114,50 @@ else
         </dl>
     }
 
+    @if (q.TypeCode == "help_request" || intakes is { Count: > 0 })
+    {
+        <section class="mt-4 intakes">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Intake</h2>
+                @if (q.TypeCode == "help_request")
+                {
+                    <AuthorizeView Roles="@McmRoles.Intake" Context="_">
+                        <a class="btn btn-outline-primary btn-sm" href="inquiries/@q.Id/intake">Record the intake decision</a>
+                    </AuthorizeView>
+                }
+            </div>
+            @if (intakes is null || intakes.Count == 0)
+            {
+                <p class="text-muted">No intake yet.</p>
+            }
+            else
+            {
+                <ul class="list-unstyled intake-list">
+                    @foreach (var x in intakes)
+                    {
+                        <li class="mb-2" @key="x.Id">
+                            <strong>@x.DecisionName</strong>
+                            @if (x.CaseNumber is not null)
+                            {
+                                <span>: case <a href="cases/@x.CaseId">@x.CaseNumber</a></span>
+                            }
+                            @if (x.ReferredTo is not null)
+                            {
+                                <span>to @x.ReferredTo</span>
+                            }
+                            <span class="text-muted small">· @AccessText.When(x.AssessedAt) by @(x.RecordedBy ?? "—")</span>
+                            <div>@x.Reason</div>
+                            @if (x.Assessment is not null)
+                            {
+                                <div class="person-notes small text-muted">@x.Assessment</div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
     @if (q.Linked.Count > 0)
     {
         <h2 class="h5 mt-4">From the same call</h2>
@@ -178,6 +224,7 @@ else
     private InquiryEdit? inquiry;
     private ActivityList? activities;
     private StatusHistoryList? history;
+    private IntakeList? intakes;
     private string? error;
     private string? statusError;
     private string reason = string.Empty;
@@ -192,6 +239,7 @@ else
             inquiry = await InquiryPortal.PortalFetchAsync(Id);
             activities = await ActivityPortal.PortalFetchAsync(Id, false);
             history = await HistoryPortal.PortalFetchAsync(Id);
+            intakes = await IntakePortal.PortalFetchAsync(Id);
         }
         catch (DataPortalException ex)
         {

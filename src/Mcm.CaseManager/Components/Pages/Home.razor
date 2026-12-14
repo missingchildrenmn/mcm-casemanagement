@@ -140,7 +140,7 @@
                         @foreach (var item in cases)
                         {
                             <tr>
-                                <td class="fw-semibold text-nowrap">@item.Number</td>
+                                <td class="fw-semibold text-nowrap"><a href="cases/@item.Id">@item.Number</a></td>
                                 <td>@item.Status</td>
                                 <td class="text-nowrap">@McmTime.FormatDate(item.OpenedAt)</td>
                                 <td>@(item.LeadDisplayName ?? "—")</td>

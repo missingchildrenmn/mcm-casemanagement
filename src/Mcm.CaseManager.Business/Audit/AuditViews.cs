@@ -456,6 +456,7 @@ public static class HistoryText
         HistoryKinds.Person => "person_id",
         HistoryKinds.Inquiry => "inquiry_id",
         HistoryKinds.Document => "document_id",
+        HistoryKinds.Case => "case_id",
         _ => null,
     };
 
