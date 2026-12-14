@@ -10,7 +10,7 @@ namespace Mcm.CaseManager.Business.Lists;
 /// <summary>
 /// The Administrator's settings: the largest upload (DOC-9), the reminder period for
 /// certifications and screenings (TEAM-15, TEAM-20), the expected number of references (TEAM-23)
-/// and how long access codes last (ADM-6).
+/// how long access codes last (ADM-6) and the smallest count reports show (RPT-5).
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -34,6 +34,9 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Display(Name = "Closing a case needs a Director's approval")]
     public partial bool ClosureNeedsApproval { get; set; }
 
+    [Display(Name = "Smallest count shown in reports")]
+    public partial int ReportMinCount { get; set; }
+
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
@@ -45,6 +48,8 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
         BusinessRules.AddRule(new MaxValue<int>(ExpectedReferencesProperty, 10) { MessageText = "Use 10 or fewer." });
         BusinessRules.AddRule(new MinValue<int>(AccessCodeDaysProperty, 1) { MessageText = "Use 1 day or more." });
         BusinessRules.AddRule(new MaxValue<int>(AccessCodeDaysProperty, 30) { MessageText = "Use 30 days or less." });
+        BusinessRules.AddRule(new MinValue<int>(ReportMinCountProperty, 2) { MessageText = "Use 2 or more." });
+        BusinessRules.AddRule(new MaxValue<int>(ReportMinCountProperty, 10) { MessageText = "Use 10 or less." });
     }
 
     [ObjectAuthorizationRules]
@@ -66,6 +71,7 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
             AccessCodeDays = data.AccessCodeDays;
             SkipSecondFactorForMcmTenant = data.SkipSecondFactorForMcmTenant;
             ClosureNeedsApproval = data.ClosureNeedsApproval;
+            ReportMinCount = data.ReportMinCount;
         }
         await BusinessRules.CheckRulesAsync();
     }
@@ -73,5 +79,5 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Update]
     private async Task Update([Inject] ISettingsDal dal)
         => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty), ReadProperty(AccessCodeDaysProperty), ReadProperty(SkipSecondFactorForMcmTenantProperty),
-            ReadProperty(ClosureNeedsApprovalProperty)));
+            ReadProperty(ClosureNeedsApprovalProperty), ReadProperty(ReportMinCountProperty)));
 }

@@ -9,12 +9,16 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
     public const int MaxReminderDays = 365;
     public const int MaxExpectedReferences = 10;
 
+    /// <summary>RPT-5: the smallest count a report shows; smaller ones (but not 0) are hidden.</summary>
+    public const int MinReportMinCount = 2;
+    public const int MaxReportMinCount = 10;
+
     public async Task<SettingsData> GetAsync(CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         await ListAdmin.EnsureAdministratorAsync(s, ct);
         var values = (await s.Connection.QueryAsync<(string Name, string Value)>(s.Command(
-                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant', 'closure_needs_approval')", null, ct)))
+                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant', 'closure_needs_approval', 'report_min_count')", null, ct)))
             .ToDictionary(v => v.Name, v => v.Value);
         await s.CommitAsync(ct);
         return new SettingsData(
@@ -24,7 +28,8 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             Parse(values.GetValueOrDefault("access_code_days"), 7),
             string.Equals(values.GetValueOrDefault("second_factor_skip_mcm_tenant")?.Trim(), "true", StringComparison.OrdinalIgnoreCase),
             // On unless set to false: closing without approval is the exception (CASE-7).
-            !string.Equals(values.GetValueOrDefault("closure_needs_approval")?.Trim(), "false", StringComparison.OrdinalIgnoreCase));
+            !string.Equals(values.GetValueOrDefault("closure_needs_approval")?.Trim(), "false", StringComparison.OrdinalIgnoreCase),
+            Parse(values.GetValueOrDefault("report_min_count"), 3));
     }
 
     public async Task UpdateAsync(SettingsData settings, CancellationToken ct = default)
@@ -38,13 +43,16 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             throw new ChangeRefusedException($"The expected number of references must be 0 to {MaxExpectedReferences}.");
         if (settings.AccessCodeDays is < 1 or > AccessDal.MaxCodeDays)
             throw new ChangeRefusedException($"Access codes must last 1 to {AccessDal.MaxCodeDays} days.");
+        if (settings.ReportMinCount is < MinReportMinCount or > MaxReportMinCount)
+            throw new ChangeRefusedException($"The smallest count shown in reports must be {MinReportMinCount} to {MaxReportMinCount}.");
         await using var s = await sessions.BeginAsync(ct);
         await ListAdmin.EnsureAdministratorAsync(s, ct);
         // Only a changed value is written, so the change log shows what actually changed.
         await s.Connection.ExecuteAsync(s.Command("""
             INSERT INTO mcm.setting (name, value)
             VALUES ('max_upload_mb', @upload), ('training_reminder_days', @reminder), ('expected_references', @references), ('access_code_days', @codeDays),
-                   ('second_factor_skip_mcm_tenant', @skipSecondFactor), ('closure_needs_approval', @closureApproval)
+                   ('second_factor_skip_mcm_tenant', @skipSecondFactor), ('closure_needs_approval', @closureApproval),
+                   ('report_min_count', @reportMin)
             ON CONFLICT (name) DO UPDATE SET value = excluded.value
              WHERE mcm.setting.value IS DISTINCT FROM excluded.value
             """, new
@@ -55,6 +63,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             codeDays = settings.AccessCodeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
             skipSecondFactor = settings.SkipSecondFactorForMcmTenant ? "true" : "false",
             closureApproval = settings.ClosureNeedsApproval ? "true" : "false",
+            reportMin = settings.ReportMinCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
         }, ct));
         await s.CommitAsync(ct);
     }

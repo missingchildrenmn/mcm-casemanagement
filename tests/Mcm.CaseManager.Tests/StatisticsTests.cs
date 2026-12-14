@@ -1,0 +1,108 @@
+using Dapper;
+using Mcm.CaseManager.Business.Reports;
+using Mcm.CaseManager.Dal;
+using static Mcm.CaseManager.Tests.PeopleTests;
+
+namespace Mcm.CaseManager.Tests;
+
+/// <summary>Aggregate reports (RPT-1 to RPT-6) and small-count suppression (RPT-5).</summary>
+[TestClass]
+public sealed class StatisticsTests
+{
+    [TestMethod]
+    public void ASingleSmallCountTakesTheNextSmallestWithIt()
+    {
+        // One way: 1 is small; with the total shown it could be worked out, so 5 goes too.
+        var hidden = SmallCounts.Suppress([("a", "", 7), ("b", "", 1), ("c", "", 0), ("d", "", 5)], 3);
+        CollectionAssert.AreEqual(new[] { false, true, false, true }, hidden);
+        Assert.AreEqual("–", SmallCounts.Show(5, 3, hidden[3]));
+        Assert.AreEqual("<3", SmallCounts.Show(1, 3, hidden[1]));
+        // Two small counts already hide each other; 0 is shown.
+        CollectionAssert.AreEqual(new[] { true, true, false }, SmallCounts.Suppress([("a", "", 1), ("b", "", 2), ("c", "", 0)], 3));
+        // Two way: rows and columns are checked until nothing changes.
+        var twoWay = SmallCounts.Suppress([("r1", "c1", 1), ("r1", "c2", 4), ("r2", "c1", 6), ("r2", "c2", 8)], 3);
+        CollectionAssert.AreEqual(new[] { true, true, true, true }, twoWay);
+    }
+
+    /// <summary>Cases opened in a year no other test uses.</summary>
+    private static async Task<int> BackdatedYearAsync(int cases, string category, int year)
+    {
+        await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
+        for (var i = 0; i < cases; i++)
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.case_file (number, opened_at, opening_category_id, current_category_id)
+                SELECT @number, make_timestamptz(@year, 3, 1, 12, 0, 0, 'America/Chicago'), k.id, k.id
+                  FROM mcm.case_category k WHERE k.name = @category
+                """, new { number = "STAT-" + Guid.NewGuid().ToString("N")[..12], year, category }));
+        await s.CommitAsync();
+        return year;
+    }
+
+    [TestMethod]
+    public async Task CountsAreHiddenWhenSmallAndOnlyForReportRoles()
+    {
+        var year = 1951;
+        await BackdatedYearAsync(4, "Runaway", year);
+        await BackdatedYearAsync(1, "Family abduction", year);
+        var reporter = await TestData.CreateUserAsync("reporter");
+        await using (var host = HostFor(await SignInAsync(reporter)))
+        {
+            var report = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), false);
+            var opened = report.Tables.Single(t => t.Key == ReportTables.CasesOpenedByCategory);
+            Assert.AreEqual("<3", opened.Rows.Single(r => r.Label == "Family abduction").Value);
+            Assert.AreEqual("–", opened.Rows.Single(r => r.Label == "Runaway").Value, "Withheld, or 5 - 4 gives the family away.");
+            Assert.AreEqual("0", opened.Rows.Single(r => r.Label == "Non-family abduction").Value);
+            Assert.AreEqual("5", opened.Total);
+            StringAssert.Contains(report.ToCsv(), "\"Cases opened, by opening category\",\"Family abduction\",\"\",\"<3\"");
+        }
+        var worker = await TestData.CreateUserAsync("case_worker");
+        await using (var host = HostFor(await SignInAsync(worker)))
+            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
+                await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), false));
+
+        // Every run is in the access log.
+        await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @reporter AND action = 'report' AND detail LIKE 'statistics report 1951-%')",
+            new { reporter }));
+    }
+
+    [TestMethod]
+    public async Task ATagCountsEachCaseOnceWithTheTagsBelowIt()
+    {
+        var year = 1952;
+        var stem = Guid.NewGuid().ToString("N")[..8];
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            var parent = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.tag (name) VALUES (@n) RETURNING id", new { n = "Report parent " + stem }));
+            var c1 = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.tag (parent_id, name) VALUES (@parent, 'First') RETURNING id", new { parent }));
+            var c2 = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.tag (parent_id, name) VALUES (@parent, 'Second') RETURNING id", new { parent }));
+            var tagsByCase = new[] { new[] { c1, c2 }, [c1], [parent], [c2], [parent] };
+            foreach (var tags in tagsByCase)
+            {
+                var caseId = await TestData.CreateCaseAsync();
+                await s.Connection.ExecuteAsync(s.Command(
+                    "UPDATE mcm.case_file SET opened_at = make_timestamptz(@year, 5, 1, 12, 0, 0, 'America/Chicago') WHERE id = @caseId",
+                    new { caseId, year }));
+                foreach (var tag in tags)
+                    await s.Connection.ExecuteAsync(s.Command(
+                        "INSERT INTO mcm.case_tag (case_id, tag_id, added_at) VALUES (@caseId, @tag, make_timestamptz(@year, 5, 2, 12, 0, 0, 'America/Chicago'))",
+                        new { caseId, tag, year }));
+            }
+            await s.CommitAsync();
+        }
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        // Open in 1952 (and still open, so in any later period too): every tag applied during the case.
+        var report = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AnyTime, false);
+        Assert.AreEqual("5", report.Single(t => t.Path == "Report parent " + stem).Value, "Each case once, however many tags below.");
+        Assert.AreEqual("<3", report.Single(t => t.Path == $"Report parent {stem} › First").Value);
+        Assert.AreEqual(2, report.Single(t => t.Path == $"Report parent {stem} › Second").Depth);
+        // None closed: nothing at closure.
+        var atClosure = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AtClosure, false);
+        Assert.AreEqual("0", atClosure.Single(t => t.Path == "Report parent " + stem).Value);
+    }
+}

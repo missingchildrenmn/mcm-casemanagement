@@ -13,4 +13,4 @@ public interface ISettingsDal
 }
 
 public sealed record SettingsData(int MaxUploadMegabytes, int TrainingReminderDays, int ExpectedReferences, int AccessCodeDays, bool SkipSecondFactorForMcmTenant,
-    bool ClosureNeedsApproval);
+    bool ClosureNeedsApproval, int ReportMinCount);
