@@ -119,10 +119,21 @@ public sealed class PepRecordDal(DbSessionFactory sessions) : IPepRecordDal
                 "SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @p AND merged_into IS NULL AND mcm.can_see_person(@userId, id))",
                 new { p, userId = s.UserId }, ct)))
             throw new ChangeRefusedException("That person doesn't exist, or you can't see them.");
-        var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
-            INSERT INTO mcm.pep_record_person (pep_record_id, person_id, name, role) VALUES (@recordId, @personId, @name, @role)
-            RETURNING id
-            """, new { recordId, personId, name, role }, ct));
+        if (personId is { } self && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT EXISTS (SELECT 1 FROM mcm.pep_record WHERE id = @recordId AND person_id = @self)", new { recordId, self }, ct)))
+            throw new ChangeRefusedException("This is the PEP's own record: add the other people involved.");
+        Guid id;
+        try
+        {
+            id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.pep_record_person (pep_record_id, person_id, name, role) VALUES (@recordId, @personId, @name, @role)
+                RETURNING id
+                """, new { recordId, personId, name, role }, ct));
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation)
+        {
+            throw new ChangeRefusedException("They are already on this record.");
+        }
         await s.CommitAsync(ct);
         return id;
     }
@@ -177,6 +188,8 @@ public sealed class PepRecordDal(DbSessionFactory sessions) : IPepRecordDal
             throw new ChangeRefusedException("Something is too long.");
         if (PepRecordValues.NeedsLegalStatus(r.Kind) && r.LegalStatus is null)
             throw new ChangeRefusedException("An allegation or a charge always says where it stands: alleged, charged, convicted, dismissed or unknown (PEP-4).");
+        if (!PepRecordValues.NeedsLegalStatus(r.Kind) && r.LegalStatus is not null)
+            throw new ChangeRefusedException("Only an allegation or a charge has a legal status.");
         if (r.LegalStatus is not null && !PepRecordValues.LegalStatuses.Contains(r.LegalStatus))
             throw new ChangeRefusedException("Choose the legal status.");
         if (r.MatchedOn.Count == 0 || r.MatchedOn.Any(m => !PepRecordValues.MatchedOn.Contains(m)))

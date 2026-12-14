@@ -414,6 +414,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                        WHERE f.id = ANY(@ids) AND mcm.can_see_case(@userId, f.case_id)
             UNION ALL SELECT k.id, mcm.team_record_label('consent', k.id) FROM mcm.consent k
                        WHERE k.id = ANY(@ids) AND mcm.can_see_case(@userId, k.case_id)
+            UNION ALL SELECT r.id, mcm.team_record_label('pep_record', r.id) FROM mcm.pep_record r
+                       WHERE r.id = ANY(@ids) AND mcm.can_see_pep_record(@userId, r.id)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
                         FROM (SELECT id, 'training' AS kind FROM mcm.person_training WHERE id = ANY(@ids)
                               UNION ALL SELECT id, 'screening' FROM mcm.person_screening WHERE id = ANY(@ids)

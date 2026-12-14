@@ -30,7 +30,7 @@ else
     var m = vm.Model;
     <h1>
         @(m.IsNew ? "Add an outside record" : PepRecordText.Kind(m.Kind))
-        @if (!m.IsNew && m.LegalStatus is not null)
+        @if (!m.IsNew && m.LegalStatus is not null && PepRecordValues.NeedsLegalStatus(m.Kind))
         {
             <span class="badge text-bg-secondary align-middle ms-2 pep-legal-status">@PepRecordText.LegalStatus(m.LegalStatus)</span>
         }
@@ -48,7 +48,11 @@ else
         <fieldset disabled="@(!m.CanChange)">
             <div class="row g-3">
                 <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Kind)" Items="PepRecordText.Kinds" EmptyText="Choose…" />
-                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.LegalStatus)" Items="PepRecordText.LegalStatuses" EmptyText="—" />
+                @if (PepRecordValues.NeedsLegalStatus(m.Kind))
+                {
+                    @* PEP-4: accused is not convicted. *@
+                    <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.LegalStatus)" Items="PepRecordText.LegalStatuses" EmptyText="Choose…" />
+                }
             </div>
             <div class="row g-3">
                 <DateField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.RecordDate)" />
@@ -114,13 +118,17 @@ else
                             }
                             @if (m.CanChange)
                             {
-                                <button type="button" class="btn btn-link btn-sm" disabled="@busy" @onclick="() => RemovePersonAsync(p.Id)">Remove</button>
+                                <button type="button" class="btn btn-link btn-sm" disabled="@(busy || m.IsDirty)" @onclick="() => RemovePersonAsync(p.Id)">Remove</button>
                             }
                         </li>
                     }
                 </ul>
             }
-            @if (m.CanChange)
+            @if (m.CanChange && m.IsDirty)
+            {
+                <p class="small text-muted">Save your changes to the record first, then add or remove people.</p>
+            }
+            else if (m.CanChange)
             {
                 <div class="border rounded p-2 pep-add-person">
                     <PersonPicker Label="A person in MCM's records" SelectedId="newPersonId" SelectedName="@newPersonName"
@@ -247,7 +255,8 @@ else
 
     private async Task AddPersonAsync()
     {
-        if (vm.Model is null)
+        // Reloading would lose unsaved edits to the record.
+        if (vm.Model is null || vm.Model.IsDirty)
             return;
         busy = true;
         peopleError = null;
@@ -270,7 +279,7 @@ else
 
     private async Task RemovePersonAsync(Guid involvedId)
     {
-        if (vm.Model is null)
+        if (vm.Model is null || vm.Model.IsDirty)
             return;
         busy = true;
         peopleError = null;

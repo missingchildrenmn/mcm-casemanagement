@@ -70,8 +70,17 @@ public sealed class PepRecordTests
             r.LegalStatus = "alleged";
             Assert.IsTrue(r.IsSavable);
         }
-        await AddRecordAsync(director, pep, "charge", "dismissed");
+        var charge = await AddRecordAsync(director, pep, "charge", "dismissed");
         CollectionAssert.Contains(await SeenKindsAsync(director, pep), "charge/dismissed");
+
+        // Corrected to another kind, it keeps no legal status.
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var r = await host.GetDataPortal<PepRecordEdit>().PortalFetchAsync(charge);
+            r.Kind = "protection_order";
+            _ = await r.SaveAsync();
+        }
+        CollectionAssert.Contains(await SeenKindsAsync(director, pep), "protection_order/");
     }
 
     [TestMethod]
@@ -79,9 +88,9 @@ public sealed class PepRecordTests
     {
         var (director, lead, pep) = await DesignatedAsync();
         var shared = await AddRecordAsync(director, pep, "protection_order", null);
-        var directorsOnly = await AddRecordAsync(director, pep, "conviction", "convicted", PepRecordValues.DirectorsOnly);
+        var directorsOnly = await AddRecordAsync(director, pep, "conviction", null, PepRecordValues.DirectorsOnly);
 
-        CollectionAssert.AreEquivalent(new[] { "protection_order/", "conviction/convicted" }, await SeenKindsAsync(director, pep));
+        CollectionAssert.AreEquivalent(new[] { "protection_order/", "conviction/" }, await SeenKindsAsync(director, pep));
         CollectionAssert.AreEquivalent(new[] { "protection_order/" }, await SeenKindsAsync(lead, pep));
 
         await using (var host = HostFor(await SignInAsync(lead)))
@@ -115,6 +124,10 @@ public sealed class PepRecordTests
             var named = await cmd.PortalExecuteAsync(record, (Guid?)null, "Synthetic Name", "alleged victim");
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await cmd.PortalExecuteAsync(record, (Guid?)null, " ", null));
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await cmd.PortalExecuteAsync(record, (Guid?)sibling, null, "again"));
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await cmd.PortalExecuteAsync(record, (Guid?)pep, null, null));
             _ = await cmd.PortalExecuteAsync(record, named.InvolvedId!.Value);
             var r = await host.GetDataPortal<PepRecordEdit>().PortalFetchAsync(record);
             Assert.AreEqual(1, r.People.Count);

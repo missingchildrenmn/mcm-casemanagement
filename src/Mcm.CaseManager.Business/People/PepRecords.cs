@@ -148,7 +148,9 @@ public partial class PepRecordList : ReadOnlyListBase<PepRecordList, PepRecordIn
         IsReadOnly = true;
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_record",
-                RecordIds: [.. rows.Select(r => r.Id), personId], Detail: "pep file"));
+                RecordIds: [.. rows.Select(r => r.Id), personId,
+                    .. rows.SelectMany(r => r.People).Where(p => p.PersonId is not null).Select(p => p.PersonId!.Value).Distinct()],
+                Detail: "pep file"));
         await session.CommitAsync();
     }
 }
@@ -335,7 +337,8 @@ public partial class PepRecordEdit : BusinessBase<PepRecordEdit>
         LoadProperty(CanChangeProperty, data.CanEdit);
         LoadProperty(VersionProperty, data.Version);
         // PEP-9: logged against the record and the person, so it shows in their access report.
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_record", RecordIds: [data.Id, data.PersonId]));
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_record",
+            RecordIds: [data.Id, data.PersonId, .. data.People.Where(p => p.PersonId is not null).Select(p => p.PersonId!.Value)]));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
@@ -366,7 +369,7 @@ public partial class PepRecordEdit : BusinessBase<PepRecordEdit>
             ReadProperty(RecordDateProperty) is { } d ? DateOnly.FromDateTime(d) : null,
             ReadProperty(JurisdictionProperty), ReadProperty(RecordNumberProperty),
             ReadProperty(DescriptionProperty) ?? string.Empty,
-            string.IsNullOrEmpty(ReadProperty(LegalStatusProperty)) ? null : ReadProperty(LegalStatusProperty),
+            !PepRecordValues.NeedsLegalStatus(kind) || string.IsNullOrEmpty(ReadProperty(LegalStatusProperty)) ? null : ReadProperty(LegalStatusProperty),
             matched, ReadProperty(MatchConfidenceProperty) ?? string.Empty, ReadProperty(SourceProperty) ?? string.Empty,
             ReadProperty(VisibilityProperty) ?? PepRecordValues.Shared, ReadProperty(VersionProperty));
     }
