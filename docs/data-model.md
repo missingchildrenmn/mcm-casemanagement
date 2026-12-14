@@ -594,9 +594,17 @@ contact details, notes, retired.
 
 **person_organization**: person, organization, title, professional type (admin-maintained
 list: officer, detective, CPS worker, social worker, attorney, journalist, advocate, other),
-from, to (PRO-1). The professional contact report (PRO-3) counts, per person and per
-organization, distinct cases from `case_participant`, contacts from `activity` participants,
-`referral` rows and "passed to agency" activities, with first and last dates.
+from, to (PRO-1). The professional contact report (PRO-3, built in stage 10d as
+`ProfessionalReportDal`, `/reports/professionals`, Directors only) counts a professional's contacts
+as PRO-2 does on their page: the cases they take part in (once each, from the day they joined),
+the referrals they were the contact for, and the activities they interpreted at or a tip was passed
+to them in. An organization's contacts are the referrals to it, the tips passed to it, and the cases
+its people took part in while connected to it (`from`/`to`). Each line has the contacts, distinct
+cases, first and last dates and the case numbers; totals by professional type and organization
+kind; filters by period, type, kind and organization (a type also narrows the organizations' lines
+to their people of that type). Only what the Director may see counts
+(`can_see_case`, `can_see_referral`, `can_see_activity`). Each run is logged as a report against
+every person, organization and case it names.
 
 **professional_note**: person, text, written by, written at, edited at (PRO-6).
 
