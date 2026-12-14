@@ -1,0 +1,28 @@
+# Deployment
+
+The app is one stateless container plus PostgreSQL 18 (plan.md section 6, MNT-4). Everything it
+keeps, including files and data-protection keys, is in the database, so backing up the
+database backs up everything.
+
+| Folder | What |
+|---|---|
+| `compose/` | Local development only: PostgreSQL and the app on localhost, development sign-in. |
+| `compose-prod/` | Single-host deployment with Docker Compose: Caddy (automatic TLS), the app, PostgreSQL with pgBackRest (continuous, client-side encrypted backups to offsite S3 storage), and a backup service. |
+| `helm/` | Kubernetes: the `mcm-casemanager` chart (the app, a CloudNativePG cluster, Barman Cloud backups to offsite S3 storage, ingress, network policies) and `values-lhotkalake.yaml` for the tailnet-only POC. |
+| `db/` | `bootstrap.sql`: the database roles and settings, used by both Compose files. The Helm chart does the same in the cluster's bootstrap SQL. |
+| `runbooks/` | Step-by-step operations for volunteers: deploy, upgrade, back up, restore, test a restore, rotate secrets, certificates, move. |
+| `test/` | `compose-restore-test.sh`: builds the Compose deployment, fills it with synthetic data, deletes the database and restores it from the backups (with WAL replay), and checks counts and the audit chains. |
+
+Backups, by target:
+
+| | Docker Compose | Kubernetes |
+|---|---|---|
+| Tool | pgBackRest 2.60 | CloudNativePG + Barman Cloud plugin |
+| Continuous WAL archiving | yes, at least every 5 minutes while anything changes (REL-1) | same |
+| Base backups | full weekly, differential daily | daily |
+| Encryption | AES-256 on the host before upload, plus the provider's at-rest encryption | the provider's server-side encryption (SSE) |
+| Retention (REL-4) | 90 days | 90 days |
+| Restore (REL-2) | `compose-prod/restore.sh`, tested by `test/compose-restore-test.sh` | the chart's `restore` values |
+
+Azure (Container Apps + Azure Database for PostgreSQL) instructions come later; nothing ties the
+app to a host.

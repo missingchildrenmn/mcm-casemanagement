@@ -4,7 +4,7 @@
 #   docker compose -f deploy/compose/docker-compose.yml up -d --build # database and app container
 #
 # The passwords below are development defaults for a database that holds synthetic data only.
-# The production Compose deployment (with TLS and backups) comes in stage 6.
+# For a real deployment (TLS, backups) use deploy/compose-prod instead.
 
 name: mcm-dev
 

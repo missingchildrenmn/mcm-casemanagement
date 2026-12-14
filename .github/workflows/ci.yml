@@ -95,11 +95,40 @@ jobs:
       - name: Build the container image
         run: docker build --tag mcm-case-manager:ci .
 
+  # The Helm chart renders, and the Docker Compose deployment backs up and restores (REL-2):
+  # deploy/test/compose-restore-test.sh, with synthetic data and a local S3 store.
+  deployment:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Lint and render the Helm chart
+        run: |
+          helm lint deploy/helm/mcm-casemanager -f deploy/helm/values-lhotkalake.yaml
+          helm template mcm deploy/helm/mcm-casemanager -f deploy/helm/values-lhotkalake.yaml > /dev/null
+          helm template mcm deploy/helm/mcm-casemanager -f deploy/helm/values-lhotkalake.yaml \
+            --set restore.enabled=true --set restore.serverName=mcm-db \
+            --set backup.serverName=mcm-db-r1 > /dev/null
+
+      - name: Back up and restore the Docker Compose deployment
+        run: bash deploy/test/compose-restore-test.sh
+
+      - name: Logs
+        if: failure()
+        run: docker compose -p mcm-restoretest logs --no-color --tail 200
+
   # One check that always reports: it passes when the code jobs passed or were skipped for a
   # docs-only change, and fails when any of them failed or was cancelled.
   ci-result:
     name: CI result
-    needs: [changes, build-and-test, container-image]
+    needs: [changes, build-and-test, container-image, deployment]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

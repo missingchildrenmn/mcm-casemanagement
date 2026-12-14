@@ -5,7 +5,7 @@ cases, activities, referrals, tips, documents and follow-up tasks, for a small a
 team. No AI features. Hosted on a Kubernetes cluster with PostgreSQL; people sign in with a
 Microsoft, Google or Apple account, and roles come from the app's own database.
 
-**Status:** stage 1 (solution skeleton) of the proof of concept; see [docs/plan.md](docs/plan.md) section 5.
+**Status:** proof of concept, stages 1 to 6 (through deployment and backups); see [docs/plan.md](docs/plan.md) section 5.
 
 | Document | Contents |
 |---|---|
@@ -13,6 +13,7 @@ Microsoft, Google or Apple account, and roles come from the app's own database.
 | [docs/requirements.md](docs/requirements.md) | Users and roles, functional and non-functional requirements, out of scope |
 | [docs/data-model.md](docs/data-model.md) | Logical data model |
 | [docs/research.md](docs/research.md) | Similar systems and rules, and what we took from them |
+| [deploy/README.md](deploy/README.md) | Deployment (Docker Compose, Kubernetes), backups and [runbooks](deploy/runbooks/README.md) |
 
 **No real client data** goes into this repository, its issues, its test fixtures, or any AI
 tool. Development and the pilot use synthetic records only.
@@ -44,7 +45,8 @@ Or run the database and the app's container image together:
 
 The development sign-in page lists the synthetic users; it works only when `DevSignIn:Enabled`
 is true and the database is marked `development` or `test`. The passwords in
-`deploy/compose` and `appsettings.Development.json` are for local containers only.
+`deploy/compose` and `appsettings.Development.json` are for local containers only. For a real
+deployment, see [deploy/README.md](deploy/README.md).
 
 ## License
 
