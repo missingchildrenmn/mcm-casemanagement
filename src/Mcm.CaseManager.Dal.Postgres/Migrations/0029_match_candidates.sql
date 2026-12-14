@@ -57,6 +57,8 @@ CREATE FUNCTION mcm.match_people(p_person uuid)
 RETURNS TABLE (other uuid, name_similarity real, matched_on text[], score real)
 LANGUAGE sql STABLE
 SET search_path = pg_catalog
+-- The name comparisons make the planner reach for JIT compilation, which costs far more than the query.
+SET jit = off
 AS $$
     WITH me AS (
         SELECT p.id, p.birth_date, coalesce(extract(year FROM p.birth_date)::int, p.birth_year) AS year, p.birth_year
@@ -104,6 +106,8 @@ CREATE FUNCTION mcm.check_person_matches(p_person uuid)
 RETURNS integer
 LANGUAGE plpgsql
 SET search_path = pg_catalog
+-- The name comparisons make the planner reach for JIT compilation, which costs far more than the query.
+SET jit = off
 AS $$
 DECLARE
     r       record;
@@ -158,6 +162,8 @@ CREATE FUNCTION mcm.check_all_matches()
 RETURNS integer
 LANGUAGE plpgsql
 SET search_path = pg_catalog
+-- The name comparisons make the planner reach for JIT compilation, which costs far more than the query.
+SET jit = off
 AS $$
 DECLARE
     v_person uuid;

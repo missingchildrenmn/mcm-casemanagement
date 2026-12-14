@@ -28,11 +28,15 @@ public sealed class MatchTests
         return caseId;
     }
 
-    private static async Task<MatchCandidateInfo?> FindAsync(Guid director, Guid personA, Guid personB, bool decided = false)
+    /// <summary>What a Director's review shows of one pair (read while the Director's host is open).</summary>
+    private sealed record Found(Guid Id, string MatchedText, string Status, int CaseCount);
+
+    private static async Task<Found?> FindAsync(Guid director, Guid personA, Guid personB, bool decided = false)
     {
         await using var host = HostFor(await SignInAsync(director));
         var list = await host.GetDataPortal<PossibleConnections>().PortalFetchAsync(decided);
-        return list.FirstOrDefault(m => (m.PersonA.Id == personA && m.PersonB.Id == personB) || (m.PersonA.Id == personB && m.PersonB.Id == personA));
+        var m = list.FirstOrDefault(m => (m.PersonA.Id == personA && m.PersonB.Id == personB) || (m.PersonA.Id == personB && m.PersonB.Id == personA));
+        return m is null ? null : new Found(m.Id, m.MatchedText, m.Status, m.PersonA.Cases.Count + m.PersonB.Cases.Count);
     }
 
     private static async Task<int> AlertsAsync(Guid user, Guid candidateId)
@@ -60,7 +64,7 @@ public sealed class MatchTests
         var m = await FindAsync(director, a, b);
         Assert.IsNotNull(m, "The pair is raised (LINK-2).");
         StringAssert.Contains(m.MatchedText, "same phone");
-        Assert.IsTrue(m.PersonA.Cases.Count + m.PersonB.Cases.Count >= 2, "The review shows each person's cases (LINK-3).");
+        Assert.IsTrue(m.CaseCount >= 2, "The review shows each person's cases (LINK-3).");
         Assert.AreEqual(1, await AlertsAsync(director, m.Id), "Directors are alerted.");
         Assert.AreEqual(0, await AlertsAsync(leadA, m.Id), "Nobody else is (LINK-2).");
         Assert.AreEqual(0, await AlertsAsync(leadB, m.Id));
