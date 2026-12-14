@@ -26,6 +26,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInquiryDal, InquiryDal>();
         services.AddScoped<IActivityDal, ActivityDal>();
         services.AddScoped<IRecentDal, RecentDal>();
+        services.AddScoped<ITaskDal, TaskDal>();
+        services.AddScoped<IDocumentStore, PostgresDocumentStore>();
+        services.AddScoped<IDocumentDal, DocumentDal>();
         services.AddScoped<IAuditDal, AuditDal>();
         return services;
     }

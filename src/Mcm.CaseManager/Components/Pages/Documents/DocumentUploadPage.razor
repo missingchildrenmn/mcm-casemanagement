@@ -1,0 +1,137 @@
+@page "/documents/new"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Documents
+@inject IDataPortal<DocumentEdit> DocumentPortal
+@inject Csla.Blazor.ViewModel<DocumentEdit> vm
+@inject DocumentUploads Uploads
+@inject IUserContext UserContext
+@inject NavigationManager Navigation
+
+<PageTitle>Add a file · MCM Case Manager</PageTitle>
+
+<h1>Add a file or photo</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+    <a href="">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var d = vm.Model;
+    <p class="text-muted">To @RecordLinks.KindName(d.NewLinkKind) <RecordLink Kind="@d.NewLinkKind" Id="d.NewLinkId ?? Guid.Empty" Label="@d.NewLinkLabel" />.</p>
+
+    <form class="document-form" @onsubmit="SaveAsync">
+        @* DOC-8: on a phone, "Take a photo" opens the camera; "Choose a file" opens files or the photo library. *@
+        <div class="upload-choices">
+            <label class="btn btn-outline-primary upload-button">
+                Take a photo
+                <InputFile OnChange="ChooseAsync" accept="image/*" capture="environment" class="visually-hidden" />
+            </label>
+            <label class="btn btn-outline-primary upload-button">
+                Choose a file
+                <InputFile OnChange="ChooseAsync" class="visually-hidden" />
+            </label>
+        </div>
+        @if (file is not null)
+        {
+            <p class="mt-2 mb-0"><span class="fw-semibold">@d.FileName</span> <span class="text-muted">(@DocumentValues.FormatSize(d.SizeBytes))</span></p>
+        }
+        <FieldMessages Property="vm.GetPropertyInfo(() => d.UploadToken)" />
+        <div class="form-text mb-3">Up to @DocumentValues.FormatSize(d.MaxUploadBytes). The file is kept exactly as it is; emails can be added as .eml or .msg files.</div>
+
+        <TextField Property="vm.GetPropertyInfo(() => d.Description)" Rows="3" Hint="What it is and why it matters. Facts only." />
+        <div class="row g-3">
+            <TextField Class="col-md-5" Property="vm.GetPropertyInfo(() => d.Source)" Hint="For example: from the mother by email." />
+            <DateField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => d.DocumentDate)" />
+            <ChoiceField Class="col-sm-6 col-md-3" Property="vm.GetPropertyInfo(() => d.Classification)" Items="DocumentValues.Classifications" />
+        </div>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Uploading…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="@BackUrl">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "on")] public string? On { get; set; }
+
+    [SupplyParameterFromQuery(Name = "record")] public Guid? Record { get; set; }
+
+    private IBrowserFile? file;
+    private Guid token;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    private string BackUrl => vm.Model?.NewLinkId is { } id && RecordLinks.Href(vm.Model.NewLinkKind, id) is { Length: > 0 } href ? href : string.Empty;
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        if (On is not { Length: > 0 } on || Record is not { } record)
+        {
+            loadError = "Add files from the page of the person or inquiry they belong to.";
+            return;
+        }
+        await vm.RefreshAsync(async () => await DocumentPortal.PortalCreateAsync(on, record));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private void ChooseAsync(InputFileChangeEventArgs e)
+    {
+        file = e.File;
+        token = Guid.NewGuid();
+        vm.Model?.AttachFile(token, file.Name, file.Size);
+        saveError = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || file is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        Stream? stream = null;
+        try
+        {
+            stream = file.OpenReadStream(maxAllowedSize: vm.Model.MaxUploadBytes);
+            Uploads.Register(token, UserContext.UserId, stream, file.Size);
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+            {
+                Navigation.NavigateTo($"documents/{vm.Model!.Id}");
+                return;
+            }
+            saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (Exception ex) when (ex is DataPortalException or IOException)
+        {
+            saveError = UiMessages.For(ex, "The upload didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            Uploads.Forget(token);
+            if (stream is not null)
+                await stream.DisposeAsync();
+            saving = false;
+        }
+    }
+}

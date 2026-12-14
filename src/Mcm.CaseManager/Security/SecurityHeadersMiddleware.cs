@@ -20,10 +20,13 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         {
             var headers = context.Response.Headers;
             headers[HeaderNames.XContentTypeOptions] = "nosniff";
-            headers[HeaderNames.XFrameOptions] = "DENY";
+            // A file endpoint may allow framing by this app's own pages (to show a PDF).
+            if (!headers.ContainsKey(HeaderNames.XFrameOptions))
+                headers[HeaderNames.XFrameOptions] = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(self)";
-            headers[HeaderNames.ContentSecurityPolicy] = ContentSecurityPolicy;
+            if (!headers.ContainsKey(HeaderNames.ContentSecurityPolicy))
+                headers[HeaderNames.ContentSecurityPolicy] = ContentSecurityPolicy;
             if (!headers.ContainsKey(HeaderNames.CacheControl))
             {
                 headers[HeaderNames.CacheControl] = "no-store, no-cache, max-age=0";

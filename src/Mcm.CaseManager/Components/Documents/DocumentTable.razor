@@ -1,0 +1,28 @@
+@using Mcm.CaseManager.Business.Documents
+<ul class="document-list">
+    @foreach (var d in Documents)
+    {
+        <li class="document" @key="d.Id">
+            <div class="document-head">
+                <a class="fw-semibold" href="documents/@d.Id">@d.FileName</a>
+                @if (d.Classification == DocumentValues.Sensitive)
+                {
+                    <span class="badge text-bg-warning">Sensitive</span>
+                }
+                <span class="text-muted small">@DocumentValues.FormatSize(d.SizeBytes)</span>
+            </div>
+            <div class="small text-muted">
+                @(d.DocumentDate is { } date ? $"dated {date:M/d/yyyy} · " : "")added @InquiryText.DateTime(d.UploadedAt) by @(d.UploadedByName ?? "—")
+            </div>
+            @if (!string.IsNullOrWhiteSpace(d.Description))
+            {
+                <div>@InquiryText.Excerpt(d.Description)</div>
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired]
+    public IEnumerable<DocumentInfo> Documents { get; set; } = [];
+}

@@ -1,0 +1,227 @@
+@page "/documents/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using System.Security.Claims
+@using Mcm.CaseManager.Business.Documents
+@inject IDataPortal<DocumentEdit> DocumentPortal
+@inject IDataPortal<DocumentLinkCommand> LinkPortal
+@inject Csla.Blazor.ViewModel<DocumentEdit> vm
+@inject DocumentFiles Files
+
+<PageTitle>File · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>File</h1>
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var d = vm.Model;
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <h1 class="mb-0 me-auto text-break">@d.FileName</h1>
+        @if (canDownload)
+        {
+            @* The download attribute keeps Blazor's router from taking the link. *@
+            <a class="btn btn-outline-primary" href="documents/@d.Id/file?download=true" download="@d.FileName">Download</a>
+        }
+    </div>
+    <p class="text-muted small">
+        @DocumentValues.FormatSize(d.SizeBytes) · added @InquiryText.DateTime(d.UploadedAt) by @(d.UploadedByName ?? "—")
+        <br /><span class="text-break">SHA-256 @d.Sha256</span>
+    </p>
+
+    @* DOC-2: viewed in the browser, not saved to the device (SEC-10). *@
+    <section class="document-viewer mb-4">
+        @if (DocumentValues.IsImage(d.ContentType))
+        {
+            <img src="documents/@d.Id/file" alt="@d.FileName" class="document-image" />
+        }
+        else if (DocumentValues.IsShownInline(d.ContentType))
+        {
+            <iframe src="documents/@d.Id/file" title="@d.FileName" class="document-frame"></iframe>
+        }
+        else if (DocumentValues.IsEmail(d.ContentType))
+        {
+            @if (email is null)
+            {
+                <p class="text-muted">@(emailLoaded ? "This email can't be shown here." + (canDownload ? " Download it to open it." : "") : "Loading the email…")</p>
+            }
+            else
+            {
+                <div class="email-preview">
+                    <dl class="person-details">
+                        <dt>From</dt><dd>@InquiryText.OrDash(email.From)</dd>
+                        <dt>To</dt><dd>@InquiryText.OrDash(email.To)</dd>
+                        @if (!string.IsNullOrWhiteSpace(email.Cc))
+                        {
+                            <dt>Cc</dt><dd>@email.Cc</dd>
+                        }
+                        <dt>Date</dt><dd>@(email.Date is { } sent ? InquiryText.DateTime(sent) : "—")</dd>
+                        <dt>Subject</dt><dd>@InquiryText.OrDash(email.Subject)</dd>
+                    </dl>
+                    <pre class="email-body">@(email.Body ?? "(no text)")</pre>
+                    @if (email.Attachments.Count > 0)
+                    {
+                        <h3 class="h6">Attachments</h3>
+                        <ul>
+                            @foreach (var a in email.Attachments)
+                            {
+                                <li>@a.FileName @(a.SizeBytes is { } size ? $"({DocumentValues.FormatSize(size)})" : "")</li>
+                            }
+                        </ul>
+                        <p class="form-text">To keep an attachment as its own file, save it from your email program and add it here.</p>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <p class="text-muted">This kind of file can't be shown in the browser.@(canDownload ? " Download it to open it." : " Someone with the Download permission can save it.")</p>
+        }
+    </section>
+
+    <form class="document-form" @onsubmit="SaveAsync">
+        <h2 class="h5">Details</h2>
+        <TextField Property="vm.GetPropertyInfo(() => d.Description)" Rows="3" />
+        <div class="row g-3">
+            <TextField Class="col-md-5" Property="vm.GetPropertyInfo(() => d.Source)" />
+            <DateField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => d.DocumentDate)" />
+            <ChoiceField Class="col-sm-6 col-md-3" Property="vm.GetPropertyInfo(() => d.Classification)" Items="DocumentValues.Classifications" />
+        </div>
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        @if (saved)
+        {
+            <div class="text-success small mb-2">Saved.</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save details")</button>
+        </div>
+    </form>
+
+    <section class="mt-4">
+        <h2 class="h5">Linked to</h2>
+        <ul class="list-unstyled">
+            @foreach (var l in d.Links)
+            {
+                <li class="d-flex flex-wrap align-items-center gap-2 mb-1" @key="l.RecordId">
+                    <span>@RecordLinks.KindName(l.RecordKind)</span>
+                    <RecordLink Kind="@l.RecordKind" Id="l.RecordId" Label="@l.Label" />
+                    @* Always offered: this user may not see every link, so the server decides
+                       whether this is the file's last one. *@
+                    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => LinkAsync(l.RecordKind, l.RecordId, add: false)">Unlink</button>
+                </li>
+            }
+        </ul>
+        <PersonPicker Label="Also link to a person" OnChosen="c => LinkPersonAsync(c.Id)" />
+        @if (linkError is not null)
+        {
+            <div class="alert alert-danger">@linkError</div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private ClaimsPrincipal user = new();
+    private bool canDownload;
+    private EmailPreview? email;
+    private bool emailLoaded;
+    private string? loadError;
+    private string? saveError;
+    private string? linkError;
+    private bool saving;
+    private bool saved;
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => { saved = false; await InvokeAsync(StateHasChanged); };
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        email = null;
+        emailLoaded = false;
+        if (AuthenticationState is not null)
+            user = (await AuthenticationState).User;
+        canDownload = DocumentFiles.CanDownload(user);
+        await LoadAsync();
+        if (vm.Model is { } d && DocumentValues.IsEmail(d.ContentType))
+        {
+            try
+            {
+                email = await Files.ReadEmailAsync(Id, user);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // No preview; the rest of the page still works.
+                email = null;
+            }
+            emailLoaded = true;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        await vm.RefreshAsync(async () => await DocumentPortal.PortalFetchAsync(Id));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saved = true;
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private Task LinkPersonAsync(Guid? personId)
+        => personId is { } id ? LinkAsync(Mcm.CaseManager.Dal.RecordRef.Person, id, add: true) : Task.CompletedTask;
+
+    private async Task LinkAsync(string kind, Guid recordId, bool add)
+    {
+        linkError = null;
+        if (vm.Model is { IsDirty: true })
+        {
+            linkError = "Save or undo your changes to the details first.";
+            return;
+        }
+        try
+        {
+            await LinkPortal.PortalExecuteAsync(Id, kind, recordId, add);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            linkError = UiMessages.For(ex);
+        }
+    }
+}

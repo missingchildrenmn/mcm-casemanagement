@@ -4,8 +4,9 @@ namespace Mcm.CaseManager.Dal;
 public interface IAuditDal
 {
     /// <summary>
-    /// Records what the current user looked at or did. Written in the current transaction if
-    /// there is one, so it shares that transaction's request id.
+    /// Records what the current user looked at or did. Written on its own connection and
+    /// committed at once, so it stays even if the current transaction is rolled back; it carries
+    /// that transaction's request id.
     /// </summary>
     Task WriteAccessAsync(AccessLogEntry entry, CancellationToken ct = default);
 

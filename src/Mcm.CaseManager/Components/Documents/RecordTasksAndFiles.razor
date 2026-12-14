@@ -1,0 +1,77 @@
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Business.Tasks
+@inject IDataPortal<TaskList> TaskPortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@* A record's tasks (TASK-1) and files (DOC-1), with links to add more. *@
+<section class="mt-4">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h5 mb-0 me-auto">Tasks</h2>
+        <a class="btn btn-outline-primary btn-sm" href="tasks/new?on=@Kind&record=@Id">Add a task</a>
+    </div>
+    @if (taskError is not null)
+    {
+        <div class="alert alert-warning">@taskError</div>
+    }
+    else if (tasks is { Count: > 0 })
+    {
+        <TaskTable Tasks="tasks" />
+    }
+    else if (tasks is not null)
+    {
+        <p class="text-muted">None.</p>
+    }
+</section>
+
+<section class="mt-4">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h5 mb-0 me-auto">Files</h2>
+        <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@Kind&record=@Id">Add a file or photo</a>
+    </div>
+    @if (documentError is not null)
+    {
+        <div class="alert alert-warning">@documentError</div>
+    }
+    else if (documents is { Count: > 0 })
+    {
+        <DocumentTable Documents="documents" />
+    }
+    else if (documents is not null)
+    {
+        <p class="text-muted">None.</p>
+    }
+</section>
+
+@code {
+    /// <summary>person, inquiry or case.</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+
+    private TaskList? tasks;
+    private DocumentList? documents;
+    private string? taskError;
+    private string? documentError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        tasks = null;
+        documents = null;
+        taskError = documentError = null;
+        try
+        {
+            tasks = await TaskPortal.PortalFetchAsync(TaskListKind.ForRecord, Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            taskError = UiMessages.For(ex, "The tasks couldn't be loaded.");
+        }
+        try
+        {
+            documents = await DocumentPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+        }
+    }
+}

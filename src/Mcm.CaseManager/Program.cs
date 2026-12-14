@@ -1,7 +1,9 @@
 using Csla.Configuration;
 using Mcm.CaseManager;
 using Mcm.CaseManager.Business.Security;
+using Mcm.CaseManager.Business.Documents;
 using Mcm.CaseManager.Components;
+using Mcm.CaseManager.Documents;
 using Mcm.CaseManager.Dal;
 using Mcm.CaseManager.Dal.Postgres;
 using Mcm.CaseManager.Security;
@@ -20,6 +22,9 @@ var migrationConnectionString = builder.Configuration.GetConnectionString("Migra
 // Data layer on the application's login (mcm_app).
 builder.Services.AddMcmPostgres(appConnectionString);
 builder.Services.AddScoped<IUserContext, CslaUserContext>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<DocumentUploads>();
+builder.Services.AddScoped<DocumentFiles>();
 
 // Data-protection keys live in PostgreSQL, so the container keeps no state (MNT-4).
 builder.Services.AddDataProtection().SetApplicationName("mcm-casemanager");
@@ -93,6 +98,7 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapHealthChecks("/healthz", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
 app.MapSignInEndpoints();
+app.MapDocumentEndpoints();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

@@ -1,0 +1,15 @@
+@* A linked record's name or number, as a link when it has a page. *@
+@if (string.IsNullOrEmpty(RecordLinks.Href(Kind, Id)))
+{
+    <span>@(Label ?? "—")</span>
+}
+else
+{
+    <a href="@RecordLinks.Href(Kind, Id)">@(Label ?? "—")</a>
+}
+
+@code {
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public string? Label { get; set; }
+}
