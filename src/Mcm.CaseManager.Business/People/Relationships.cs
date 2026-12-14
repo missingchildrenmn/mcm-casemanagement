@@ -24,6 +24,9 @@ public partial class RelationshipInfo : ReadOnlyBase<RelationshipInfo>
 
     public partial string? Notes { get; private set; }
 
+    /// <summary>PER-8: the other person's whereabouts and contact details aren't shared.</summary>
+    public partial bool OtherDoNotDisclose { get; private set; }
+
     [FetchChild]
     private void FetchChild(RelationshipData data)
     {
@@ -32,6 +35,7 @@ public partial class RelationshipInfo : ReadOnlyBase<RelationshipInfo>
         LoadProperty(OtherNameProperty, data.OtherName);
         LoadProperty(LabelProperty, data.Label);
         LoadProperty(NotesProperty, data.Notes);
+        LoadProperty(OtherDoNotDiscloseProperty, data.OtherDoNotDisclose);
     }
 }
 

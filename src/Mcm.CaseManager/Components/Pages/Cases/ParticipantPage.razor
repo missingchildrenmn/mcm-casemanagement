@@ -26,7 +26,7 @@ else if (vm.Model is null)
 else
 {
     var m = vm.Model;
-    <h1>@(m.IsNew ? "Add someone to the case" : m.PersonName)</h1>
+    <h1>@(m.IsNew ? "Add someone to the case" : m.PersonName)@if (!m.IsNew && m.PersonId is { } shownPerson) {<PersonFlags PersonId="shownPerson" />}</h1>
     <form class="participant-form" @onsubmit="SaveAsync">
         @if (m.IsNew)
         {

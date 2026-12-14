@@ -45,13 +45,25 @@ public sealed class DoNotDiscloseTests
         Assert.IsTrue((await host.GetDataPortal<PepStatus>().PortalFetchAsync(id)).DoNotDisclose);
         var p = await host.GetDataPortal<CaseParticipantEdit>().PortalCreateAsync(caseId);
         p.PersonId = id;
-        p.Role = ParticipantRoles.Relative;
+        p.Role = ParticipantRoles.Subject;
         _ = await p.SaveAsync();
         var onCase = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
         Assert.IsTrue(onCase.Participants.Single(x => x.PersonId == id).DoNotDisclose);
+        // The intake team's case lookup marks the subject.
+        var intake = await TestData.CreateUserAsync("intake");
+        await using (var intakeHost = HostFor(await SignInAsync(intake)))
+            StringAssert.Contains((await intakeHost.GetDataPortal<CaseLookup>().PortalFetchAsync("Sample " + family, string.Empty, false))
+                .Single(c => c.Id == caseId).SubjectNames, family + " (do not disclose)");
+        // A relationship shows the other person's flag.
+        var sibling = await TestData.CreatePersonAsync("Sample", Unique("Sibling"));
+        _ = await host.GetDataPortal<RelationshipCommand>().PortalExecuteAsync(sibling, id, Relations.Sibling, (string?)null);
+        Assert.IsTrue((await host.GetDataPortal<PersonRelationships>().PortalFetchAsync(sibling)).Relationships.Single().OtherDoNotDisclose);
 
-        // Unticking the box drops the reason with it.
+        // A reason needs the flag: unticking the box means clearing the reason too.
         read.DoNotDisclose = false;
+        Assert.IsFalse(read.IsValid);
+        read.DoNotDiscloseReason = null;
+        Assert.IsTrue(read.IsValid);
         read = await read.SaveAsync();
         Assert.IsTrue(await ScalarAsync<bool>(
             "SELECT NOT do_not_disclose AND do_not_disclose_reason IS NULL FROM mcm.person WHERE id = @id", new { id }));

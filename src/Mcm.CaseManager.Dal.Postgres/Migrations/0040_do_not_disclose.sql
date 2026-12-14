@@ -27,12 +27,16 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
+DECLARE
+    v_reason text;
 BEGIN
     IF NEW.do_not_disclose THEN
-        UPDATE mcm.person k
-           SET do_not_disclose = true,
-               do_not_disclose_reason = left(mcm.merge_text(k.do_not_disclose_reason, NEW.do_not_disclose_reason), 2000)
-         WHERE k.id = NEW.merged_into;
+        v_reason := mcm.merge_text((SELECT k.do_not_disclose_reason FROM mcm.person k WHERE k.id = NEW.merged_into),
+                                   NEW.do_not_disclose_reason);
+        IF char_length(v_reason) > 2000 THEN
+            RAISE EXCEPTION 'Both records'' do-not-disclose reasons together are too long: shorten one first.' USING ERRCODE = 'MM001';
+        END IF;
+        UPDATE mcm.person k SET do_not_disclose = true, do_not_disclose_reason = v_reason WHERE k.id = NEW.merged_into;
     END IF;
     RETURN NULL;
 END

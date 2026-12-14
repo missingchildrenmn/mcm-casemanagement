@@ -83,6 +83,28 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         BusinessRules.AddRule(new Dependency(BirthDateProperty, BirthYearProperty));
         BusinessRules.AddRule(new OneOfRule(GenderProperty, PersonValues.Genders, allowEmpty: true, "Choose a gender from the list, or leave it empty."));
         BusinessRules.AddRule(new LanguagesRule(LanguagesProperty));
+        BusinessRules.AddRule(new ReasonNeedsFlagRule(DoNotDiscloseReasonProperty, DoNotDiscloseProperty));
+        BusinessRules.AddRule(new Dependency(DoNotDiscloseProperty, DoNotDiscloseReasonProperty));
+    }
+
+    /// <summary>PER-8: a do-not-disclose reason goes with the flag, so one without it isn't quietly dropped.</summary>
+    private sealed class ReasonNeedsFlagRule : BusinessRule
+    {
+        private readonly IPropertyInfo flag;
+
+        public ReasonNeedsFlagRule(IPropertyInfo reason, IPropertyInfo flag)
+            : base(reason)
+        {
+            this.flag = flag;
+            InputProperties.Add(reason);
+            InputProperties.Add(flag);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[flag] is not true && !string.IsNullOrWhiteSpace(context.InputPropertyValues[PrimaryProperty!] as string))
+                context.AddErrorResult("Tick do not disclose, or clear the reason.");
+        }
     }
 
     [ObjectAuthorizationRules]

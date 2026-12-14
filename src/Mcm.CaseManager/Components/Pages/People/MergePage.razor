@@ -44,7 +44,7 @@ else if (preview is not null)
                             <div class="form-check">
                                 <input class="form-check-input" type="radio" name="kept" checked="@(kept == p.Id)"
                                        @onchange="() => kept = p.Id" />
-                                <span class="form-check-label fw-semibold">@p.Name</span>
+                                <span class="form-check-label fw-semibold">@p.Name</span><PersonFlags PersonId="p.Id" />
                                 @if (p.IsTeamPerson)
                                 {
                                     <span class="badge text-bg-info ms-1">MCM team</span>
@@ -66,6 +66,8 @@ else if (preview is not null)
                 </div>
             }
         </fieldset>
+        @* PER-8: the protection is never lost in a merge. *@
+        <p class="small text-muted">If either record is marked do not disclose, the record you keep will be too, with both reasons.</p>
         <div class="mb-3">
             <label class="form-label" for="merge-reason">Why they are the same person</label>
             <input id="merge-reason" class="form-control" maxlength="2000" @bind="reason" @bind:event="oninput" />

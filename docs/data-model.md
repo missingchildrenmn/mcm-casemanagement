@@ -85,7 +85,9 @@ people search, the person picker, the duplicate warning, a case's participants, 
 and subjects, and the PEP file pages. Like the rest of the record's client side it is shown only
 to users who may see the person's client data (`mcm.shows_do_not_disclose`), so a team member's
 flag is for Directors (TEAM-9). A merge keeps it: when the merged record was flagged, the kept
-record is too, with both reasons.
+record is too, with both reasons (refused when the two together are over 2000 characters). The
+case lookup marks a flagged subject or tip contact "(do not disclose)" after the name, and the
+merge page, possible connections, relationships and the printed PEP file show it too.
 
 **person_alias**: person, name, kind (alias, nickname, former name, other). Searched like the
 person's own name.
