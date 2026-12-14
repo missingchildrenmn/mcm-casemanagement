@@ -125,8 +125,11 @@ else
             await vm.SaveAsync();
             if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
             {
-                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+                var error = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
                 confirmRemove = false;
+                // Start again from what is saved, so the form isn't left marked for removal.
+                await OnParametersSetAsync();
+                saveError ??= error;
             }
             else
                 Navigation.NavigateTo($"people/{personId}");

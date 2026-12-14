@@ -1,6 +1,7 @@
 using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Access;
+using Mcm.CaseManager.Business.Audit;
 using Mcm.CaseManager.Business.Cases;
 using Mcm.CaseManager.Business.People;
 using Mcm.CaseManager.Dal;
@@ -49,9 +50,21 @@ public sealed class ConnectionTests
         Assert.IsTrue(list.CanEdit);
         Assert.AreEqual("Blue Examplemotors", list.Vehicles.Single().Description);
 
+        // A stale copy can't remove a vehicle someone else changed.
+        var stale = await host.GetDataPortal<VehicleEdit>().PortalFetchAsync(v.Id);
+        v = await host.GetDataPortal<VehicleEdit>().PortalFetchAsync(v.Id);
+        v.Model = "Synthetic";
+        v = await v.SaveAsync();
+        stale.Delete();
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await stale.SaveAsync());
+
         v = await host.GetDataPortal<VehicleEdit>().PortalFetchAsync(v.Id);
         v.Delete();
         v = await v.SaveAsync();
+
+        var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, person);
+        Assert.IsTrue(history.Any(h => h.What == "Added vehicle"), "The person's history shows the vehicle.");
+        Assert.IsTrue(history.Any(h => h.What == "Removed vehicle"));
         list = await host.GetDataPortal<PersonVehicles>().PortalFetchAsync(person);
         Assert.HasCount(0, list.Vehicles);
 
@@ -91,7 +104,8 @@ public sealed class ConnectionTests
                 await portal.PortalExecuteAsync(caseA, await NumberOfAsync(caseA), "Itself"));
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await portal.PortalExecuteAsync(caseA, "no-such-number", "Synthetic reason"));
-            _ = await portal.PortalExecuteAsync(caseA, numberB, "Same synthetic vehicle seen in both cases");
+            // The number is found however it is typed (spaces, hyphens).
+            _ = await portal.PortalExecuteAsync(caseA, " " + numberB.Replace("-", "", StringComparison.Ordinal) + " ", "Same synthetic vehicle seen in both cases");
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
                 await portal.PortalExecuteAsync(caseB, await NumberOfAsync(caseA), "Again"));
 
@@ -117,6 +131,11 @@ public sealed class ConnectionTests
 
             var alerts = await host.GetDataPortal<AlertList>().PortalFetchAsync();
             Assert.IsTrue(alerts.Any(a => a.Kind == AlertKinds.RelatedCase && a.RecordId == caseA), "Each team hears of it (LINK-4).");
+
+            // The case's history shows the link, without its reason.
+            var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Case, caseA);
+            Assert.IsTrue(history.Any(h => h.What == "Added related case link"));
+            Assert.IsFalse(history.Any(h => h.NewValue?.Contains("synthetic vehicle", StringComparison.Ordinal) == true));
         }
         await using (var host = HostFor(await SignInAsync(leadB)))
         {

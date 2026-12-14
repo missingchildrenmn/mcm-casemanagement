@@ -93,17 +93,17 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         return version!.Value;
     }
 
-    public async Task DeleteAsync(Guid personId, Guid vehicleId, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid personId, Guid vehicleId, long version, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         var removed = await s.Connection.ExecuteAsync(s.Command("""
             DELETE FROM mcm.person_vehicle v
              USING mcm.person p
-             WHERE v.id = @vehicleId AND v.person_id = @personId AND p.id = v.person_id
+             WHERE v.id = @vehicleId AND v.person_id = @personId AND p.id = v.person_id AND v.xmin::text::bigint = @version
                AND p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id)
-            """, new { vehicleId, personId, userId = s.UserId }, ct));
+            """, new { vehicleId, personId, version, userId = s.UserId }, ct));
         if (removed == 0)
-            throw new RecordNotFoundException("That vehicle isn't on this person's record, or you can't change it.");
+            await ThrowMissedAsync(s, vehicleId, personId, ct);
         await s.CommitAsync(ct);
     }
 
@@ -221,7 +221,9 @@ public sealed class RelatedCaseDal(DbSessionFactory sessions) : IRelatedCaseDal
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
         var other = await s.Connection.QuerySingleOrDefaultAsync<Guid?>(s.Command("""
-            SELECT id FROM mcm.case_file WHERE number = @number AND mcm.can_see_case(@userId, id)
+            SELECT id FROM mcm.case_file
+             WHERE lower(regexp_replace(number, '[\s-]', '', 'g')) = lower(regexp_replace(@number, '[\s-]', '', 'g'))
+               AND mcm.can_see_case(@userId, id)
             """, new { number = otherNumber.Trim(), userId = s.UserId }, ct))
             ?? throw new ChangeRefusedException("There is no case with that number that you can see.");
         if (other == caseId)

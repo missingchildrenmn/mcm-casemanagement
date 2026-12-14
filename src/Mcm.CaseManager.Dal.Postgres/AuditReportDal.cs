@@ -15,7 +15,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
              "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
-             "mcm.person_organization", "mcm.professional_note"]),
+             "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -88,6 +88,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                             CASE WHEN x.new_values ->> 'team_kind' IN ('consent', 'publicity', 'finding') THEN x.new_values ->> 'team_record_id' END) IN (
                    SELECT y.record_id::text FROM audit.change_log y
                     WHERE y.table_name IN ('mcm.consent', 'mcm.publicity', 'mcm.background_finding') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
+            UNION
+            -- Related-case links (LINK-4) name the case as either side.
+            SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name = 'mcm.related_case' AND x.operation = 'insert'
+               AND @idText IN (x.new_values ->> 'case_a', x.new_values ->> 'case_b')
             """ : string.Empty;
         var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)}{teamFiles})
@@ -95,12 +100,16 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.
                    CASE WHEN hide.caller THEN (c.old_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                        -- LINK-4: only Directors see why cases are related.
+                        WHEN hide.reason THEN (c.old_values - ARRAY['reason', 'unlink_note'])::text
                         ELSE c.old_values::text END AS "OldValues",
                    CASE WHEN hide.caller THEN (c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                        WHEN hide.reason THEN (c.new_values - ARRAY['reason', 'unlink_note'])::text
                         ELSE c.new_values::text END AS "NewValues"
               FROM audit.change_log c
               JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
-              CROSS JOIN LATERAL (SELECT c.table_name = 'mcm.inquiry' AND NOT mcm.can_see_tip_source(@userId, c.record_id) AS caller) hide
+              CROSS JOIN LATERAL (SELECT c.table_name = 'mcm.inquiry' AND NOT mcm.can_see_tip_source(@userId, c.record_id) AS caller,
+                                         c.table_name = 'mcm.related_case' AND NOT mcm.user_has_role(@userId, 'director') AS reason) hide
               LEFT JOIN mcm.app_user u ON u.id = c.user_id
               -- ...and a change to nothing but the caller isn't shown at all.
              WHERE NOT (hide.caller AND c.operation = 'update'

@@ -230,7 +230,7 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
     [DeleteSelf]
     private async Task DeleteSelf([Inject] IVehicleDal dal)
     {
-        await dal.DeleteAsync(ReadProperty(PersonIdProperty), ReadProperty(IdProperty));
+        await dal.DeleteAsync(ReadProperty(PersonIdProperty), ReadProperty(IdProperty), ReadProperty(VersionProperty));
         MarkNew();
     }
 

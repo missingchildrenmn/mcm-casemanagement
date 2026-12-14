@@ -16,7 +16,7 @@ public interface IVehicleDal
 
     Task<(Guid Id, long Version)> AddAsync(VehicleUpdate vehicle, CancellationToken ct = default);
     Task<long> UpdateAsync(VehicleUpdate vehicle, CancellationToken ct = default);
-    Task DeleteAsync(Guid personId, Guid vehicleId, CancellationToken ct = default);
+    Task DeleteAsync(Guid personId, Guid vehicleId, long version, CancellationToken ct = default);
 }
 
 public sealed record PersonVehiclesData(bool CanEdit, IReadOnlyList<VehicleSummaryData> Vehicles);
