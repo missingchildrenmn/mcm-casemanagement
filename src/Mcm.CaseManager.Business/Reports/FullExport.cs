@@ -30,8 +30,8 @@ public partial class FullExportAccess : ReadOnlyBase<FullExportAccess>
     [Fetch]
     private async Task Fetch([Inject] IFullExportDal dal)
     {
-        var refusal = await dal.RefusalAsync();
-        LoadProperty(RefusalProperty, refusal);
-        LoadProperty(IncludesHiddenProperty, refusal is null && await dal.IncludesHiddenAsync());
+        var check = await dal.CheckAsync();
+        LoadProperty(RefusalProperty, check.Refusal);
+        LoadProperty(IncludesHiddenProperty, check.IncludesHidden);
     }
 }

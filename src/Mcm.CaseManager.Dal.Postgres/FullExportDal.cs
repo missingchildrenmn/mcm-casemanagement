@@ -8,7 +8,7 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// The full export (ADM-3), for Directors with the Export permission. It holds everything, so it
 /// can include records the app otherwise hides from the Director making it: their own person
 /// record, a case they take part in, their own team or PEP file (TEAM-11, PEP-10). That is
-/// allowed (decided 2026-12-14); <see cref="IncludesHiddenAsync"/> says when it
+/// allowed (decided 2026-12-14); <see cref="CheckAsync"/> says when it
 /// happens, so the page can say so and the access log records it. The check asks the same
 /// visibility functions the app uses. The snapshot is one long transaction for the
 /// whole download (it holds a connection, and holds back vacuum, until the last byte is sent). Tables go out with PostgreSQL's COPY as
@@ -39,12 +39,13 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
             OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id)))
         """;
 
-    public async Task<bool> IncludesHiddenAsync(CancellationToken ct = default)
+    public async Task<FullExportCheck> CheckAsync(CancellationToken ct = default)
     {
-        await using var s = await sessions.BeginAsync(ct);
-        var hidden = await s.Connection.ExecuteScalarAsync<bool>(s.Command(HiddenSql, new { userId = s.UserId }, ct));
+        await using var s = await sessions.BeginSnapshotAsync(ct);
+        var refusal = await s.Connection.ExecuteScalarAsync<string?>(s.Command(RefusalSql, new { userId = s.UserId }, ct));
+        var hidden = refusal is null && await s.Connection.ExecuteScalarAsync<bool>(s.Command(HiddenSql, new { userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return hidden;
+        return new FullExportCheck(refusal, hidden);
     }
 
     public async Task<string?> RefusalAsync(CancellationToken ct = default)

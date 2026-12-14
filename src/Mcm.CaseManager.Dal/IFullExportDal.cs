@@ -10,11 +10,12 @@ public interface IFullExportDal
     Task<string?> RefusalAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the export would include records the app otherwise hides from the user (their own
-    /// person record, a case they take part in, their own team or PEP file). Allowed, but said on
-    /// the page and recorded in the access log. False for a user who may not export.
+    /// Why the user may not export (null when they may), and whether the export would include
+    /// records the app otherwise hides from them (their own person record, a case they take part
+    /// in, their own team or PEP file): allowed, but said on the page and recorded in the access
+    /// log. Both from one moment; IncludesHidden is false for a user who may not export.
     /// </summary>
-    Task<bool> IncludesHiddenAsync(CancellationToken ct = default);
+    Task<FullExportCheck> CheckAsync(CancellationToken ct = default);
 
     /// <summary>
     /// Writes every table as <c>data/schema.table.csv</c> and every file as
@@ -22,12 +23,14 @@ public interface IFullExportDal
     /// <paramref name="createEntry"/> (which returns a stream the caller's archive owns; this
     /// method disposes it). Checks again that the user may export, then calls
     /// <paramref name="starting"/> before anything is written, with whether the snapshot holds
-    /// records hidden from the user elsewhere (see <see cref="IncludesHiddenAsync"/>), so the
+    /// records hidden from the user elsewhere (see <see cref="CheckAsync"/>), so the
     /// caller can log the export.
     /// </summary>
     Task<FullExportManifest> ExportAsync(Func<string, Stream> createEntry, Func<bool, Task>? starting = null,
         CancellationToken ct = default);
 }
+
+public sealed record FullExportCheck(string? Refusal, bool IncludesHidden);
 
 public static class FullExportValues
 {

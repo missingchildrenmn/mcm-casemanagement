@@ -94,7 +94,7 @@ public sealed class FullExportTests
             await s.CommitAsync();
         }
         Assert.IsNull(await DalFor(involved).RefusalAsync());
-        Assert.IsTrue(await DalFor(involved).IncludesHiddenAsync());
+        Assert.IsTrue((await DalFor(involved).CheckAsync()).IncludesHidden);
 
         // Their own PEP file (PEP-10) is hidden from them too.
         var pepDirector = await TestData.CreateUserAsync("director", "export");
@@ -107,7 +107,7 @@ public sealed class FullExportTests
             await s.CommitAsync();
         }
         Assert.IsNull(await DalFor(pepDirector).RefusalAsync());
-        Assert.IsTrue(await DalFor(pepDirector).IncludesHiddenAsync());
+        Assert.IsTrue((await DalFor(pepDirector).CheckAsync()).IncludesHidden);
 
         // Linked to their own person record and nothing else: hidden from them elsewhere (TEAM-11), included here.
         var linked = await TestData.CreateUserAsync("director", "export");
@@ -118,14 +118,14 @@ public sealed class FullExportTests
             await s.CommitAsync();
         }
         Assert.IsNull(await DalFor(linked).RefusalAsync());
-        Assert.IsTrue(await DalFor(linked).IncludesHiddenAsync());
+        Assert.IsTrue((await DalFor(linked).CheckAsync()).IncludesHidden);
         // The export itself goes ahead, and tells the caller (for the access log) from its own snapshot.
         bool? startedWithHidden = null;
         var linkedManifest = await DalFor(linked).ExportAsync(_ => Stream.Null, hidden => { startedWithHidden = hidden; return Task.CompletedTask; });
         Assert.IsTrue(startedWithHidden);
         Assert.IsTrue(linkedManifest.IncludesHidden);
-        Assert.IsFalse(await DalFor(worker).IncludesHiddenAsync(), "Only an exporting Director's own records count.");
-        Assert.IsFalse(await DalFor(await TestData.CreateUserAsync("director", "export")).IncludesHiddenAsync(), "Nothing is hidden from an unlinked Director.");
+        Assert.IsFalse((await DalFor(worker).CheckAsync()).IncludesHidden, "Only an exporting Director's own records count.");
+        Assert.IsFalse((await DalFor(await TestData.CreateUserAsync("director", "export")).CheckAsync()).IncludesHidden, "Nothing is hidden from an unlinked Director.");
 
         Assert.AreEqual("_CON.txt", FullExportDal.SafeName("CON.txt"));
         Assert.AreEqual("_com¹.log", FullExportDal.SafeName("com¹.log"));

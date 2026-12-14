@@ -77,6 +77,17 @@ public static class FullExportEndpoints
             await http.Response.WriteAsync(refused.Message, http.RequestAborted);
             return;
         }
+        catch (Exception ex) when (!http.Response.HasStarted)
+        {
+            // Failed before anything was sent (for example, the access log couldn't be written):
+            // an ordinary error, not a cut-off download.
+            loggers.CreateLogger(typeof(FullExportEndpoints)).LogWarning("The full export failed before sending ({Error}).", ex.GetType().Name);
+            http.Response.Clear();
+            http.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            http.Response.ContentType = "text/plain; charset=utf-8";
+            await http.Response.WriteAsync("The export couldn't start. Try again; if it keeps failing, tell the administrator.", http.RequestAborted);
+            return;
+        }
         catch (Exception ex)
         {
             // Never finish the zip: a cut-off download must not look like a complete export.
@@ -94,6 +105,8 @@ public static class FullExportEndpoints
         text.AppendLine();
         text.AppendLine(CultureInfo.InvariantCulture, $"Snapshot taken {manifest.SnapshotAt:yyyy-MM-dd HH:mm:ss} UTC by {by ?? "(unknown)"}.");
         text.AppendLine("CONFIDENTIAL: this holds every record MCM keeps, client data included. Keep it encrypted, and delete it when it is no longer needed.");
+        if (manifest.IncludesHidden)
+            text.AppendLine("It includes records about the person who made it that the app keeps from them (their own person record, cases or files).");
         text.AppendLine();
         text.AppendLine("data/ holds one CSV file per table (UTF-8, a header row, PostgreSQL's CSV format: empty means null,");
         text.AppendLine("times are UTC, lists are {a,b}). data/_columns.csv says what each column is. Rows refer to each");
