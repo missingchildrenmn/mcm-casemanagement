@@ -3,6 +3,7 @@
 @using Mcm.CaseManager.Business.Lists
 @inject IDataPortal<SettingsEdit> SettingsPortal
 @inject Csla.Blazor.ViewModel<SettingsEdit> vm
+@inject Mcm.CaseManager.Security.SecondFactorOptions SecondFactorOptions
 
 <PageTitle>Settings · MCM Case Manager</PageTitle>
 
@@ -28,6 +29,8 @@ else
                      Hint="The screening overview flags team members with fewer reference letters." />
         <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.AccessCodeDays)" InvalidValue="-1"
                      Hint="A new access code stops working after this many days if it hasn't been used." />
+        <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.SkipSecondFactorForMcmTenant)"
+                    Hint="@SkipHint" />
         @if (saved)
         {
             <div class="alert alert-success" role="status">Saved.</div>
@@ -47,6 +50,10 @@ else
     private string? saveError;
     private bool saving;
     private bool saved;
+
+    private string SkipHint => SecondFactorOptions.McmTenantId is null
+        ? "MCM's Microsoft 365 already requires MFA for its own accounts. No organization id is set for this deployment yet (Authentication:Microsoft:McmTenantId), so everyone uses the app's second factor for now."
+        : "MCM's Microsoft 365 already requires MFA for its own accounts. Turn this off if it ever stops.";
 
     protected override async Task OnInitializedAsync()
     {

@@ -1,0 +1,95 @@
+@page "/sign-in/second-factor/authenticator"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Mcm.CaseManager.Dal
+@using Mcm.CaseManager.Security
+@using Microsoft.AspNetCore.DataProtection
+@using Net.Codecrete.QrCodeGenerator
+@using Npgsql
+@inject McmEnvironment Environment
+@inject NpgsqlDataSource DataSource
+@inject IDataProtectionProvider Protection
+@inject NavigationManager Navigation
+
+@* SEC-1: setting up an authenticator app. The secret waits in a protected cookie until the
+   app's first code confirms it; only then is it stored. *@
+
+<PageTitle>Set up an authenticator app · MCM Case Manager</PageTitle>
+
+@if (secret is not null && status is not null)
+{
+    <h1>Set up an authenticator app</h1>
+    <p class="text-muted small">
+        Signed in with @SignInProviders.DisplayName(status.Pending.Account.Provider) as @status.Pending.User.DisplayName.
+    </p>
+
+    @if (failed == "code")
+    {
+        <p class="alert alert-warning" role="alert">That code didn't work. Check the time on your phone, and use the newest code.</p>
+    }
+
+    <ol class="authenticator-steps">
+        <li class="mb-3">
+            In your authenticator app (Microsoft Authenticator, Google Authenticator or another), add an account
+            and scan this code.
+            <div class="authenticator-qr my-2" role="img" aria-label="QR code for your authenticator app">@qrSvg</div>
+            Can't scan it? Choose to enter a key instead, and type:
+            <div><code class="authenticator-key fs-5">@AuthenticatorCodes.Grouped(AuthenticatorCodes.ToBase32(secret))</code></div>
+            <div class="small text-muted">Time-based, 6 digits. The app shows it as "@SecondFactor.Issuer".</div>
+        </li>
+        <li>
+            Enter the six-digit code the app shows now.
+            <form method="post" action="sign-in/second-factor/authenticator/confirm" class="mt-2 authenticator-confirm">
+                <AntiforgeryToken />
+                <div class="mb-2">
+                    <label class="form-label" for="app-code">Code</label>
+                    <input id="app-code" name="code" class="form-control" inputmode="numeric" autocomplete="one-time-code"
+                           pattern="[0-9 ]*" maxlength="8" required style="max-width: 10rem" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="app-name">Name it, so you can tell it apart later</label>
+                    <input id="app-name" name="name" class="form-control" maxlength="100" value="Authenticator app" style="max-width: 20rem" />
+                </div>
+                <button type="submit" class="btn btn-primary">Confirm and sign in</button>
+            </form>
+        </li>
+    </ol>
+
+    <p class="mt-4"><a href="sign-in/second-factor" data-enhance-nav="false">Back</a></p>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? failed { get; set; }
+
+    private SecondFactorStatus? status;
+    private byte[]? secret;
+    private MarkupString qrSvg;
+
+    protected override async Task OnInitializedAsync()
+    {
+        status = await SecondFactor.GetStatusAsync(HttpContext, Environment, DataSource);
+        if (status is null)
+        {
+            Navigation.NavigateTo("/sign-in");
+            return;
+        }
+        if (!status.NeedsSetup)
+        {
+            Navigation.NavigateTo(SecondFactor.PagePath);
+            return;
+        }
+        secret = SecondFactor.ReadAppSetup(HttpContext, Protection, status.Pending.User.Id);
+        if (secret is null)
+        {
+            Navigation.NavigateTo(SecondFactor.PagePath + "?failed=expired");
+            return;
+        }
+        var uri = AuthenticatorCodes.SetupUri(SecondFactor.Issuer, status.Pending.User.DisplayName, secret);
+        // Drawn on the server as SVG: nothing is loaded from elsewhere.
+        qrSvg = new MarkupString(QrCode.EncodeText(uri, QrCode.Ecc.Medium).ToSvgString(4));
+    }
+}

@@ -28,6 +28,9 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Display(Name = "Access codes last (days)")]
     public partial int AccessCodeDays { get; set; }
 
+    [Display(Name = "Accounts in MCM's Microsoft 365 organization skip the app's second factor")]
+    public partial bool SkipSecondFactorForMcmTenant { get; set; }
+
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
@@ -58,11 +61,12 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
             TrainingReminderDays = data.TrainingReminderDays;
             ExpectedReferences = data.ExpectedReferences;
             AccessCodeDays = data.AccessCodeDays;
+            SkipSecondFactorForMcmTenant = data.SkipSecondFactorForMcmTenant;
         }
         await BusinessRules.CheckRulesAsync();
     }
 
     [Update]
     private async Task Update([Inject] ISettingsDal dal)
-        => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty), ReadProperty(AccessCodeDaysProperty)));
+        => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty), ReadProperty(AccessCodeDaysProperty), ReadProperty(SkipSecondFactorForMcmTenantProperty)));
 }

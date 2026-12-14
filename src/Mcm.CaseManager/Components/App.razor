@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -18,6 +18,11 @@
     <Routes @rendermode="PageRenderMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    @if (PageRenderMode is null)
+    {
+        @* Sign-in pages: the second-factor page's passkey buttons (SEC-1). *@
+        <script src="@Assets["js/second-factor.js"]"></script>
+    }
 </body>
 
 </html>

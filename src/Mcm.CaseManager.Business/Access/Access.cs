@@ -444,6 +444,65 @@ public partial class UserLoginList : ReadOnlyListBase<UserLoginList, UserLoginIn
     }
 }
 
+/// <summary>A passkey or authenticator app of a user (SEC-1): its kind and name, never a key or secret.</summary>
+[CslaImplementProperties]
+public partial class UserCredentialInfo : ReadOnlyBase<UserCredentialInfo>
+{
+    public partial Guid Id { get; private set; }
+    public partial string Kind { get; private set; }
+    public partial string Name { get; private set; }
+    public partial DateTime AddedAt { get; private set; }
+    public partial DateTime? LastUsed { get; private set; }
+
+    public string KindName => CredentialKinds.DisplayName(Kind);
+
+    [FetchChild]
+    private void FetchChild(CredentialData data)
+    {
+        LoadProperty(IdProperty, data.Id);
+        LoadProperty(KindProperty, data.Kind);
+        LoadProperty(NameProperty, data.Name);
+        LoadProperty(AddedAtProperty, data.CreatedAt);
+        LoadProperty(LastUsedProperty, data.LastUsed);
+    }
+}
+
+public partial class UserCredentialList : ReadOnlyListBase<UserCredentialList, UserCredentialInfo>
+{
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<CredentialData> rows, [Inject] IChildDataPortal<UserCredentialInfo> childPortal)
+    {
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
+}
+
+/// <summary>
+/// Removes all of a user's passkeys and authenticator apps and lets them set up a new one the
+/// next time they sign in (SEC-1). Alerts the Directors (ADM-10).
+/// </summary>
+[CslaImplementProperties]
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class ResetSecondFactorCommand : CommandBase<ResetSecondFactorCommand>
+{
+    public partial bool Done { get; private set; }
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+        => BusinessRules.AddRule(typeof(ResetSecondFactorCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Administrator));
+
+    [Execute]
+    private async Task Execute(Guid userId, [Inject] ISecondFactorDal dal)
+    {
+        await dal.ResetAsync(userId);
+        LoadProperty(DoneProperty, true);
+    }
+}
+
 /// <summary>
 /// A user (ADM-7 to ADM-9): name, notice email, person record, active or disabled, roles and
 /// permissions, and sign-in accounts (which can be removed). Disabling ends their sessions at
@@ -482,6 +541,12 @@ public partial class UserEdit : BusinessBase<UserEdit>
     public partial bool Export { get; set; }
 
     public partial UserLoginList Logins { get; private set; }
+
+    /// <summary>The user's passkeys and authenticator apps (SEC-1), reset with <see cref="ResetSecondFactorCommand"/>.</summary>
+    public partial UserCredentialList Credentials { get; private set; }
+
+    /// <summary>True when the user sets up a new second step at their next sign-in (new, or after a reset).</summary>
+    public partial bool SecondFactorSetupOpen { get; private set; }
 
     /// <summary>Accounts to remove when saved, comma-separated (a plain string serializes everywhere).</summary>
     public partial string RemovedLoginIds { get; private set; }
@@ -540,7 +605,8 @@ public partial class UserEdit : BusinessBase<UserEdit>
     }
 
     [Fetch]
-    private async Task Fetch(Guid id, [Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<UserLoginList> loginsPortal)
+    private async Task Fetch(Guid id, [Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<UserLoginList> loginsPortal,
+        [Inject] IChildDataPortal<UserCredentialList> credentialsPortal)
     {
         var data = await dal.GetUserAsync(id);
         LoadProperty(IdProperty, data.Id);
@@ -558,13 +624,16 @@ public partial class UserEdit : BusinessBase<UserEdit>
         LoadProperty(DownloadProperty, data.Roles.Contains(McmPermissions.Download));
         LoadProperty(ExportProperty, data.Roles.Contains(McmPermissions.Export));
         LoadProperty(LoginsProperty, await loginsPortal.FetchChildAsync(data.Logins));
+        LoadProperty(CredentialsProperty, await credentialsPortal.FetchChildAsync(data.Credentials));
+        LoadProperty(SecondFactorSetupOpenProperty, data.SecondFactorSetupOpen);
         LoadProperty(RemovedLoginIdsProperty, string.Empty);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "user", RecordIds: [id]));
         await BusinessRules.CheckRulesAsync();
     }
 
     [Update]
-    private async Task Update([Inject] IAccessDal dal, [Inject] IChildDataPortal<UserLoginList> loginsPortal)
+    private async Task Update([Inject] IAccessDal dal, [Inject] IChildDataPortal<UserLoginList> loginsPortal,
+        [Inject] IChildDataPortal<UserCredentialList> credentialsPortal)
     {
         var id = ReadProperty(IdProperty);
         await dal.UpdateUserAsync(new UserUpdateData(
@@ -574,6 +643,8 @@ public partial class UserEdit : BusinessBase<UserEdit>
         // Show what's left after the removals.
         var fresh = await dal.GetUserAsync(id);
         LoadProperty(LoginsProperty, await loginsPortal.FetchChildAsync(fresh.Logins));
+        LoadProperty(CredentialsProperty, await credentialsPortal.FetchChildAsync(fresh.Credentials));
+        LoadProperty(SecondFactorSetupOpenProperty, fresh.SecondFactorSetupOpen);
         LoadProperty(PersonNameProperty, fresh.PersonName);
         LoadProperty(RemovedLoginIdsProperty, string.Empty);
     }
@@ -621,6 +692,8 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
     {
         AlertKinds.AccessChange => $"Access changed: {RecordLabel ?? "a user"} (new user, account, roles, permissions or status).",
         AlertKinds.AccessLockout => "An account was locked out after 5 wrong access codes in an hour.",
+        AlertKinds.SecondFactorReset => $"Second step reset: {RecordLabel ?? "a user"} sets up a new passkey or authenticator app at their next sign-in.",
+        AlertKinds.SecondFactorLockout => $"Second-factor codes locked: {RecordLabel ?? "a user"} (5 wrong authenticator-app codes in an hour).",
         _ => "Alert.",
     };
 

@@ -380,6 +380,7 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                    u.person_id AS "PersonId",
                    concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) AS "PersonName",
                    u.status = 'active' AS "IsActive", u.last_sign_in AS "LastSignIn",
+                   u.second_factor_setup_open AS "SecondFactorSetupOpen",
                    coalesce((SELECT array_agg(r.role ORDER BY r.role) FROM mcm.app_user_role r WHERE r.user_id = u.id), '{}') AS "Roles"
               FROM mcm.app_user u
               LEFT JOIN mcm.person p ON p.id = u.person_id
@@ -391,10 +392,17 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                    created_at AS "AddedAt", last_used AS "LastUsed"
               FROM mcm.user_login WHERE user_id = @userId ORDER BY created_at
             """, new { userId }, ct));
+        // SEC-1: the user's passkeys and authenticator apps, by name only (never a key or secret).
+        var credentials = await s.Connection.QueryAsync<CredentialRow>(s.Command("""
+            SELECT id AS "Id", kind AS "Kind", name AS "Name", created_at AS "CreatedAt", last_used AS "LastUsed"
+              FROM mcm.user_credential WHERE user_id = @userId ORDER BY created_at, id
+            """, new { userId }, ct));
         await s.CommitAsync(ct);
         return new UserDetailData(user.Id, user.DisplayName, user.NoticeEmail, user.PersonId,
             string.IsNullOrEmpty(user.PersonName) ? null : user.PersonName, user.IsActive, user.LastSignIn, user.Roles,
-            [.. logins.Select(l => new UserLoginData(l.Id, l.Provider, l.Email, l.Name, l.AddedAt, l.LastUsed))]);
+            [.. logins.Select(l => new UserLoginData(l.Id, l.Provider, l.Email, l.Name, l.AddedAt, l.LastUsed))],
+            [.. credentials.Select(c => new CredentialData(c.Id, c.Kind, c.Name, null, c.CreatedAt, c.LastUsed))],
+            user.SecondFactorSetupOpen);
     }
 
     public async Task UpdateUserAsync(UserUpdateData update, CancellationToken ct = default)
@@ -626,7 +634,17 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
         public string? PersonName { get; set; }
         public bool IsActive { get; set; }
         public DateTime? LastSignIn { get; set; }
+        public bool SecondFactorSetupOpen { get; set; }
         public string[] Roles { get; set; } = [];
+    }
+
+    private sealed class CredentialRow
+    {
+        public Guid Id { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public DateTime? LastUsed { get; set; }
     }
 
     private sealed class LoginRow

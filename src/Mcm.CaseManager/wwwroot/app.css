@@ -585,3 +585,10 @@ h1:focus {
 .history-fields dd { margin: 0; overflow-wrap: anywhere; }
 .history-old { text-decoration: line-through; color: #6c757d; }
 .audit-ids { font-family: var(--bs-font-monospace, monospace); font-size: .75rem; overflow-wrap: anywhere; max-width: 16rem; }
+
+/* Second factor (SEC-1): the authenticator-app QR code, drawn by the server as SVG. */
+.authenticator-qr svg {
+    width: 12rem;
+    height: 12rem;
+}
+

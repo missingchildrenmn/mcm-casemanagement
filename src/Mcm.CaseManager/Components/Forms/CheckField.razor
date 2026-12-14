@@ -4,6 +4,10 @@
     <div class="form-check @Class">
         <input id="@id" class="form-check-input" type="checkbox" @bind="Checked" disabled="@(!Property.CanWrite)" />
         <label class="form-check-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
         <FieldMessages Property="Property" />
     </div>
 }
@@ -15,6 +19,7 @@
     public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
 
     [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Hint { get; set; }
     [Parameter] public string Class { get; set; } = string.Empty;
 
     private bool Checked

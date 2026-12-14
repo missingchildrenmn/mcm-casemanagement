@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Components.Access
 @inject IDataPortal<UserEdit> UserPortal
 @inject IDataPortal<UnlinkedPeopleList> PeoplePortal
+@inject IDataPortal<ResetSecondFactorCommand> ResetPortal
 @inject Csla.Blazor.ViewModel<UserEdit> vm
 
 <PageTitle>User · MCM Case Manager</PageTitle>
@@ -93,6 +94,62 @@ else
         }
         <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
     </form>
+
+    <section class="mt-4 second-factors">
+        <h2 class="h5">Second step at sign-in</h2>
+        @if (m.Credentials.Count == 0 && m.SecondFactorSetupOpen)
+        {
+            <p class="text-muted">None yet: they set up a passkey or an authenticator app the next time they sign in (not needed for accounts in MCM's Microsoft 365 while that setting is on).</p>
+        }
+        else if (m.Credentials.Count == 0)
+        {
+            <p class="text-muted">None. They have signed in without one (through MCM's Microsoft 365), so they can't set one up on their own: if they need one for another account, reset it here.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle credential-table">
+                <thead><tr><th>Kind</th><th>Name</th><th>Added</th><th>Last used</th></tr></thead>
+                <tbody>
+                    @foreach (var c in m.Credentials)
+                    {
+                        <tr @key="c.Id">
+                            <td>@c.KindName</td>
+                            <td>@c.Name</td>
+                            <td class="small">@AccessText.When(c.AddedAt)</td>
+                            <td class="small">@AccessText.When(c.LastUsed)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (m.Credentials.Count > 0 || !m.SecondFactorSetupOpen)
+        {
+            @if (!confirmReset)
+            {
+                <button type="button" class="btn btn-outline-danger" @onclick="() => { confirmReset = true; resetError = null; }">Reset second step…</button>
+            }
+            else
+            {
+                <div class="alert alert-warning" role="alert">
+                    <p class="mb-2">
+                        This removes all of their passkeys and authenticator apps. Whoever signs in next as this user sets up a
+                        new one, so do this only once you're sure who asked (for example, they called you after losing their phone).
+                        The Directors are alerted.
+                    </p>
+                    <button type="button" class="btn btn-danger btn-sm" disabled="@resetting" @onclick="ResetAsync">Yes, reset</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => confirmReset = false">Cancel</button>
+                </div>
+            }
+        }
+        @if (resetDone)
+        {
+            <div class="alert alert-success" role="status">Reset. They set up a new second step the next time they sign in.</div>
+        }
+        @if (resetError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@resetError</div>
+        }
+    </section>
 }
 
 @code {
@@ -104,10 +161,14 @@ else
     private string? saveError;
     private bool saving;
     private bool saved;
+    private bool confirmReset;
+    private bool resetting;
+    private bool resetDone;
+    private string? resetError;
 
     protected override async Task OnInitializedAsync()
     {
-        vm.ModelPropertyChanged += async (_, _) => { saved = false; await InvokeAsync(StateHasChanged); };
+        vm.ModelPropertyChanged += async (_, _) => { saved = false; resetDone = false; await InvokeAsync(StateHasChanged); };
         vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
         await vm.RefreshAsync(async () => await UserPortal.PortalFetchAsync(UserId));
         if (vm.Model is null)
@@ -125,12 +186,41 @@ else
         }
     }
 
+    private async Task ResetAsync()
+    {
+        if (vm.Model is null || resetting)
+            return;
+        if (vm.Model.IsDirty)
+        {
+            resetError = "Save or reload your other changes first.";
+            return;
+        }
+        resetting = true;
+        resetError = null;
+        try
+        {
+            await ResetPortal.PortalExecuteAsync(UserId);
+            confirmReset = false;
+            resetDone = true;
+            await vm.RefreshAsync(async () => await UserPortal.PortalFetchAsync(UserId));
+        }
+        catch (DataPortalException ex)
+        {
+            resetError = UiMessages.For(ex);
+        }
+        finally
+        {
+            resetting = false;
+        }
+    }
+
     private async Task SaveAsync()
     {
         if (vm.Model is not { IsSavable: true } || saving)
             return;
         saving = true;
         saveError = null;
+        resetDone = false;
         try
         {
             await vm.SaveAsync();

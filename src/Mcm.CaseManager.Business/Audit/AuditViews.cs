@@ -297,6 +297,7 @@ public static class AuditText
         (AccessAction.SignInRefused, "Sign-in refused"),
         (AccessAction.AccessRequest, "Requested access"),
         (AccessAction.AccessCodeWrong, "Wrong access code"),
+        (AccessAction.SecondFactorWrong, "Wrong second-factor code"),
         ("insert", "Added (change)"),
         ("update", "Changed (change)"),
         ("delete", "Removed (change)"),

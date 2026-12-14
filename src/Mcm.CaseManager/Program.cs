@@ -84,6 +84,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
 builder.Services.AddSingleton<McmEnvironment>();
+builder.Services.AddSingleton(SecondFactorOptions.From(builder.Configuration));
+builder.Services.AddSingleton<PasskeyChallenges>();
 
 var app = builder.Build();
 
@@ -114,6 +116,7 @@ app.MapHealthChecks("/healthz", new() { Predicate = _ => false }).AllowAnonymous
 app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
 app.MapSignInEndpoints();
 app.MapExternalSignInEndpoints();
+app.MapSecondFactorEndpoints();
 app.MapDocumentEndpoints();
 
 app.MapRazorComponents<App>()

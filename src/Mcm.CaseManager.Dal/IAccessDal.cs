@@ -190,7 +190,9 @@ public sealed record UserDetailData(
     bool IsActive,
     DateTime? LastSignIn,
     IReadOnlyList<string> Roles,
-    IReadOnlyList<UserLoginData> Logins);
+    IReadOnlyList<UserLoginData> Logins,
+    IReadOnlyList<CredentialData> Credentials,
+    bool SecondFactorSetupOpen);
 
 public sealed record UserUpdateData(
     Guid Id,
@@ -206,6 +208,8 @@ public static class AlertKinds
 {
     public const string AccessChange = "access_change";
     public const string AccessLockout = "access_lockout";
+    public const string SecondFactorLockout = "second_factor_lockout";
+    public const string SecondFactorReset = "second_factor_reset";
 }
 
 public sealed record AlertData(

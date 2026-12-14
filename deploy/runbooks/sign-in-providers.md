@@ -27,6 +27,7 @@ Double underscores stand for the colons in the setting names.
 |---|---|
 | `Authentication__Microsoft__ClientId` | The Entra app registration's Application (client) ID. |
 | `Authentication__Microsoft__ClientSecret` | A client secret of that registration (secret). |
+| `Authentication__Microsoft__McmTenantId` | MCM's own Microsoft 365 organization (tenant) ID. Accounts in it skip the app's second step (SEC-1); see below. |
 | `Authentication__Google__ClientId` | The Google OAuth client ID. |
 | `Authentication__Google__ClientSecret` | Its client secret (secret). |
 | `Authentication__Apple__ClientId` | The Sign in with Apple Services ID (for example `org.example.cases`). |
@@ -67,6 +68,30 @@ Double underscores stand for the colons in the setting names.
 Restart the app (Docker Compose: `docker compose up -d app`; Kubernetes: `helm upgrade`). The
 sign-in page shows "Sign in with …" for each provider. Test it with a new account: it must land
 on "Request access", and nothing else in the app may open.
+
+## The second step at sign-in (SEC-1)
+
+After the provider, the app asks for its own second step: a passkey (Face ID, a fingerprint,
+Windows Hello or a security key) or a six-digit code from an authenticator app. A new user sets
+one up at their first sign-in after approval. Nothing needs registering for this; it works on
+the app's own address only (a passkey made for one address doesn't work at another, so changing
+the app's address means everyone sets up a new passkey).
+
+- **Lost phone or passkey**: the person contacts the Administrator, who checks it is really them
+  (a phone call, not just an email), then opens Users → the user → "Reset second step…". The
+  Directors are alerted. The person sets up a new one at their next sign-in.
+- **Five wrong codes in an hour** lock codes out for that user for an hour and alert the
+  Administrators; a passkey still works. Check the audit search for "Wrong second-factor code".
+- **MCM's own Microsoft 365 accounts** skip the second step, because MCM's Microsoft 365
+  already requires MFA. Set `Authentication__Microsoft__McmTenantId` to MCM's tenant ID
+  (Microsoft Entra admin center → Overview → Tenant ID). The app recognizes these accounts by
+  that ID in Microsoft's sign-in, never by an email address. Without the setting, everyone uses
+  the app's second step. If MCM ever stops requiring MFA in Microsoft 365, the Administrator
+  turns the exception off under Settings.
+- **Setting one up is allowed only once**: at a new user's first sign-in, and after a reset. A
+  user who has signed in through MCM's Microsoft 365 (so never set one up) and later needs one,
+  for another account or because the exception was turned off, sees "only MCM's Administrator
+  can let you set one up": the Administrator uses "Reset second step…" on their user page.
 
 ## Rotating secrets
 
