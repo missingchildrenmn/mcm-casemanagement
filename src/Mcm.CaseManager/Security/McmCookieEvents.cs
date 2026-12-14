@@ -18,6 +18,7 @@ public static class McmCookieEvents
         ArgumentNullException.ThrowIfNull(context);
         var userId = McmPrincipalFactory.GetUserId(context.Principal);
         var sessionId = McmPrincipalFactory.GetSessionId(context.Principal);
+        var loginId = McmPrincipalFactory.GetLoginId(context.Principal);
         if (userId is null)
         {
             context.RejectPrincipal();
@@ -26,8 +27,8 @@ public static class McmCookieEvents
 
         var dataSource = context.HttpContext.RequestServices.GetRequiredService<NpgsqlDataSource>();
         var user = await PostgresDal.ForSystem(dataSource).Users
-            .GetAccessAsync(userId.Value, context.HttpContext.RequestAborted);
-        var principal = McmPrincipalFactory.Create(user, sessionId);
+            .GetAccessAsync(userId.Value, loginId, context.HttpContext.RequestAborted);
+        var principal = McmPrincipalFactory.Create(user, sessionId, loginId);
         if (principal.Identity?.IsAuthenticated != true)
         {
             context.RejectPrincipal();

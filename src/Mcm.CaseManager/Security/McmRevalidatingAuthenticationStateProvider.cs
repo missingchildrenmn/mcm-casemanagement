@@ -28,8 +28,9 @@ public sealed class McmRevalidatingAuthenticationStateProvider(
         if (userId is null)
             return false;
 
-        var user = await PostgresDal.ForSystem(dataSource).Users.GetAccessAsync(userId.Value, cancellationToken);
-        var fresh = McmPrincipalFactory.Create(user, McmPrincipalFactory.GetSessionId(current));
+        var loginId = McmPrincipalFactory.GetLoginId(current);
+        var user = await PostgresDal.ForSystem(dataSource).Users.GetAccessAsync(userId.Value, loginId, cancellationToken);
+        var fresh = McmPrincipalFactory.Create(user, McmPrincipalFactory.GetSessionId(current), loginId);
         return fresh.Identity?.IsAuthenticated == true
             && SameClaims(current, fresh, ClaimTypes.Role)
             && SameClaims(current, fresh, McmClaimTypes.Permission);

@@ -52,7 +52,7 @@ public partial class AccessCodeList : ReadOnlyListBase<AccessCodeList, AccessCod
         => BusinessRules.AddRule(typeof(AccessCodeList), new IsInRole(AuthorizationActions.GetObject, McmRoles.Administrator));
 
     [Fetch]
-    private async Task Fetch([Inject] IAccessDal dal, [Inject] IChildDataPortal<AccessCodeInfo> childPortal)
+    private async Task Fetch([Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<AccessCodeInfo> childPortal)
     {
         var rows = await dal.ListCodesAsync();
         using (LoadListMode)
@@ -61,6 +61,8 @@ public partial class AccessCodeList : ReadOnlyListBase<AccessCodeList, AccessCod
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "access-code",
+            RecordIds: [.. rows.Select(r => r.Id)], Detail: "access codes"));
     }
 }
 

@@ -102,7 +102,7 @@ public static class SignInProviders
 /// <summary>An account as a sign-in provider reported it. Only provider + subject identify it.</summary>
 public sealed record ExternalAccount(string Provider, string Subject, string? TenantId, string? Email, string? Name);
 
-public sealed record LoginMatch(Guid UserId, bool IsActive);
+public sealed record LoginMatch(Guid UserId, bool IsActive, Guid LoginId);
 
 public enum AccessRequestState
 {
@@ -110,6 +110,9 @@ public enum AccessRequestState
     Pending,
     Declined,
     LockedOut,
+
+    /// <summary>The account already belongs to a user: sign in instead.</summary>
+    HasAccess,
 }
 
 public enum AccessRequestResult
@@ -121,6 +124,9 @@ public enum AccessRequestResult
 
     /// <summary>A first-administrator code: the account is now the first Administrator.</summary>
     ApprovedAsFirstAdministrator,
+
+    /// <summary>The account already belongs to a user; no code was used.</summary>
+    HasAccess,
 }
 
 public sealed record AccessCodeData(

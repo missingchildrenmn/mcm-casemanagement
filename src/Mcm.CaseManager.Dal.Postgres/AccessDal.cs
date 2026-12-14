@@ -22,6 +22,9 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
          WHERE provider = @provider AND subject = @subject AND at > now() - interval '1 hour'
         """;
 
+    private const string HasLoginSql =
+        "SELECT EXISTS (SELECT 1 FROM mcm.user_login WHERE provider = @provider AND subject = @subject)";
+
     // --- Sign-in ---
 
     public async Task<LoginMatch?> FindLoginAsync(ExternalAccount account, CancellationToken ct = default)
@@ -35,7 +38,7 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                    email = coalesce(@email, l.email),
                    name = coalesce(@name, l.name)
              WHERE l.provider = @provider AND l.subject = @subject
-            RETURNING l.user_id AS "UserId", (SELECT u.status = 'active' FROM mcm.app_user u WHERE u.id = l.user_id) AS "IsActive"
+            RETURNING l.id AS "LoginId", l.user_id AS "UserId", (SELECT u.status = 'active' FROM mcm.app_user u WHERE u.id = l.user_id) AS "IsActive"
             """, new
         {
             provider = account.Provider,
@@ -45,12 +48,17 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
             name = Trim(account.Name),
         }, ct));
         await s.CommitAsync(ct);
-        return row is null ? null : new LoginMatch(row.UserId, row.IsActive);
+        return row is null ? null : new LoginMatch(row.UserId, row.IsActive, row.LoginId);
     }
 
     public async Task<AccessRequestState> GetRequestStateAsync(string provider, string subject, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(HasLoginSql, new { provider, subject }, ct)))
+        {
+            await s.CommitAsync(ct);
+            return AccessRequestState.HasAccess;
+        }
         var failures = await s.Connection.ExecuteScalarAsync<long>(s.Command(RecentFailuresSql, new { provider, subject }, ct));
         var latest = await s.Connection.ExecuteScalarAsync<string?>(s.Command("""
             SELECT status FROM mcm.access_request
@@ -83,6 +91,11 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
         await s.Connection.ExecuteAsync(s.Command(
             "SELECT pg_advisory_xact_lock(hashtextextended(@provider || ':' || @subject, 0))", key, ct));
 
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(HasLoginSql, key, ct)))
+        {
+            await s.CommitAsync(ct);
+            return AccessRequestResult.HasAccess;
+        }
         if (await s.Connection.ExecuteScalarAsync<long>(s.Command(RecentFailuresSql, key, ct)) >= LockoutLimit)
         {
             await s.CommitAsync(ct);
@@ -437,6 +450,9 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
             removed = await s.Connection.ExecuteAsync(s.Command(
                 "DELETE FROM mcm.user_login WHERE user_id = @Id AND id = ANY(@ids)",
                 new { update.Id, ids = update.RemovedLoginIds.ToArray() }, ct));
+            if (update.Id == s.UserId && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                    "SELECT EXISTS (SELECT 1 FROM mcm.user_login WHERE user_id = @Id)", new { update.Id }, ct)))
+                throw new ChangeRefusedException("You can't remove your own last sign-in account; you couldn't sign in again.");
         }
 
         if (!before.SetEquals(roles) || current.IsActive != update.IsActive || removed > 0)
@@ -538,6 +554,7 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
 
     private sealed class MatchRow
     {
+        public Guid LoginId { get; set; }
         public Guid UserId { get; set; }
         public bool IsActive { get; set; }
     }

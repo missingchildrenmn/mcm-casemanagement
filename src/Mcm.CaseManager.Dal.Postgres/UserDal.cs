@@ -23,6 +23,18 @@ public sealed class UserDal(DbSessionFactory sessions) : IUserDal
         return row?.ToData();
     }
 
+    public async Task<UserAccessData?> GetAccessAsync(Guid userId, Guid? loginId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var row = await s.Connection.QuerySingleOrDefaultAsync<UserRow>(s.Command(AccessSql + """
+             WHERE u.id = @userId
+               AND (@loginId::uuid IS NULL OR EXISTS (SELECT 1 FROM mcm.user_login l WHERE l.id = @loginId AND l.user_id = u.id))
+             GROUP BY u.id
+            """, new { userId, loginId }, ct));
+        await s.CommitAsync(ct);
+        return row?.ToData();
+    }
+
     public async Task RecordSignInAsync(Guid userId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);

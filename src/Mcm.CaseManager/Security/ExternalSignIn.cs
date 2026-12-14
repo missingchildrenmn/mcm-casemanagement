@@ -117,7 +117,10 @@ public static class ExternalSignIn
         options.CallbackPath = "/signin-" + section.Key.ToLowerInvariant();
         options.Events.OnTokenValidated = context =>
         {
-            context.Principal = ToExternalPrincipal(section.Key.ToLowerInvariant(), context.Principal!);
+            var provider = section.Key.ToLowerInvariant();
+            // Apple sends the name only once, in a "user" form field next to the token, never in it.
+            var appleName = provider == SignInProviders.Apple ? AppleName(context.ProtocolMessage?.GetParameter("user")) : null;
+            context.Principal = ToExternalPrincipal(provider, context.Principal!, appleName);
             return Task.CompletedTask;
         };
         // A cancelled or failed provider sign-in goes back to the sign-in page, never to an error page.
@@ -134,7 +137,7 @@ public static class ExternalSignIn
     /// tenant (Microsoft), email and name as reported. Microsoft's permanent id is the tenant and
     /// object id together ("oid" stays the same across apps); the others use "sub".
     /// </summary>
-    public static ClaimsPrincipal ToExternalPrincipal(string provider, ClaimsPrincipal tokenPrincipal)
+    public static ClaimsPrincipal ToExternalPrincipal(string provider, ClaimsPrincipal tokenPrincipal, string? reportedName = null)
     {
         ArgumentNullException.ThrowIfNull(tokenPrincipal);
         string? Claim(string type) => tokenPrincipal.FindFirst(type)?.Value;
@@ -145,7 +148,27 @@ public static class ExternalSignIn
         if (string.IsNullOrEmpty(subject))
             throw new SecurityTokenException("The sign-in provider didn't say which account this is.");
         var email = Claim("email") ?? (provider == SignInProviders.Microsoft ? Claim("preferred_username") : null);
-        return CreatePrincipal(new ExternalAccount(provider, subject, tenant, email, Claim("name")));
+        return CreatePrincipal(new ExternalAccount(provider, subject, tenant, email, Claim("name") ?? reportedName));
+    }
+
+    /// <summary>The name in Apple's one-time "user" field: {"name":{"firstName":"…","lastName":"…"},…}.</summary>
+    public static string? AppleName(string? userJson)
+    {
+        if (string.IsNullOrWhiteSpace(userJson))
+            return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(userJson);
+            if (!doc.RootElement.TryGetProperty("name", out var name) || name.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return null;
+            string? Part(string p) => name.TryGetProperty(p, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            var full = string.Join(" ", new[] { Part("firstName"), Part("lastName") }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            return full.Length == 0 ? null : full;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     public static ClaimsPrincipal CreatePrincipal(ExternalAccount account)
@@ -197,7 +220,7 @@ public static class ExternalSignIn
     }
 
     /// <summary>Signs a user in to the app's own cookie and records it (AUD-10).</summary>
-    public static async Task SignInUserAsync(HttpContext http, NpgsqlDataSource dataSource, UserAccessData user, string provider)
+    public static async Task SignInUserAsync(HttpContext http, NpgsqlDataSource dataSource, UserAccessData user, string provider, Guid loginId)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(user);
@@ -206,6 +229,7 @@ public static class ExternalSignIn
             [
                 new Claim(McmClaimTypes.UserId, user.Id.ToString()),
                 new Claim(McmClaimTypes.SessionId, sessionId),
+                new Claim(McmClaimTypes.LoginId, loginId.ToString()),
                 new Claim(ClaimTypes.Name, user.DisplayName),
             ],
             CookieAuthenticationDefaults.AuthenticationScheme);
@@ -249,7 +273,7 @@ public static class ExternalSignIn
                     var user = await system.Users.GetAccessAsync(match.UserId, http.RequestAborted);
                     if (user is { IsActive: true })
                     {
-                        await SignInUserAsync(http, dataSource, user, account.Provider);
+                        await SignInUserAsync(http, dataSource, user, account.Provider, match.LoginId);
                         return Results.LocalRedirect("/");
                     }
                     await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.SignInRefused, UserId: match.UserId,
@@ -330,7 +354,13 @@ public static class ExternalSignIn
             NotBefore = now,
             Expires = now.AddMinutes(5),
             SigningCredentials = new SigningCredentials(
-                new ECDsaSecurityKey(key) { KeyId = apple["KeyId"] }, SecurityAlgorithms.EcdsaSha256),
+                new ECDsaSecurityKey(key)
+                {
+                    KeyId = apple["KeyId"],
+                    // The key is disposed after this call: a cached signature provider would hold it.
+                    CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false },
+                },
+                SecurityAlgorithms.EcdsaSha256),
         });
     }
 }

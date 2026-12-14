@@ -37,10 +37,10 @@ public sealed class AccessTests
     public void CodesAreReadableAndCompareWithoutCaseSpacesOrDashes()
     {
         var code = AccessCodes.Generate();
-        Assert.MatchesRegex("^[A-Z2-9]{5}-[A-Z2-9]{5}$", code);
+        Assert.MatchesRegex("^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$", code);
         Assert.DoesNotMatchRegex("[01OIL]", code);
         CollectionAssert.AreEqual(AccessCodes.Hash(code), AccessCodes.Hash(" " + code.ToLowerInvariant().Replace("-", " ", StringComparison.Ordinal)));
-        Assert.IsFalse(AccessCodes.LooksValid("ABCDE-1234O"));
+        Assert.IsFalse(AccessCodes.LooksValid("ABCD-EFGH-2345-678O"));
     }
 
     [TestMethod]
@@ -88,8 +88,10 @@ public sealed class AccessTests
         // Directors are alerted (ADM-10).
         Assert.AreEqual(directorAlertsBefore + 1, await UnreadAlertsAsync(director, AlertKinds.AccessChange));
 
-        // The same account can't be approved twice, and the request is no longer pending.
-        Assert.AreEqual(AccessRequestState.None, await system.GetRequestStateAsync(account.Provider, account.Subject));
+        // The same account can't be approved twice, and a new request isn't made for it.
+        Assert.AreEqual(AccessRequestState.HasAccess, await system.GetRequestStateAsync(account.Provider, account.Subject));
+        Assert.AreEqual(AccessRequestResult.HasAccess,
+            await system.SubmitRequestAsync(account, "Rowan Example", AccessCodes.Hash(await MakeCodeAsync(administrator))));
         await Assert.ThrowsExactlyAsync<DataPortalException>(
             async () => await host.GetDataPortal<AccessApprovalEdit>().PortalCreateAsync(request.Id));
     }
@@ -207,7 +209,9 @@ public sealed class AccessTests
         Assert.IsTrue(approval.IsSavable);
         approval = await approval.SaveAsync();
         Assert.AreEqual(existing, approval.UserId);
-        Assert.AreEqual(existing, (await system.FindLoginAsync(account))!.UserId);
+        var loginMatch = (await system.FindLoginAsync(account))!;
+        Assert.AreEqual(existing, loginMatch.UserId);
+        Assert.IsNotNull(await TestDatabase.DalFor(null).Users.GetAccessAsync(existing, loginMatch.LoginId));
 
         // The Administrator removes the account, and changes roles: both alert the Directors.
         var before = await UnreadAlertsAsync(director, AlertKinds.AccessChange);
@@ -219,6 +223,9 @@ public sealed class AccessTests
         user = await user.SaveAsync();
         Assert.AreEqual(0, user.Logins.Count);
         Assert.IsNull(await system.FindLoginAsync(account));
+        // A session signed in with the removed account ends (ADM-9); the user's other sessions don't.
+        Assert.IsNull(await TestDatabase.DalFor(null).Users.GetAccessAsync(existing, loginMatch.LoginId));
+        Assert.IsNotNull(await TestDatabase.DalFor(null).Users.GetAccessAsync(existing, (Guid?)null));
         Assert.AreEqual(before + 1, await UnreadAlertsAsync(director, AlertKinds.AccessChange));
         CollectionAssert.AreEquivalent(new[] { "case_worker", "director" },
             (await TestDatabase.DalFor(null).Users.GetAccessAsync(existing))!.Roles.ToArray());
@@ -238,9 +245,19 @@ public sealed class AccessTests
             user = await user.SaveAsync();
             Assert.IsFalse(user.IsActive);
 
-            // An Administrator can't lock themselves out.
+            // An Administrator can't lock themselves out: not by their role, nor by their last account.
             var self = await host.GetDataPortal<UserEdit>().PortalFetchAsync(administrator);
             self.SetRole("administrator", false);
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await self.SaveAsync());
+            await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+            {
+                await s.Connection.ExecuteAsync(s.Command(
+                    "INSERT INTO mcm.user_login (user_id, provider, subject) VALUES (@administrator, 'google', @subject)",
+                    new { administrator, subject = "sub-" + Guid.NewGuid().ToString("N") }));
+                await s.CommitAsync();
+            }
+            self = await host.GetDataPortal<UserEdit>().PortalFetchAsync(administrator);
+            self.ToggleRemoveLogin(self.Logins.Single().Id);
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await self.SaveAsync());
         }
         Assert.IsFalse((await TestDatabase.DalFor(null).Users.GetAccessAsync(target))!.IsActive);

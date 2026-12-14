@@ -84,18 +84,21 @@
             return;
         }
         state = await PostgresDal.ForSystem(DataSource).Access.GetRequestStateAsync(account.Provider, account.Subject);
+        // Approved meanwhile: sign in.
+        if (state == AccessRequestState.HasAccess)
+            Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
     }
 
     private async Task SubmitAsync()
     {
-        if (account is null || Form is null || state is AccessRequestState.Pending or AccessRequestState.LockedOut)
+        if (account is null || Form is null || state is AccessRequestState.Pending or AccessRequestState.LockedOut or AccessRequestState.HasAccess)
             return;
         var system = PostgresDal.ForSystem(DataSource);
         var provider = SignInProviders.DisplayName(account.Provider);
         if (!AccessCodes.LooksValid(Form.Code))
         {
             // Not even the shape of a code: a typo, not a guess, so it doesn't count toward the lockout.
-            message = "That isn't an access code: it has ten letters and digits, like ABCDE-23456.";
+            message = "That isn't an access code: it has sixteen letters and digits, like ABCD-EFGH-2345-6789.";
             return;
         }
         try
@@ -106,6 +109,9 @@
                 case AccessRequestResult.Submitted:
                     await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessRequest, Detail: provider));
                     state = AccessRequestState.Pending;
+                    break;
+                case AccessRequestResult.HasAccess:
+                    Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
                     break;
                 case AccessRequestResult.ApprovedAsFirstAdministrator:
                     await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessRequest, Detail: $"{provider}; first Administrator"));
