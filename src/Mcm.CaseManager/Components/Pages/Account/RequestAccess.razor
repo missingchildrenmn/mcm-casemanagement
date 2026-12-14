@@ -1,0 +1,149 @@
+@page "/request-access"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Mcm.CaseManager.Business.Access
+@using Mcm.CaseManager.Dal
+@using Mcm.CaseManager.Dal.Postgres
+@using Mcm.CaseManager.Security
+@using Npgsql
+@inject McmEnvironment Environment
+@inject NpgsqlDataSource DataSource
+@inject NavigationManager Navigation
+
+@* ADM-5: an account the app doesn't know sees only this page. *@
+
+<PageTitle>Request access · MCM Case Manager</PageTitle>
+
+<h1>Request access</h1>
+
+@if (account is not null)
+{
+    <p class="text-muted small">
+        Signed in with @SignInProviders.DisplayName(account.Provider)@(account.Email is null ? "" : $" as {account.Email}").
+    </p>
+
+    @switch (state)
+    {
+        case AccessRequestState.Pending:
+            <p class="alert alert-info" role="status">Your request is waiting for approval. Check back later.</p>
+            break;
+        case AccessRequestState.LockedOut:
+            <p class="alert alert-warning" role="alert">Too many wrong access codes. Try again in an hour, and check the code with MCM's Administrator.</p>
+            break;
+        default:
+            @if (state == AccessRequestState.Declined)
+            {
+                <p class="alert alert-warning" role="status">Your request wasn't approved. If MCM's Administrator gave you a new access code, you can make a new request.</p>
+            }
+            <p>To use the MCM Case Manager, enter your name and the access code MCM's Administrator gave you.</p>
+            @if (message is not null)
+            {
+                <p class="alert alert-warning" role="alert">@message</p>
+            }
+            <EditForm Model="Form!" FormName="request-access" OnValidSubmit="SubmitAsync" method="post" class="request-access-form">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label class="form-label" for="ra-name">Your name</label>
+                    <InputText id="ra-name" class="form-control" @bind-Value="Form!.Name" autocomplete="name" />
+                    <ValidationMessage For="() => Form!.Name" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="ra-code">Access code</label>
+                    <InputText id="ra-code" class="form-control" @bind-Value="Form!.Code" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+                    <ValidationMessage For="() => Form!.Code" />
+                </div>
+                <button type="submit" class="btn btn-primary">Request access</button>
+            </EditForm>
+            break;
+    }
+
+    <form method="post" action="sign-in/forget-account" class="mt-4">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-link px-0">Use another account</button>
+    </form>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "request-access")]
+    private RequestForm? Form { get; set; }
+
+    private ExternalAccount? account;
+    private AccessRequestState state;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Form ??= new();
+        account = await ExternalSignIn.GetAccountAsync(HttpContext, Environment);
+        if (account is null)
+        {
+            Navigation.NavigateTo("/sign-in");
+            return;
+        }
+        state = await PostgresDal.ForSystem(DataSource).Access.GetRequestStateAsync(account.Provider, account.Subject);
+        // Approved meanwhile: sign in.
+        if (state == AccessRequestState.HasAccess)
+            Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (account is null || Form is null || state is AccessRequestState.Pending or AccessRequestState.LockedOut or AccessRequestState.HasAccess)
+            return;
+        var system = PostgresDal.ForSystem(DataSource);
+        var provider = SignInProviders.DisplayName(account.Provider);
+        if (!AccessCodes.LooksValid(Form.Code))
+        {
+            // Not even the shape of a code: a typo, not a guess, so it doesn't count toward the lockout.
+            message = "That isn't an access code: it has sixteen letters and digits, like ABCD-EFGH-2345-6789.";
+            return;
+        }
+        try
+        {
+            var result = await system.Access.SubmitRequestAsync(account, Form.Name ?? string.Empty, AccessCodes.Hash(Form.Code));
+            switch (result)
+            {
+                case AccessRequestResult.Submitted:
+                    await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessRequest, Detail: provider));
+                    state = AccessRequestState.Pending;
+                    break;
+                case AccessRequestResult.HasAccess:
+                    Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
+                    break;
+                case AccessRequestResult.ApprovedAsFirstAdministrator:
+                    await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessRequest, Detail: $"{provider}; first Administrator"));
+                    Navigation.NavigateTo("/sign-in/complete", forceLoad: true);
+                    break;
+                case AccessRequestResult.AlreadyPending:
+                    state = AccessRequestState.Pending;
+                    break;
+                case AccessRequestResult.LockedOut:
+                    await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessCodeWrong, Detail: $"{provider}; locked out"));
+                    state = AccessRequestState.LockedOut;
+                    break;
+                default:
+                    await system.Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessCodeWrong, Detail: provider));
+                    message = "That access code isn't valid. It may be mistyped, used already or expired.";
+                    break;
+            }
+        }
+        catch (ChangeRefusedException ex)
+        {
+            message = ex.Message;
+        }
+    }
+
+    private sealed class RequestForm
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Enter your name.")]
+        [System.ComponentModel.DataAnnotations.StringLength(200)]
+        public string? Name { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Enter the access code.")]
+        [System.ComponentModel.DataAnnotations.StringLength(40)]
+        public string? Code { get; set; }
+    }
+}

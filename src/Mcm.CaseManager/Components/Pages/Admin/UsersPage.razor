@@ -1,0 +1,63 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Access
+@using Mcm.CaseManager.Components.Access
+@inject IDataPortal<UserList> ListPortal
+
+<PageTitle>Users · MCM Case Manager</PageTitle>
+
+<h1>Users</h1>
+<p class="text-muted">
+    Everyone who can sign in. New users come from <a href="admin/access-requests">access requests</a>.
+    Roles and permissions come only from here, and a change takes effect within a minute, also in
+    open sessions.
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (users is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <table class="table table-sm align-middle user-table">
+        <thead><tr><th>Name</th><th>Roles and permissions</th><th class="text-end">Accounts</th><th>Last sign-in</th></tr></thead>
+        <tbody>
+            @foreach (var u in users)
+            {
+                <tr class="@(u.IsActive ? null : "text-muted")" @key="u.Id">
+                    <td>
+                        <a href="admin/users/@u.Id">@u.DisplayName</a>
+                        @if (!u.IsActive)
+                        {
+                            <span class="badge text-bg-secondary ms-1">Can't sign in</span>
+                        }
+                    </td>
+                    <td class="small">@(string.IsNullOrEmpty(u.RoleNames) ? "none" : u.RoleNames)</td>
+                    <td class="text-end">@u.Accounts</td>
+                    <td class="small">@AccessText.When(u.LastSignIn)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private UserList? users;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            users = await ListPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

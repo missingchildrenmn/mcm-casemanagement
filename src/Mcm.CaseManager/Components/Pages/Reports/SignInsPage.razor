@@ -8,7 +8,11 @@
 <PageTitle>Sign-in history · MCM Case Manager</PageTitle>
 
 <h1>Sign-in history</h1>
-<p class="text-muted">Who signed in, when, on what kind of device, and how each session ended.</p>
+<p class="text-muted">
+    Who signed in, when, on what kind of device, and how each session ended. Refused sign-ins,
+    requests for access and wrong access codes are in the <a href="admin/audit">audit search</a>
+    (choose them under "What").
+</p>
 
 <form class="row g-2 align-items-end mb-3" @onsubmit="RunAsync">
     <div class="col-sm-6 col-lg-3">

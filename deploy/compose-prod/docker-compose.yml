@@ -72,6 +72,15 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__App: Host=db;Database=mcm;Username=mcm_app;Password=${MCM_APP_PASSWORD:?set MCM_APP_PASSWORD in .env}
       ConnectionStrings__Migrations: Host=db;Database=mcm;Username=mcm_owner;Password=${MCM_OWNER_PASSWORD:?set MCM_OWNER_PASSWORD in .env}
+      # Sign-in providers (deploy/runbooks/sign-in-providers.md); empty turns one off.
+      Authentication__Microsoft__ClientId: ${MCM_MICROSOFT_CLIENT_ID:-}
+      Authentication__Microsoft__ClientSecret: ${MCM_MICROSOFT_CLIENT_SECRET:-}
+      Authentication__Google__ClientId: ${MCM_GOOGLE_CLIENT_ID:-}
+      Authentication__Google__ClientSecret: ${MCM_GOOGLE_CLIENT_SECRET:-}
+      Authentication__Apple__ClientId: ${MCM_APPLE_CLIENT_ID:-}
+      Authentication__Apple__TeamId: ${MCM_APPLE_TEAM_ID:-}
+      Authentication__Apple__KeyId: ${MCM_APPLE_KEY_ID:-}
+      Authentication__Apple__PrivateKey: ${MCM_APPLE_PRIVATE_KEY:-}
     # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.
     depends_on:
       db:

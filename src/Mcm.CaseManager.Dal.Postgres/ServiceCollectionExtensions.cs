@@ -38,6 +38,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IScreeningDal, ScreeningDal>();
         services.AddScoped<IMemberDal, MemberDal>();
         services.AddScoped<ISettingsDal, SettingsDal>();
+        services.AddScoped<IAccessDal, AccessDal>();
         return services;
     }
 }

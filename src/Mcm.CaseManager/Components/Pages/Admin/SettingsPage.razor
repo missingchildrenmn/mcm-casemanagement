@@ -26,6 +26,8 @@ else
                      Hint="A certification or screening counts as expiring soon this many days before it expires." />
         <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.ExpectedReferences)" InvalidValue="-1"
                      Hint="The screening overview flags team members with fewer reference letters." />
+        <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.AccessCodeDays)" InvalidValue="-1"
+                     Hint="A new access code stops working after this many days if it hasn't been used." />
         @if (saved)
         {
             <div class="alert alert-success" role="status">Saved.</div>

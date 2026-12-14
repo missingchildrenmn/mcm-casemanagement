@@ -1,0 +1,126 @@
+@page "/admin/access-requests"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Access
+@using Mcm.CaseManager.Components.Access
+@inject IDataPortal<AccessRequestList> ListPortal
+@inject IDataPortal<DeclineAccessRequestCommand> DeclinePortal
+
+<PageTitle>Access requests · MCM Case Manager</PageTitle>
+
+<h1>Access requests</h1>
+<p class="text-muted">
+    People who signed in with an account the app doesn't know and entered an access code
+    (<a href="admin/access-codes">Access codes</a>). Check that the name entered and the person
+    the code was made for fit together before you approve. The name and email the account reports
+    are only a hint: whoever runs an account can set them to anything.
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+@if (requests is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var pending = requests.Where(r => r.IsPending).ToList();
+    var decided = requests.Where(r => !r.IsPending).ToList();
+
+    <h2 class="h4">Waiting</h2>
+    @if (pending.Count == 0)
+    {
+        <p class="text-muted">No requests are waiting.</p>
+    }
+    @foreach (var r in pending)
+    {
+        <div class="card mb-3 access-request" @key="r.Id">
+            <div class="card-body">
+                <dl class="row mb-2 small">
+                    <dt class="col-sm-4">Name entered</dt><dd class="col-sm-8 fw-semibold">@r.NameEntered</dd>
+                    <dt class="col-sm-4">Code made for</dt><dd class="col-sm-8">@r.CodeMadeFor</dd>
+                    <dt class="col-sm-4">Account</dt><dd class="col-sm-8">@r.ProviderName@(r.TenantId == Mcm.CaseManager.Security.ExternalSignIn.MicrosoftConsumerTenant ? " (personal)" : r.TenantId is null ? "" : " (work or school)")</dd>
+                    <dt class="col-sm-4">Name the account reports</dt><dd class="col-sm-8">@(r.ReportedName ?? "—")</dd>
+                    <dt class="col-sm-4">Email the account reports</dt><dd class="col-sm-8">@(r.ReportedEmail ?? "—")<span class="text-muted">@(r.ReportedEmail is not null && r.Provider == Mcm.CaseManager.Dal.SignInProviders.Microsoft ? " (not checked by Microsoft)" : "")</span></dd>
+                    <dt class="col-sm-4">Requested</dt><dd class="col-sm-8">@AccessText.When(r.RequestedAt)</dd>
+                </dl>
+                <a class="btn btn-primary btn-sm" href="admin/access-requests/@r.Id/approve">Approve…</a>
+                <button type="button" class="btn btn-outline-danger btn-sm ms-2" disabled="@busy" @onclick="() => DeclineAsync(r.Id)">Decline</button>
+            </div>
+        </div>
+    }
+
+    <h2 class="h4 mt-4">Decided in the last 90 days</h2>
+    @if (decided.Count == 0)
+    {
+        <p class="text-muted">None.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Name entered</th><th>Account</th><th>Decision</th><th>By</th><th>When</th></tr></thead>
+            <tbody>
+                @foreach (var r in decided)
+                {
+                    <tr @key="r.Id">
+                        <td>@r.NameEntered</td>
+                        <td>@r.ProviderName</td>
+                        <td>
+                            @if (r.Status == "approved" && r.UserId is { } userId)
+                            {
+                                <span>Approved: <a href="admin/users/@userId">@r.UserName</a></span>
+                            }
+                            else
+                            {
+                                <span>Declined</span>
+                            }
+                        </td>
+                        <td>@r.DecidedBy</td>
+                        <td class="small">@AccessText.When(r.DecidedAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private AccessRequestList? requests;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            requests = await ListPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task DeclineAsync(Guid id)
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await DeclinePortal.PortalExecuteAsync(id);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

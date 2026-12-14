@@ -72,8 +72,21 @@ You need:
    docker compose logs -f app # stop with Ctrl+C once you see "Application started"
    ```
 
-5. Open `https://<your domain>/` and sign in.
-6. Within a few minutes the backup service takes the first full backup. Then
+5. Turn on at least one sign-in provider ([sign-in providers](sign-in-providers.md)): fill in
+   its `MCM_*` values in `.env` and run `docker compose up -d app`.
+6. Make yourself the first Administrator. Nobody can approve requests until there is one, so
+   this is the only step done from the command line:
+
+   ```sh
+   docker compose exec app dotnet Mcm.CaseManager.dll first-administrator-code "Your Name"
+   ```
+
+   It prints a code that works once, for one day. Open `https://<your domain>/`, sign in with
+   your Microsoft, Google or Apple account, and enter your name and the code: you are the
+   Administrator at once. From then on, every other person gets a code from you in the app
+   (Access codes) and you approve their request (Access requests). The command refuses to run
+   once an Administrator exists.
+7. Within a few minutes the backup service takes the first full backup. Then
    [check the backups](#check-the-backups); `backup` turns "healthy" after its first
    successful pass.
 

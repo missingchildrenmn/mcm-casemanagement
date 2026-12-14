@@ -69,6 +69,9 @@ public static class McmClaimTypes
     /// <summary>The sign-in session id, recorded in the access log (AUD-2, AUD-10).</summary>
     public const string SessionId = "mcm:session_id";
 
+    /// <summary>The sign-in account (<c>user_login</c> id) the session started with (ADM-9).</summary>
+    public const string LoginId = "mcm:login_id";
+
     /// <summary>A permission (Download, Export).</summary>
     public const string Permission = "mcm:permission";
 }

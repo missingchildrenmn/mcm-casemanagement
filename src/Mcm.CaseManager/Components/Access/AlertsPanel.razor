@@ -1,0 +1,66 @@
+@using Mcm.CaseManager.Business.Access
+@inject IDataPortal<AlertList> AlertPortal
+@inject IDataPortal<MarkAlertReadCommand> ReadPortal
+
+@* The signed-in user's unread alerts (ADM-6 lockouts for Administrators, ADM-10 access changes
+   for Directors). Content-free emails for alerts come in a later stage. *@
+@if (alerts is not null && alerts.Any(a => a.IsUnread))
+{
+    <section class="mb-4 alerts-panel" aria-label="Alerts">
+        <h2 class="h5">Alerts</h2>
+        <ul class="list-group">
+            @foreach (var a in alerts.Where(a => a.IsUnread))
+            {
+                <li class="list-group-item d-flex flex-wrap align-items-center gap-2" @key="a.Id">
+                    <span class="me-auto">
+                        <span class="small text-muted me-1">@AccessText.When(a.RaisedAt)</span>
+                        @a.Text
+                        @if (a.RecordType == "user" && a.RecordId is { } userId)
+                        {
+                            <AuthorizeView Roles="@McmRoles.Administrator" Context="_">
+                                <a class="ms-1" href="admin/users/@userId">Open</a>
+                            </AuthorizeView>
+                        }
+                        @if (a.Kind == Mcm.CaseManager.Dal.AlertKinds.AccessLockout)
+                        {
+                            <a class="ms-1" href="admin/audit">Audit search</a>
+                        }
+                    </span>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => MarkReadAsync(a.Id)">Mark read</button>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private AlertList? alerts;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            alerts = await AlertPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException)
+        {
+            // Alerts are a convenience on the home page; a failure here shouldn't block it.
+            alerts = null;
+        }
+    }
+
+    private async Task MarkReadAsync(Guid id)
+    {
+        try
+        {
+            await ReadPortal.PortalExecuteAsync(id);
+        }
+        catch (DataPortalException)
+        {
+            // Shown again next time; nothing else to do.
+        }
+        await LoadAsync();
+    }
+}

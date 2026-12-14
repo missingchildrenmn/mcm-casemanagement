@@ -9,7 +9,8 @@ namespace Mcm.CaseManager.Business.Lists;
 
 /// <summary>
 /// The Administrator's settings: the largest upload (DOC-9), the reminder period for
-/// certifications and screenings (TEAM-15, TEAM-20) and the expected number of references (TEAM-23).
+/// certifications and screenings (TEAM-15, TEAM-20), the expected number of references (TEAM-23)
+/// and how long access codes last (ADM-6).
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -24,6 +25,9 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Display(Name = "References expected for each team member")]
     public partial int ExpectedReferences { get; set; }
 
+    [Display(Name = "Access codes last (days)")]
+    public partial int AccessCodeDays { get; set; }
+
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
@@ -33,6 +37,8 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
         BusinessRules.AddRule(new MaxValue<int>(TrainingReminderDaysProperty, 365) { MessageText = "Use 365 days or less." });
         BusinessRules.AddRule(new MinValue<int>(ExpectedReferencesProperty, 0) { MessageText = "Use 0 or more." });
         BusinessRules.AddRule(new MaxValue<int>(ExpectedReferencesProperty, 10) { MessageText = "Use 10 or fewer." });
+        BusinessRules.AddRule(new MinValue<int>(AccessCodeDaysProperty, 1) { MessageText = "Use 1 day or more." });
+        BusinessRules.AddRule(new MaxValue<int>(AccessCodeDaysProperty, 30) { MessageText = "Use 30 days or less." });
     }
 
     [ObjectAuthorizationRules]
@@ -51,11 +57,12 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
             MaxUploadMegabytes = data.MaxUploadMegabytes;
             TrainingReminderDays = data.TrainingReminderDays;
             ExpectedReferences = data.ExpectedReferences;
+            AccessCodeDays = data.AccessCodeDays;
         }
         await BusinessRules.CheckRulesAsync();
     }
 
     [Update]
     private async Task Update([Inject] ISettingsDal dal)
-        => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty)));
+        => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty), ReadProperty(AccessCodeDaysProperty)));
 }

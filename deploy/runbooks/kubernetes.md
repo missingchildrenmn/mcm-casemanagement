@@ -85,7 +85,12 @@ delete (REL-4, RET-6).
    kubectl -n mcm rollout status deploy/mcm
    ```
 
-4. Open `https://mcm.<tailnet>.ts.net/` from a device on the tailnet.
+4. Open `https://mcm.<tailnet>.ts.net/` from a device on the tailnet. To sign in with real
+   accounts, set up the [sign-in providers](sign-in-providers.md) (`app.extraEnv`) and make
+   yourself the first Administrator: run
+   `kubectl -n mcm exec deploy/mcm -- dotnet Mcm.CaseManager.dll first-administrator-code "Your Name"`,
+   then sign in and enter the code it prints (it works once, for one day, and only while there
+   is no Administrator).
 5. [Check the backups](#check-the-backups): the first base backup starts right after install.
 6. Only for a synthetic-data POC (`environment: test`): fill it with the generator through a
    port-forward:

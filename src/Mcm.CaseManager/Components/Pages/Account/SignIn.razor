@@ -3,9 +3,12 @@
 @attribute [ExcludeFromInteractiveRouting]
 @using Mcm.CaseManager.Dal
 @using Mcm.CaseManager.Dal.Postgres
+@using Mcm.CaseManager.Security
+@using Microsoft.AspNetCore.Authentication
 @using Npgsql
 @inject McmEnvironment Environment
 @inject NpgsqlDataSource DataSource
+@inject IAuthenticationSchemeProvider Schemes
 
 <PageTitle>Sign in · MCM Case Manager</PageTitle>
 
@@ -15,17 +18,34 @@
 {
     <p class="alert alert-info">You've signed out.</p>
 }
-@if (Failed)
+@if (failed == "provider")
+{
+    <p class="alert alert-warning">The sign-in didn't finish. Try again, or use another account.</p>
+}
+else if (Failed)
 {
     <p class="alert alert-warning">That user can't sign in.</p>
 }
 
+@if (providers.Count > 0)
+{
+    <p>Sign in with your Microsoft, Google or Apple account. The account only shows who you are; what you can do in the app is set by MCM's Administrator.</p>
+    <div class="sign-in-providers">
+        @foreach (var (scheme, name) in providers)
+        {
+            <a class="btn btn-outline-primary w-100 mb-2" href="sign-in/@scheme">Sign in with @name</a>
+        }
+    </div>
+}
+else if (!Environment.DevSignInEnabled)
+{
+    <p>No sign-in provider is set up yet. See the deployment runbook.</p>
+}
+
 @if (Environment.DevSignInEnabled)
 {
-    <p>
-        Development sign-in: choose a synthetic user. Sign-in with Microsoft, Google and Apple
-        accounts comes in a later stage.
-    </p>
+    <h2 class="h5 mt-4">Development sign-in</h2>
+    <p>Choose a synthetic user.</p>
     <div class="dev-users">
         @foreach (var user in users)
         {
@@ -43,14 +63,30 @@
     {
         <p>No users yet. Run the synthetic data generator (see README).</p>
     }
-}
-else
-{
-    <p>Sign-in isn't available yet. Sign-in with Microsoft, Google and Apple accounts comes in a later stage.</p>
+
+    <h2 class="h5 mt-4">Development stand-in account</h2>
+    <p>Acts like a Microsoft, Google or Apple account: a new account id goes to the request-for-access page; one an Administrator approved signs in.</p>
+    <form method="post" action="dev/external-sign-in" class="dev-external">
+        <AntiforgeryToken />
+        <div class="mb-2">
+            <label class="form-label" for="dev-subject">Account id</label>
+            <input id="dev-subject" name="subject" class="form-control" required maxlength="100" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label" for="dev-name">Name the provider reports</label>
+            <input id="dev-name" name="name" class="form-control" maxlength="200" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label" for="dev-email">Email the provider reports</label>
+            <input id="dev-email" name="email" type="email" class="form-control" maxlength="320" />
+        </div>
+        <button type="submit" class="btn btn-outline-secondary">Sign in with the stand-in account</button>
+    </form>
 }
 
 @code {
     private IReadOnlyList<UserAccessData> users = [];
+    private IReadOnlyList<(string Scheme, string Name)> providers = [];
 
     [SupplyParameterFromQuery]
     private string? signedOut { get; set; }
@@ -64,6 +100,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        providers = await ExternalSignIn.ConfiguredProvidersAsync(Schemes);
         if (Environment.DevSignInEnabled)
             users = await PostgresDal.ForSystem(DataSource).Users.ListActiveAsync();
     }

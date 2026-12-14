@@ -12,7 +12,7 @@ public static class McmPrincipalFactory
 {
     public const string AuthenticationType = "mcm";
 
-    public static ClaimsPrincipal Create(UserAccessData? user, string? sessionId)
+    public static ClaimsPrincipal Create(UserAccessData? user, string? sessionId, Guid? loginId = null)
     {
         if (user is null || !user.IsActive)
             return new ClaimsPrincipal(new ClaimsIdentity());
@@ -25,6 +25,8 @@ public static class McmPrincipalFactory
         };
         if (!string.IsNullOrEmpty(sessionId))
             claims.Add(new Claim(McmClaimTypes.SessionId, sessionId));
+        if (loginId is { } login)
+            claims.Add(new Claim(McmClaimTypes.LoginId, login.ToString()));
         foreach (var role in McmRoles.Expand(user.Roles))
             claims.Add(new Claim(ClaimTypes.Role, role));
         foreach (var permission in user.Roles.Where(McmPermissions.All.Contains))
@@ -41,4 +43,8 @@ public static class McmPrincipalFactory
 
     public static string? GetSessionId(ClaimsPrincipal? principal)
         => principal?.FindFirst(McmClaimTypes.SessionId)?.Value;
+
+    /// <summary>The sign-in account the session started with, if any (none for the development sign-in).</summary>
+    public static Guid? GetLoginId(ClaimsPrincipal? principal)
+        => Guid.TryParse(principal?.FindFirst(McmClaimTypes.LoginId)?.Value, out var id) ? id : null;
 }

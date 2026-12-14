@@ -9,6 +9,13 @@ public interface IUserDal
     /// </summary>
     Task<UserAccessData?> GetAccessAsync(Guid userId, CancellationToken ct = default);
 
+    /// <summary>
+    /// As <see cref="GetAccessAsync(Guid, CancellationToken)"/>, for a session signed in with a
+    /// sign-in account: null once that account has been removed from the user (ADM-9), so the
+    /// session ends.
+    /// </summary>
+    Task<UserAccessData?> GetAccessAsync(Guid userId, Guid? loginId, CancellationToken ct = default);
+
     /// <summary>Records a sign-in time on the user.</summary>
     Task RecordSignInAsync(Guid userId, CancellationToken ct = default);
 
