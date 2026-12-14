@@ -3,11 +3,14 @@
 -- Activity types the application itself relies on are known by a code; the Administrator may
 -- still rename them.
 ALTER TABLE mcm.activity_type ADD COLUMN code text UNIQUE;
+-- A type the Administrator already added under that name keeps its activities as they are; the
+-- application's own then gets a name of its own.
 INSERT INTO mcm.activity_type (name, sort_order, definition, code)
-VALUES ('Passed to agency', 6,
-        'A tip passed to law enforcement or another agency: who it went to, how, and any reference number they gave.',
-        'passed_to_agency')
-ON CONFLICT (name) DO UPDATE SET code = excluded.code;
+SELECT n.name, 6,
+       'A tip passed to law enforcement or another agency: who it went to, how, and any reference number they gave.',
+       'passed_to_agency'
+  FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM mcm.activity_type WHERE name = 'Passed to agency')
+                    THEN 'Passed to agency (tip)' ELSE 'Passed to agency' END AS name) n;
 
 -- The agency, the person spoken to (someone connected to it, PRO-1), how, and the agency's
 -- reference number. Only on a "passed to agency" activity, which always names the agency.

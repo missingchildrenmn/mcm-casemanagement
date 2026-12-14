@@ -136,6 +136,10 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         if (list == LookupLists.InquiryTypes && item.Retired && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT code IS NOT NULL FROM mcm.inquiry_type WHERE id = @Id", item, ct)))
             throw new ChangeRefusedException("This type has its own tab or review list, so it can be renamed but not retired.");
+        // The "passed to agency" activity type (TIP-3) is recorded on tips: it stays offered, on inquiries too.
+        if (list == LookupLists.ActivityTypes && (item.Retired || item.ConsentServiceId is not null) && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT code IS NOT NULL FROM mcm.activity_type WHERE id = @Id", item, ct)))
+            throw new ChangeRefusedException("The app relies on this kind of activity, so it can be renamed but not retired or tied to a consent form.");
         // Unticking "team" on a position someone has held would lift their protection, which
         // must never depend on a later edit (TEAM-12).
         if (list == LookupLists.AffiliationTypes && !item.IsTeam && await s.Connection.ExecuteScalarAsync<bool>(s.Command("""

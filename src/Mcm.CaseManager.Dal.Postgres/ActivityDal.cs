@@ -42,7 +42,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.interpreter_name AS "InterpreterName",
                    a.agency_organization_id AS "AgencyOrganizationId", ag.name AS "AgencyOrganizationName",
                    a.agency_person_id AS "AgencyPersonId",
-                   nullif(concat_ws(' ', nullif(ap.given_name, ''), nullif(ap.family_name, '')), '') AS "AgencyPersonName",
+                   CASE WHEN mcm.can_see_person(@userId, ap.id)
+                        THEN nullif(concat_ws(' ', nullif(ap.given_name, ''), nullif(ap.family_name, '')), '') END AS "AgencyPersonName",
                    a.agency_method AS "AgencyMethod", a.agency_reference AS "AgencyReference"
               FROM mcm.activity a
               JOIN mcm.activity_type ty ON ty.id = a.type_id
@@ -65,7 +66,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                 : null,
             row.AgencyOrganizationId is { } agency
                 ? new ActivityAgencyData(agency, row.AgencyPersonId, row.AgencyMethod, row.AgencyReference,
-                    row.AgencyOrganizationName, row.AgencyPersonId is null ? null : row.AgencyPersonName ?? "(no name)")
+                    row.AgencyOrganizationName, row.AgencyPersonId is null ? null : row.AgencyPersonName ?? "(not shown)")
                 : null);
     }
 
@@ -320,10 +321,10 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    @PersonId::uuid IS NULL
                        OR EXISTS (SELECT 1 FROM mcm.person_organization o JOIN mcm.person p ON p.id = o.person_id
                                    WHERE o.person_id = @PersonId AND o.organization_id = @OrganizationId AND p.merged_into IS NULL
-                                     AND (o.to_on IS NULL OR o.to_on >= mcm.local_today()))
+                                     AND (o.to_on IS NULL OR o.to_on >= mcm.local_today()) AND mcm.can_see_person(@userId, p.id))
                        OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_person_id = @PersonId
                                      AND a.agency_organization_id = @OrganizationId) AS "Contact"
-            """, new { agency.OrganizationId, agency.PersonId, activityId }, ct));
+            """, new { agency.OrganizationId, agency.PersonId, activityId, userId = s.UserId }, ct));
         if (!ok.Organization)
             throw new ChangeRefusedException("Choose the agency from the organization list.");
         if (!ok.Contact)
@@ -359,11 +360,12 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT p.id AS "Id",
                    coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
-                       || coalesce(' (' || nullif(string_agg(DISTINCT o.title, ', '), '') || ')', '') AS "Name",
+                       || coalesce(' (' || nullif(string_agg(DISTINCT o.title, ', ')
+                                                      FILTER (WHERE o.to_on IS NULL OR o.to_on >= mcm.local_today()), '') || ')', '') AS "Name",
                    NULL::text AS "Code"
               FROM mcm.person p
               JOIN mcm.person_organization o ON o.person_id = p.id AND o.organization_id = @organizationId
-             WHERE p.merged_into IS NULL
+             WHERE p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
                AND ((o.to_on IS NULL OR o.to_on >= mcm.local_today())
                     OR EXISTS (SELECT 1 FROM mcm.activity a WHERE a.id = @activityId AND a.agency_person_id = p.id
                                   AND mcm.can_see_activity(@userId, a.id)))

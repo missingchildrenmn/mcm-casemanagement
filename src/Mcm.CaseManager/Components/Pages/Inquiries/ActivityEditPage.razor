@@ -165,8 +165,9 @@ else
                 return;
             contacts = loaded;
         }
-        var gone = string.IsNullOrEmpty(model.AgencyOrganizationId)
-            || contacts is not null && contacts.All(c => c.Id.ToString() != model.AgencyPersonId);
+        // A list that didn't load can't vouch for the person: a changed agency clears them.
+        var gone = string.IsNullOrEmpty(model.AgencyOrganizationId) || contacts is null
+            || contacts.All(c => c.Id.ToString() != model.AgencyPersonId);
         if (clearIfGone && !string.IsNullOrEmpty(model.AgencyPersonId) && gone)
             model.AgencyPersonId = null;
         await InvokeAsync(StateHasChanged);
