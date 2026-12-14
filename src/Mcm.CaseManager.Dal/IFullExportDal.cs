@@ -10,6 +10,13 @@ public interface IFullExportDal
     Task<string?> RefusalAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Whether the export would include records the app otherwise hides from the user (their own
+    /// person record, a case they take part in, their own team or PEP file). Allowed, but said on
+    /// the page and recorded in the access log.
+    /// </summary>
+    Task<bool> IncludesHiddenAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Writes every table as <c>data/schema.table.csv</c> and every file as
     /// <c>files/document-id/file name</c>, all from one consistent snapshot, through
     /// <paramref name="createEntry"/> (which returns a stream the caller's archive owns; this

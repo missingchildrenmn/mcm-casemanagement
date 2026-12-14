@@ -1077,11 +1077,12 @@ the columns, every stored file as `files/<document id>/<file name>`, and a READM
 one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out on purpose:
 `data_protection_key`, `user_credential`, `access_code` (secrets of no use elsewhere) and
 `document_chunk` (the files are exported as files); a table the application can't read fails the
-export instead of leaving a hole. Only a Director with the Export permission who may see every
-record may make one, checked in SQL (`FullExportDal`) with the app's own visibility functions over
-every case, inquiry, document, team record and PEP file and every person's client data
-(`can_see_client_data`): a Director whose account is linked to their own person record, takes part
-in a case or has a file of their own (TEAM-11, PEP-10) is refused. The snapshot is one transaction
+export instead of leaving a hole. Only a Director with the Export permission may make one,
+checked in SQL (`FullExportDal`). It may include records the app otherwise hides from that
+Director (their own person record, a case they take part in, a file of their own: TEAM-11,
+PEP-10); that is allowed (decided 2026-12-14). The app's own visibility functions over every
+case, inquiry, document, team record and PEP file and every person's client data tell when it
+happens: the page says so and the access-log entry for the export records it. The snapshot is one transaction
 for the whole download, so it holds a connection (and holds back vacuum) until the last byte is
 sent; CSV text is raw, as recorded (the README warns against opening it in a spreadsheet).
 Every export is logged before anything is sent, and a refused one as access denied; a failure part

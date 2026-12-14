@@ -5,12 +5,12 @@ using Mcm.CaseManager.Dal;
 namespace Mcm.CaseManager.Dal.Postgres;
 
 /// <summary>
-/// The full export (ADM-3). It holds everything, so only a Director with the Export permission
-/// who may see every record can make one: a Director who takes part in a case, or has a team or
-/// PEP file of their own (TEAM-11, PEP-10), can't, as the export would show it to them. The check
-/// asks the same visibility functions the app uses, for every case, inquiry, person, document,
-/// team record and PEP file, and for every person's client data, so a Director whose account is
-/// linked to their own person record is refused too. The snapshot is one long transaction for the
+/// The full export (ADM-3), for Directors with the Export permission. It holds everything, so it
+/// can include records the app otherwise hides from the Director making it: their own person
+/// record, a case they take part in, their own team or PEP file (TEAM-11, PEP-10). That is
+/// allowed (decided 2026-12-14); <see cref="IncludesHiddenAsync"/> says when it
+/// happens, so the page can say so and the access log records it. The check asks the same
+/// visibility functions the app uses. The snapshot is one long transaction for the
 /// whole download (it holds a connection, and holds back vacuum, until the last byte is sent). Tables go out with PostgreSQL's COPY as
 /// CSV, files through the document store, all in one repeatable-read snapshot.
 /// </summary>
@@ -20,19 +20,30 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         SELECT CASE
                  WHEN NOT mcm.user_has_role(@userId, 'director') THEN 'A full export is for Directors.'
                  WHEN NOT mcm.user_has_role(@userId, 'export') THEN 'A full export needs the Export permission. Ask the Administrator.'
-                 WHEN EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
-                   OR EXISTS (SELECT 1 FROM mcm.inquiry i WHERE NOT mcm.can_see_inquiry(@userId, i.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person p WHERE NOT mcm.can_see_client_data(@userId, p.id))
-                   OR EXISTS (SELECT 1 FROM mcm.document d WHERE NOT mcm.can_see_document(@userId, d.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person_screening x WHERE NOT mcm.can_see_team_record(@userId, 'screening', x.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person_reference x WHERE NOT mcm.can_see_team_record(@userId, 'reference', x.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person_incident x WHERE NOT mcm.can_see_team_record(@userId, 'incident', x.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person_training x WHERE NOT mcm.can_see_team_record(@userId, 'training', x.id))
-                   OR EXISTS (SELECT 1 FROM mcm.person_milestone x WHERE NOT mcm.can_see_milestones(@userId, x.person_id))
-                   OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id))
-                   THEN 'A full export holds every record, and some are hidden from you: your own person record, a case you take part in, or your own file. Ask a Director whose account isn''t linked to a person record.'
                END
         """;
+
+    // Records the user can't see anywhere else in the app (all of them about the user: TEAM-11, PEP-10).
+    private const string HiddenSql = """
+        SELECT EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
+            OR EXISTS (SELECT 1 FROM mcm.inquiry i WHERE NOT mcm.can_see_inquiry(@userId, i.id))
+            OR EXISTS (SELECT 1 FROM mcm.person p WHERE NOT mcm.can_see_client_data(@userId, p.id))
+            OR EXISTS (SELECT 1 FROM mcm.document d WHERE NOT mcm.can_see_document(@userId, d.id))
+            OR EXISTS (SELECT 1 FROM mcm.person_screening x WHERE NOT mcm.can_see_team_record(@userId, 'screening', x.id))
+            OR EXISTS (SELECT 1 FROM mcm.person_reference x WHERE NOT mcm.can_see_team_record(@userId, 'reference', x.id))
+            OR EXISTS (SELECT 1 FROM mcm.person_incident x WHERE NOT mcm.can_see_team_record(@userId, 'incident', x.id))
+            OR EXISTS (SELECT 1 FROM mcm.person_training x WHERE NOT mcm.can_see_team_record(@userId, 'training', x.id))
+            OR EXISTS (SELECT 1 FROM mcm.person_milestone x WHERE NOT mcm.can_see_milestones(@userId, x.person_id))
+            OR EXISTS (SELECT 1 FROM mcm.pep x WHERE NOT mcm.can_see_pep_file(@userId, x.person_id))
+        """;
+
+    public async Task<bool> IncludesHiddenAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var hidden = await s.Connection.ExecuteScalarAsync<bool>(s.Command(HiddenSql, new { userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return hidden;
+    }
 
     public async Task<string?> RefusalAsync(CancellationToken ct = default)
     {

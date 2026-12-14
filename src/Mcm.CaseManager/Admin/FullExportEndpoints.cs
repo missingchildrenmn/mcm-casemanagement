@@ -40,8 +40,11 @@ public static class FullExportEndpoints
             await http.Response.WriteAsync(refusal, http.RequestAborted);
             return;
         }
-        // Logged before anything leaves: a download cut short has still taken data with it.
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export", Detail: "full export"));
+        // Logged before anything leaves: a download cut short has still taken data with it. When
+        // it holds records hidden from the user elsewhere (TEAM-11, PEP-10), the entry says so.
+        var detail = await dal.IncludesHiddenAsync(http.RequestAborted)
+            ? "full export (includes records hidden from the user: their own)" : "full export";
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export", Detail: detail));
 
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
         var disposition = new ContentDispositionHeaderValue("attachment");
