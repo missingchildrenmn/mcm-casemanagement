@@ -37,6 +37,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              AND (x.table_name <> 'mcm.document_link'
                   OR mcm.can_see_link(@userId, (x.new_values ->> 'person_id')::uuid, (x.new_values ->> 'inquiry_id')::uuid,
                                       (x.new_values ->> 'case_id')::uuid))
+             -- Training details are for Directors and the person (TEAM-14).
+             AND (x.table_name <> 'mcm.person_training' OR mcm.can_see_training_details(@userId, @id))
           """;
 
     public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)

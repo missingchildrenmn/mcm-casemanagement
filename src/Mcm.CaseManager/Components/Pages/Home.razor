@@ -188,9 +188,10 @@
         {
             expiring = await ExpiringPortal.PortalFetchAsync();
         }
-        catch (DataPortalException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
-            // A reminder list; the rest of the page still works without it.
+            // A reminder list (and a user with no role may not read it); the rest of the page
+            // still works without it.
             expiring = null;
         }
         if (canSeeInquiries)

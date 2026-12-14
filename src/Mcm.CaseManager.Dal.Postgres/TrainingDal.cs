@@ -15,11 +15,11 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
 
     private const string Refusal = "Only a Director can change someone's trainings, and not their own.";
 
-    /// <summary>The newest record of each training a person holds (the one that counts).</summary>
+    /// <summary>The newest record of each training a person holds (the one that counts): the latest completion.</summary>
     private const string LatestSql = """
         SELECT DISTINCT ON (pt.person_id, pt.training_type_id) pt.*
           FROM mcm.person_training pt
-         ORDER BY pt.person_id, pt.training_type_id, pt.expires_on DESC NULLS FIRST, pt.completed_on DESC
+         ORDER BY pt.person_id, pt.training_type_id, pt.completed_on DESC, pt.created_at DESC, pt.id DESC
         """;
 
     public async Task<IReadOnlyList<PersonTrainingData>?> GetForPersonAsync(Guid personId, CancellationToken ct = default)
@@ -38,11 +38,14 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
             SELECT pt.id AS "Id", pt.training_type_id AS "TrainingTypeId", t.name AS "TypeName", t.kind AS "Kind",
                    pt.completed_on AS "CompletedOn", pt.expires_on AS "ExpiresOn", pt.issuer AS "Issuer",
                    pt.certificate_number AS "CertificateNumber", pt.notes AS "Notes",
-                   mcm.training_status(pt.expires_on) AS "Status"
+                   CASE WHEN row_number() OVER (PARTITION BY pt.training_type_id
+                                                ORDER BY pt.completed_on DESC, pt.created_at DESC, pt.id DESC) > 1
+                        THEN 'replaced' ELSE mcm.training_status(pt.expires_on) END AS "Status",
+                   pt.xmin::text::bigint AS "Version"
               FROM mcm.person_training pt
               JOIN mcm.training_type t ON t.id = pt.training_type_id
              WHERE pt.person_id = @personId
-             ORDER BY t.sort_order, t.name, pt.completed_on DESC
+             ORDER BY t.sort_order, t.name, pt.completed_on DESC, pt.created_at DESC
             """, args, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => r.ToData())];
@@ -83,21 +86,21 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
             UPDATE mcm.person_training
                SET training_type_id = @TrainingTypeId, completed_on = @CompletedOn::date, expires_on = @ExpiresOn::date,
                    issuer = @Issuer, certificate_number = @CertificateNumber, notes = @Notes
-             WHERE id = @Id AND person_id = @personId
+             WHERE id = @Id AND person_id = @personId AND xmin::text::bigint = @Version
             """, args, ct)));
         if (count != 1)
             throw new ConcurrencyException("Someone else changed these trainings after you opened them. Reload to see their change, then make yours again.");
         await s.CommitAsync(ct);
     }
 
-    public async Task DeleteAsync(Guid personId, Guid id, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid personId, Guid id, long version, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
-        var args = new { userId = s.UserId, personId, id };
+        var args = new { userId = s.UserId, personId, id, version };
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {CanEditSql}", args, ct)))
             throw new ChangeRefusedException(Refusal);
         var count = await s.Connection.ExecuteAsync(s.Command(
-            "DELETE FROM mcm.person_training WHERE id = @id AND person_id = @personId", args, ct));
+            "DELETE FROM mcm.person_training WHERE id = @id AND person_id = @personId AND xmin::text::bigint = @version", args, ct));
         if (count != 1)
             throw new ConcurrencyException("Someone else changed these trainings after you opened them. Reload to see their change, then make yours again.");
         await s.CommitAsync(ct);
@@ -118,17 +121,19 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
     {
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
-        var rows = await s.Connection.QueryAsync<(Guid Id, string Name, bool IsTeam, Guid[]? Trainings)>(s.Command("""
-            SELECT a.id, a.name, a.is_team,
+        // A retired training no longer counts (and saving the position drops it); a retired
+        // position is still listed while it has requirements, so they can be cleared.
+        var rows = await s.Connection.QueryAsync<(Guid Id, string Name, bool IsTeam, bool Retired, Guid[]? Trainings)>(s.Command("""
+            SELECT a.id, a.name, a.is_team, a.retired,
                    (SELECT array_agg(r.training_type_id ORDER BY t.sort_order, t.name)
                       FROM mcm.position_requirement r JOIN mcm.training_type t ON t.id = r.training_type_id
-                     WHERE r.affiliation_type_id = a.id)
+                     WHERE r.affiliation_type_id = a.id AND NOT t.retired)
               FROM mcm.affiliation_type a
-             WHERE NOT a.retired
-             ORDER BY a.sort_order, a.name
+             WHERE NOT a.retired OR EXISTS (SELECT 1 FROM mcm.position_requirement r WHERE r.affiliation_type_id = a.id)
+             ORDER BY a.retired, a.sort_order, a.name
             """, null, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new PositionRequirementsData(r.Id, r.Name, r.IsTeam, r.Trainings ?? []))];
+        return [.. rows.Select(r => new PositionRequirementsData(r.Id, r.Name, r.IsTeam, r.Trainings ?? [], r.Retired))];
     }
 
     public async Task SetRequirementsAsync(Guid affiliationTypeId, IReadOnlyCollection<Guid> trainingTypeIds, CancellationToken ct = default)
@@ -172,6 +177,7 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
                        CASE WHEN l.id IS NULL THEN 'missing' ELSE mcm.training_status(l.expires_on) END AS status
                   FROM held h
                   JOIN mcm.position_requirement r ON r.affiliation_type_id = h.affiliation_type_id
+                  JOIN mcm.training_type rt ON rt.id = r.training_type_id AND NOT rt.retired
                   LEFT JOIN latest l ON l.person_id = h.person_id AND l.training_type_id = r.training_type_id
             ),
             people AS (
@@ -223,6 +229,7 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
                     OR (mcm.user_has_role(@userId, 'director')
                         AND EXISTS (SELECT 1 FROM mcm.person_affiliation a
                                      WHERE a.person_id = l.person_id
+                                       AND (a.started_on IS NULL OR a.started_on <= mcm.local_today())
                                        AND (a.ended_on IS NULL OR a.ended_on >= mcm.local_today()))))
              ORDER BY l.expires_on, p.family_name, p.given_name
              LIMIT 200
@@ -267,6 +274,7 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
         args.Add("Issuer", t.Issuer);
         args.Add("CertificateNumber", t.CertificateNumber);
         args.Add("Notes", t.Notes);
+        args.Add("Version", t.Version);
         return args;
     }
 
@@ -298,9 +306,10 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
         public string? CertificateNumber { get; set; }
         public string? Notes { get; set; }
         public string Status { get; set; } = TrainingStatus.Current;
+        public long Version { get; set; }
 
         public PersonTrainingData ToData() => new(Id, TrainingTypeId, TypeName, Kind, DateOnly.FromDateTime(CompletedOn),
-            TaskDal.Date(ExpiresOn), Issuer, CertificateNumber, Notes, Status);
+            TaskDal.Date(ExpiresOn), Issuer, CertificateNumber, Notes, Status, Version);
     }
 
     private sealed class ComplianceRow

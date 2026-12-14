@@ -155,7 +155,11 @@ else
         </section>
     }
 
-    @if (trainings is not null)
+    @if (trainingsError is not null)
+    {
+        <div class="alert alert-warning mt-4">@trainingsError</div>
+    }
+    else if (trainings is not null)
     {
         @* TEAM-14: details for Directors and the person only. *@
         <section class="mt-4 trainings-section">
@@ -217,6 +221,7 @@ else
     private PersonEdit? person;
     private TeamDetailsEdit? team;
     private TrainingRecordsEdit? trainings;
+    private string? trainingsError;
     private string? teamError;
     private bool isDirector;
     private InquiryList? inquiries;
@@ -229,6 +234,7 @@ else
         person = null;
         team = null;
         trainings = null;
+        trainingsError = null;
         teamError = null;
         inquiries = null;
         activities = null;
@@ -272,7 +278,7 @@ else
         }
         catch (DataPortalException ex)
         {
-            teamError = UiMessages.For(ex, "Their trainings couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+            trainingsError = UiMessages.For(ex, "Their trainings couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
         }
         if (!person.ClientDataVisible)
             return;

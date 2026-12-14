@@ -34,6 +34,7 @@ else
                 <h2 class="h6 mb-0 me-auto">
                     @p.PositionName
                     @if (p.IsTeam) { <span class="badge text-bg-info ms-1">Team</span> }
+                    @if (p.Retired) { <span class="badge text-bg-secondary ms-1">Retired</span> }
                 </h2>
                 @if (saved == p.AffiliationTypeId)
                 {

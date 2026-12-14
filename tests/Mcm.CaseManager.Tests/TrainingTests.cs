@@ -1,5 +1,6 @@
 using Csla;
 using Dapper;
+using Mcm.CaseManager.Business.Audit;
 using Mcm.CaseManager.Business.Lists;
 using Mcm.CaseManager.Business.Team;
 using Mcm.CaseManager.Dal;
@@ -304,6 +305,92 @@ public sealed class TrainingTests
         var intake = await TestData.CreateUserAsync("intake");
         await using var intakeHost = HostFor(await SignInAsync(intake));
         await Assert.ThrowsAsync<Csla.Security.SecurityException>(() => intakeHost.GetDataPortal<SettingsEdit>().PortalFetchAsync());
+    }
+
+    /// <summary>The latest completion counts, even when an older record has no expiry date.</summary>
+    [TestMethod]
+    public async Task TheNewestRecordCountsAndOlderOnesShowAsRenewed()
+    {
+        var position = await NewPositionAsync("CPR and first aid");
+        var family = Unique("Renewer");
+        var person = await TestData.CreatePersonAsync("Kestrel", family);
+        await HoldAsync(person, position);
+        var today = DateTime.UtcNow.Date;
+        await AddTrainingAsync(person, "Volunteer orientation", today.AddDays(-10));
+        // An old record entered without an expiry, then a renewal that has lapsed.
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.person_training (person_id, training_type_id, completed_on)
+                SELECT @person, id, current_date - 1500 FROM mcm.training_type WHERE name = 'CPR and first aid'
+                """, new { person }));
+            await s.CommitAsync();
+        }
+        await AddTrainingAsync(person, "CPR and first aid", today.AddDays(-800), today.AddDays(-70));
+
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        var row = (await host.GetDataPortal<ComplianceReport>().PortalFetchAsync(position, family, string.Empty, string.Empty, false)).Single();
+        Assert.AreEqual(TrainingStatus.Expired, row.Status);
+        var records = await host.GetDataPortal<TrainingRecordsEdit>().PortalFetchAsync(person);
+        CollectionAssert.AreEquivalent(new[] { TrainingStatus.Expired, TrainingStatus.Replaced },
+            records.Trainings.Where(t => t.TypeName == "CPR and first aid").Select(t => t.Status).ToArray());
+    }
+
+    /// <summary>A second Director saving from a stale copy is told, not silently overwriting.</summary>
+    [TestMethod]
+    public async Task AStaleTrainingEditIsRefused()
+    {
+        var person = await TestData.CreatePersonAsync("Lorcan", Unique("Abernethy"));
+        await AddTrainingAsync(person, "Volunteer orientation", new DateTime(2026, 1, 5));
+        var a = await TestData.CreateUserAsync("director");
+        var b = await TestData.CreateUserAsync("director");
+        await using var hostA = HostFor(await SignInAsync(a));
+        await using var hostB = HostFor(await SignInAsync(b));
+        var first = await hostA.GetDataPortal<TrainingRecordsEdit>().PortalFetchAsync(person);
+        var second = await hostB.GetDataPortal<TrainingRecordsEdit>().PortalFetchAsync(person);
+        first.Trainings[0].Notes = "First";
+        first = await first.SaveAsync();
+        second.Trainings[0].Notes = "Second";
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => second.SaveAsync());
+        Assert.IsInstanceOfType<ConcurrencyException>(ex.BusinessException);
+    }
+
+    /// <summary>TEAM-14 in History: training rows show only to Directors and the person.</summary>
+    [TestMethod]
+    public async Task TrainingDetailsStayOutOfOthersHistory()
+    {
+        var person = await TestData.CreatePersonAsync("Marisol", Unique("Penrose"));
+        await AddTrainingAsync(person, "Trauma-informed care", new DateTime(2026, 2, 2));
+        var intake = await TestData.CreateUserAsync("intake");
+        await using (var host = HostFor(await SignInAsync(intake)))
+        {
+            var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, person);
+            Assert.IsFalse(history.Any(h => h.What.Contains("training", StringComparison.Ordinal)));
+        }
+        var director = await TestData.CreateUserAsync("director");
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var full = await directorHost.GetDataPortal<RecordHistory>().PortalFetchAsync(HistoryKinds.Person, person);
+        Assert.IsTrue(full.Any(h => h.What == "Added training" && h.Field == "Training or certification" && h.NewValue == "Trauma-informed care"));
+    }
+
+    [TestMethod]
+    public async Task CorrectingTheCompletionDateMovesAFilledInExpiry()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        var row = await host.GetChildDataPortal<PersonTrainingEdit>().CreateChildAsync();
+        row.SetType(Guid.NewGuid(), "Mandated reporter", "certification", 24);
+        row.CompletedOn = new DateTime(2025, 1, 10);
+        row.ApplyStandardExpiry(24);
+        Assert.AreEqual(new DateTime(2027, 1, 10), row.ExpiresOn);
+        row.CompletedOn = new DateTime(2024, 1, 10);
+        row.ApplyStandardExpiry(24);
+        Assert.AreEqual(new DateTime(2026, 1, 10), row.ExpiresOn);
+        row.ExpiresOn = new DateTime(2026, 6, 30);
+        row.CompletedOn = new DateTime(2024, 2, 1);
+        row.ApplyStandardExpiry(24);
+        Assert.AreEqual(new DateTime(2026, 6, 30), row.ExpiresOn, "an expiry typed by hand stays");
     }
 
     [TestMethod]

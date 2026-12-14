@@ -17,7 +17,7 @@ public interface ITrainingDal
 
     Task UpdateAsync(Guid personId, PersonTrainingData training, CancellationToken ct = default);
 
-    Task DeleteAsync(Guid personId, Guid id, CancellationToken ct = default);
+    Task DeleteAsync(Guid personId, Guid id, long version, CancellationToken ct = default);
 
     /// <summary>Active training types, with their kind and standard validity.</summary>
     Task<IReadOnlyList<TrainingTypeData>> ListTypesAsync(CancellationToken ct = default);
@@ -51,16 +51,20 @@ public static class TrainingStatus
     public const string Expired = "expired";
     public const string Missing = "missing";
 
+    /// <summary>An earlier record of a training the person has since renewed: kept as history.</summary>
+    public const string Replaced = "replaced";
+
+    /// <summary>The standings the compliance report filters on.</summary>
     public static readonly IReadOnlyList<string> All = [Current, Expiring, Expired, Missing];
 }
 
 public sealed record PersonTrainingData(
     Guid Id, Guid TrainingTypeId, string TypeName, string Kind, DateOnly CompletedOn, DateOnly? ExpiresOn,
-    string? Issuer, string? CertificateNumber, string? Notes, string Status = TrainingStatus.Current);
+    string? Issuer, string? CertificateNumber, string? Notes, string Status = TrainingStatus.Current, long Version = 0);
 
 public sealed record TrainingTypeData(Guid Id, string Name, string? Definition, string Kind, int? ValidityMonths);
 
-public sealed record PositionRequirementsData(Guid AffiliationTypeId, string PositionName, bool IsTeam, IReadOnlyList<Guid> TrainingTypeIds);
+public sealed record PositionRequirementsData(Guid AffiliationTypeId, string PositionName, bool IsTeam, IReadOnlyList<Guid> TrainingTypeIds, bool Retired = false);
 
 /// <param name="Status">One of <see cref="TrainingStatus"/>, or null for any.</param>
 /// <param name="InCompliance">Only people in (true) or out of (false) compliance, or null for both.</param>

@@ -15,6 +15,7 @@ public partial class PositionRequirementsInfo : ReadOnlyBase<PositionRequirement
     public partial Guid AffiliationTypeId { get; private set; }
     public partial string PositionName { get; private set; }
     public partial bool IsTeam { get; private set; }
+    public partial bool Retired { get; private set; }
     public partial List<Guid> TrainingTypeIds { get; private set; }
 
     [FetchChild]
@@ -23,6 +24,7 @@ public partial class PositionRequirementsInfo : ReadOnlyBase<PositionRequirement
         LoadProperty(AffiliationTypeIdProperty, data.AffiliationTypeId);
         LoadProperty(PositionNameProperty, data.PositionName);
         LoadProperty(IsTeamProperty, data.IsTeam);
+        LoadProperty(RetiredProperty, data.Retired);
         LoadProperty(TrainingTypeIdsProperty, data.TrainingTypeIds.ToList());
     }
 }

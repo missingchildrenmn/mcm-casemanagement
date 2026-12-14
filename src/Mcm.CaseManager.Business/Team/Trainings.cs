@@ -95,8 +95,15 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
     [StringLength(1000)]
     public partial string? Notes { get; set; }
 
-    /// <summary>current, expiring or expired, as last loaded.</summary>
+    /// <summary>current, expiring, expired or replaced (by a renewal), as last loaded.</summary>
     public partial string Status { get; private set; }
+
+    /// <summary>Row version, so a stale copy can't overwrite another Director's change.</summary>
+    public partial long Version { get; private set; }
+
+    /// <summary>The expiry date last filled in from the standard validity, while nobody has changed it by hand.</summary>
+    [NonSerialized]
+    private DateTime? _autoExpiry;
 
     /// <summary>Chooses the training; the expiry date follows its standard validity unless one is already entered.</summary>
     public void SetType(Guid id, string name, string kind, int? validityMonths)
@@ -107,11 +114,18 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
         ApplyStandardExpiry(validityMonths);
     }
 
-    /// <summary>Fills in the expiry date from the standard validity, when it is empty.</summary>
+    /// <summary>
+    /// Fills in the expiry date from the standard validity when it is empty, or when it was filled
+    /// in that way and not changed since (so correcting the completion date moves it too).
+    /// </summary>
     public void ApplyStandardExpiry(int? validityMonths)
     {
-        if (ExpiresOn is null && CompletedOn is { } done && validityMonths is { } months)
-            ExpiresOn = done.Date.AddMonths(months);
+        var filledByUs = ExpiresOn is null || (_autoExpiry is { } auto && ExpiresOn == auto);
+        if (!filledByUs || CompletedOn is not { } done || validityMonths is not { } months)
+            return;
+        var expiry = done.Date.AddMonths(months);
+        ExpiresOn = expiry;
+        _autoExpiry = expiry;
     }
 
     protected override void AddBusinessRules()
@@ -145,6 +159,7 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
         LoadProperty(CertificateNumberProperty, data.CertificateNumber);
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(StatusProperty, data.Status);
+        LoadProperty(VersionProperty, data.Version);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -158,7 +173,7 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
 
     [DeleteSelfChild]
     private async Task DeleteSelfChild(Guid personId, [Inject] ITrainingDal dal)
-        => await dal.DeleteAsync(personId, ReadProperty(IdProperty));
+        => await dal.DeleteAsync(personId, ReadProperty(IdProperty), ReadProperty(VersionProperty));
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -166,7 +181,8 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
         ReadProperty(IdProperty), ReadProperty(TrainingTypeIdProperty), ReadProperty(TypeNameProperty), ReadProperty(KindProperty),
         DateOnly.FromDateTime(ReadProperty(CompletedOnProperty) ?? throw new InvalidOperationException("A completion date is required.")),
         ReadProperty(ExpiresOnProperty) is { } e ? DateOnly.FromDateTime(e) : null,
-        Clean(ReadProperty(IssuerProperty)), Clean(ReadProperty(CertificateNumberProperty)), Clean(ReadProperty(NotesProperty)));
+        Clean(ReadProperty(IssuerProperty)), Clean(ReadProperty(CertificateNumberProperty)), Clean(ReadProperty(NotesProperty)),
+        ReadProperty(StatusProperty), ReadProperty(VersionProperty));
 
     private sealed class ExpiryRule : BusinessRule
     {
@@ -256,6 +272,7 @@ public static class TrainingText
         TrainingStatus.Expiring => "Expiring soon",
         TrainingStatus.Expired => "Expired",
         TrainingStatus.Missing => "Missing",
+        TrainingStatus.Replaced => "Renewed since",
         _ => status,
     };
 
@@ -263,6 +280,7 @@ public static class TrainingText
     {
         TrainingStatus.Current => "text-bg-success",
         TrainingStatus.Expiring => "text-bg-warning",
+        TrainingStatus.Replaced => "text-bg-secondary",
         _ => "text-bg-danger",
     };
 }

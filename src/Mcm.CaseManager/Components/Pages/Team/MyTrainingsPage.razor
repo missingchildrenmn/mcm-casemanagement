@@ -35,5 +35,9 @@ else
         {
             error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
+        catch (Csla.Security.SecurityException)
+        {
+            error = UiMessages.NotAllowed;
+        }
     }
 }
