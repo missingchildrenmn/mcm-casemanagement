@@ -10,8 +10,9 @@
 <h1>Access requests</h1>
 <p class="text-muted">
     People who signed in with an account the app doesn't know and entered an access code
-    (<a href="admin/access-codes">Access codes</a>). Check that the name, the account and the
-    person the code was made for fit together before you approve.
+    (<a href="admin/access-codes">Access codes</a>). Check that the name entered and the person
+    the code was made for fit together before you approve. The name and email the account reports
+    are only a hint: whoever runs an account can set them to anything.
 </p>
 
 @if (error is not null)
@@ -42,7 +43,7 @@ else
                     <dt class="col-sm-4">Code made for</dt><dd class="col-sm-8">@r.CodeMadeFor</dd>
                     <dt class="col-sm-4">Account</dt><dd class="col-sm-8">@r.ProviderName@(r.TenantId == Mcm.CaseManager.Security.ExternalSignIn.MicrosoftConsumerTenant ? " (personal)" : r.TenantId is null ? "" : " (work or school)")</dd>
                     <dt class="col-sm-4">Name the account reports</dt><dd class="col-sm-8">@(r.ReportedName ?? "—")</dd>
-                    <dt class="col-sm-4">Email the account reports</dt><dd class="col-sm-8">@(r.ReportedEmail ?? "—")</dd>
+                    <dt class="col-sm-4">Email the account reports</dt><dd class="col-sm-8">@(r.ReportedEmail ?? "—")<span class="text-muted">@(r.ReportedEmail is not null && r.Provider == Mcm.CaseManager.Dal.SignInProviders.Microsoft ? " (not checked by Microsoft)" : "")</span></dd>
                     <dt class="col-sm-4">Requested</dt><dd class="col-sm-8">@AccessText.When(r.RequestedAt)</dd>
                 </dl>
                 <a class="btn btn-primary btn-sm" href="admin/access-requests/@r.Id/approve">Approve…</a>

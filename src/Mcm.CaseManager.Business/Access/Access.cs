@@ -282,8 +282,9 @@ public partial class AccessApprovalEdit : BusinessBase<AccessApprovalEdit>
     {
         base.AddBusinessRules();
         BusinessRules.AddRule(new NewUserNameRule(DisplayNameProperty, ExistingUserIdProperty));
-        BusinessRules.AddRule(new Dependency(ExistingUserIdProperty, DisplayNameProperty));
-        BusinessRules.AddRule(new EmailRule(NoticeEmailProperty));
+        BusinessRules.AddRule(new Dependency(ExistingUserIdProperty, DisplayNameProperty, NoticeEmailProperty));
+        // Adding the account to an existing user leaves their notice email alone.
+        BusinessRules.AddRule(new EmailRule(NoticeEmailProperty, skipWhenSet: ExistingUserIdProperty));
     }
 
     [ObjectAuthorizationRules]
@@ -309,9 +310,10 @@ public partial class AccessApprovalEdit : BusinessBase<AccessApprovalEdit>
     private async Task Insert([Inject] IAccessDal dal)
     {
         var roles = RoleChoices.All.Select(r => r.Value).Where(HasRole).ToList();
+        var existing = ReadProperty(ExistingUserIdProperty);
         var userId = await dal.ApproveRequestAsync(new AccessApproval(
-            ReadProperty(RequestIdProperty), ReadProperty(ExistingUserIdProperty),
-            ReadProperty(DisplayNameProperty), ReadProperty(NoticeEmailProperty), ReadProperty(PersonIdProperty), roles));
+            ReadProperty(RequestIdProperty), existing,
+            ReadProperty(DisplayNameProperty), existing is null ? ReadProperty(NoticeEmailProperty) : null, ReadProperty(PersonIdProperty), roles));
         LoadProperty(UserIdProperty, userId);
     }
 
@@ -336,13 +338,23 @@ public partial class AccessApprovalEdit : BusinessBase<AccessApprovalEdit>
     }
 }
 
-/// <summary>A plausible email address, or nothing.</summary>
+/// <summary>A plausible email address, or nothing. Not checked while <c>skipWhenSet</c> has a value.</summary>
 public sealed class EmailRule : BusinessRule
 {
-    public EmailRule(Csla.Core.IPropertyInfo property) : base(property) => InputProperties.Add(property);
+    private readonly Csla.Core.IPropertyInfo? _skipWhenSet;
+
+    public EmailRule(Csla.Core.IPropertyInfo property, Csla.Core.IPropertyInfo? skipWhenSet = null) : base(property)
+    {
+        _skipWhenSet = skipWhenSet;
+        InputProperties.Add(property);
+        if (skipWhenSet is not null)
+            InputProperties.Add(skipWhenSet);
+    }
 
     protected override void Execute(IRuleContext context)
     {
+        if (_skipWhenSet is not null && context.InputPropertyValues[_skipWhenSet] is not null)
+            return;
         if (context.InputPropertyValues[PrimaryProperty!] is string value && !string.IsNullOrWhiteSpace(value)
             && !new EmailAddressAttribute().IsValid(value.Trim()))
             context.AddErrorResult("That doesn't look like an email address.");
@@ -577,7 +589,7 @@ public partial class UnlinkedPeopleList : ReadOnlyListBase<UnlinkedPeopleList, L
 
     /// <param name="keepPersonId">The person already linked to the user being edited (Guid.Empty for none).</param>
     [Fetch]
-    private async Task Fetch(Guid keepPersonId, [Inject] IAccessDal dal, [Inject] IChildDataPortal<LookupInfo> childPortal)
+    private async Task Fetch(Guid keepPersonId, [Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<LookupInfo> childPortal)
     {
         var rows = await dal.ListUnlinkedPeopleAsync(keepPersonId == Guid.Empty ? null : keepPersonId);
         using (LoadListMode)
@@ -586,6 +598,8 @@ public partial class UnlinkedPeopleList : ReadOnlyListBase<UnlinkedPeopleList, L
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person",
+            RecordIds: [.. rows.Select(r => r.Id)], Detail: "team members without a user"));
     }
 }
 

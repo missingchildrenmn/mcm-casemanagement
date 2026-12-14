@@ -78,7 +78,8 @@ public static class ExternalSignIn
         }
 
         var apple = configuration.GetSection("Authentication:Apple");
-        if (!string.IsNullOrWhiteSpace(apple["ClientId"]))
+        // Apple needs all four settings; with any missing it stays off rather than failing mid-sign-in.
+        if (new[] { "ClientId", "TeamId", "KeyId", "PrivateKey" }.All(k => !string.IsNullOrWhiteSpace(apple[k])))
         {
             auth.AddOpenIdConnect(SignInProviders.Apple, "Apple", options =>
             {

@@ -204,9 +204,12 @@ public sealed class AccessTests
         await using var host = HostFor(await SignInAsync(administrator));
         var request = (await host.GetDataPortal<AccessRequestList>().PortalFetchAsync()).Single(r => r.IsPending && r.CodeMadeFor == "Case Worker's phone");
         var approval = await host.GetDataPortal<AccessApprovalEdit>().PortalCreateAsync(request.Id);
+        // A phone-number account reports no real email: that doesn't matter when adding to an existing user.
+        approval.NoticeEmail = "+15551234567";
+        Assert.IsFalse(approval.IsSavable);
         approval.ExistingUserId = existing;
         approval.DisplayName = null;   // not needed when adding to an existing user
-        Assert.IsTrue(approval.IsSavable);
+        Assert.IsTrue(approval.IsSavable, string.Join("; ", approval.BrokenRulesCollection.Select(b => b.Description)));
         approval = await approval.SaveAsync();
         Assert.AreEqual(existing, approval.UserId);
         var loginMatch = (await system.FindLoginAsync(account))!;
