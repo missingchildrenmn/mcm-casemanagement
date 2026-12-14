@@ -309,6 +309,11 @@ public sealed class ScreeningDal(DbSessionFactory sessions) : IScreeningDal
               FROM mcm.screening_type t
              WHERE t.required AND NOT t.retired
                AND NOT EXISTS (SELECT 1 FROM mcm.person_screening ps WHERE ps.person_id = @personId AND ps.screening_type_id = t.id)
+            UNION ALL
+            -- With nothing recorded and no type required, one general "due", as on the overview.
+            SELECT 'Screening', 'missing'
+             WHERE NOT EXISTS (SELECT 1 FROM mcm.person_screening ps WHERE ps.person_id = @personId)
+               AND NOT EXISTS (SELECT 1 FROM mcm.screening_type t WHERE t.required AND NOT t.retired)
             ORDER BY 1
             """, new { personId }, ct));
         await s.CommitAsync(ct);

@@ -58,8 +58,21 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             await s.CommitAsync(ct);
             return null;
         }
+        // A person's history includes the files on their trainings, screenings and references,
+        // shown to whoever may see each one.
+        var teamFiles = kind == HistoryKinds.Person ? """
+
+            UNION
+            SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
+               AND x.new_values ->> 'team_record_id' IN (
+                   SELECT y.record_id::text FROM audit.change_log y
+                    WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference')
+                      AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
+               AND mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid)
+            """ : string.Empty;
         var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
-            WITH rows AS ({RowsSql(k)})
+            WITH rows AS ({RowsSql(k)}{teamFiles})
             SELECT c.id AS "Id", c.at AS "At", c.table_name AS "Table", c.record_id AS "RecordId", c.operation AS "Operation",
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
                    c.old_values::text AS "OldValues", c.new_values::text AS "NewValues"
@@ -287,6 +300,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.skill WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.training_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.screening_type WHERE id = ANY(@ids)
+            UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
+                        FROM (SELECT id, 'training' AS kind FROM mcm.person_training WHERE id = ANY(@ids)
+                              UNION ALL SELECT id, 'screening' FROM mcm.person_screening WHERE id = ANY(@ids)
+                              UNION ALL SELECT id, 'reference' FROM mcm.person_reference WHERE id = ANY(@ids)) x
+                       WHERE mcm.can_see_team_record(@userId, x.kind, x.id)
             UNION ALL SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) FROM mcm.person
                        WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)
             UNION ALL SELECT id, number FROM mcm.inquiry WHERE id = ANY(@ids) AND mcm.can_see_inquiry(@userId, id)

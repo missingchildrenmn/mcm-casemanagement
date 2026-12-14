@@ -209,6 +209,9 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
         LoadProperty(LoadedCompletedOnProperty, Day(data.CompletedOn));
         LoadProperty(LoadedExpiresOnProperty, Day(data.ExpiresOn));
         LoadProperty(LoadedValidityMonthsProperty, data.ValidityMonths);
+        // A stored expiry that is the standard one keeps following the completion date.
+        if (ExpiresOn is { } stored && stored == StandardExpiry)
+            _autoExpiry = stored;
         await BusinessRules.CheckRulesAsync();
     }
 

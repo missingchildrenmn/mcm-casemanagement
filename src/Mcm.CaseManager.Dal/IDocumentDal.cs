@@ -70,7 +70,8 @@ public sealed record DocumentData(
     string? UploadedByName,
     DateTimeOffset UploadedAt,
     IReadOnlyList<DocumentLinkData> Links,
-    long Version);
+    long Version,
+    bool CanEdit = true);
 
 /// <summary>A link from a document to a record the user may see, with the record's name or number.</summary>
 public sealed record DocumentLinkData(RecordRef Record, string Label);

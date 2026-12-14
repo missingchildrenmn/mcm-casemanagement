@@ -84,6 +84,18 @@ else
         }
     </section>
 
+    @if (!d.CanEditDetails)
+    {
+        <h2 class="h5">Details</h2>
+        <dl class="person-details">
+            <dt>Description</dt><dd>@InquiryText.OrDash(d.Description)</dd>
+            <dt>Where it came from</dt><dd>@InquiryText.OrDash(d.Source)</dd>
+            <dt>Date of the document</dt><dd>@(d.DocumentDate?.ToString("d") ?? "—")</dd>
+            <dt>Classification</dt><dd>@Mcm.CaseManager.Business.Tasks.TaskValues.Display(DocumentValues.Classifications, d.Classification)</dd>
+        </dl>
+    }
+    else
+    {
     <form class="document-form" @onsubmit="SaveAsync">
         <h2 class="h5">Details</h2>
         <TextField Property="vm.GetPropertyInfo(() => d.Description)" Rows="3" />
@@ -104,6 +116,7 @@ else
             <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save details")</button>
         </div>
     </form>
+    }
 
     @* A file on a team member's training, screening or reference stays only there (TEAM-18, TEAM-22). *@
     var onTeamRecord = d.Links.Any(l => Mcm.CaseManager.Dal.RecordRef.IsTeamKind(l.RecordKind));

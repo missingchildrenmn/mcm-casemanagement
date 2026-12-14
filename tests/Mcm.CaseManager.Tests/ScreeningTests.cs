@@ -286,7 +286,9 @@ public sealed class ScreeningTests
         await LinkUserAsync(self, person);
         await using (var host = HostFor(await SignInAsync(self)))
         {
-            Assert.AreEqual("certificate.pdf", (await host.GetDataPortal<DocumentEdit>().PortalFetchAsync(certificateId)).FileName);
+            var certificate = await host.GetDataPortal<DocumentEdit>().PortalFetchAsync(certificateId);
+            Assert.AreEqual("certificate.pdf", certificate.FileName);
+            Assert.IsFalse(certificate.CanEditDetails, "the person sees their certificate but doesn't change it");
             var ex = await Assert.ThrowsAsync<DataPortalException>(() => host.GetDataPortal<DocumentEdit>().PortalFetchAsync(resultId));
             Assert.IsInstanceOfType<RecordNotFoundException>(ex.BusinessException);
             await Assert.ThrowsAsync<DataPortalException>(() =>
@@ -309,6 +311,10 @@ public sealed class ScreeningTests
         {
             var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync("document", resultId);
             Assert.IsTrue(history.Any(h => h.What.Contains("file link", StringComparison.Ordinal)), string.Join(" | ", history.Select(h => h.What)));
+            Assert.IsTrue(history.Any(h => h.NewValue?.StartsWith("Criminal background check · Rosamund", StringComparison.Ordinal) == true),
+                "the team record is named, not shown as an id");
+            var personHistory = await host.GetDataPortal<RecordHistory>().PortalFetchAsync("person", person);
+            Assert.IsTrue(personHistory.Any(h => h.What.Contains("file link", StringComparison.Ordinal)), "the person's history includes files on their team records");
         }
 
         // The person's access report counts the files on their team records.
@@ -333,6 +339,17 @@ public sealed class ScreeningTests
     [TestMethod]
     public async Task ScreeningsAreOnlyForTeamMembers()
     {
+        // Someone on the team with nothing recorded is told one is due.
+        var newcomer = await NewTeamMemberAsync("Neophyta", Unique("Freshwell"));
+        var self = await TestData.CreateUserAsync("intake");
+        await LinkUserAsync(self, newcomer);
+        await using (var own = HostFor(await SignInAsync(self)))
+        {
+            var mine = await own.GetDataPortal<OwnScreeningList>().PortalFetchAsync();
+            Assert.IsTrue(mine.Count > 0 && mine.All(m => !m.IsCurrent), "missing screenings show as due");
+        }
+        await LinkUserAsync(self, null);
+
         var client = await TestData.CreatePersonAsync("Clientia", Unique("Ordinary"));
         var director = await TestData.CreateUserAsync("director");
         await using var host = HostFor(await SignInAsync(director));

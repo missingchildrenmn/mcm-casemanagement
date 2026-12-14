@@ -25,7 +25,8 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
             SELECT d.id AS "Id", d.file_name AS "FileName", d.content_type AS "ContentType", d.size_bytes AS "SizeBytes",
                    d.sha256 AS "Sha256", d.description AS "Description", d.source AS "Source",
                    d.document_date AS "DocumentDate", d.classification AS "Classification",
-                   u.display_name AS "UploadedByName", d.uploaded_at AS "UploadedAt", d.xmin::text::bigint AS "Version"
+                   u.display_name AS "UploadedByName", d.uploaded_at AS "UploadedAt", d.xmin::text::bigint AS "Version",
+                   mcm.can_edit_document(@userId, d.id) AS "CanEdit"
               FROM mcm.document d
               LEFT JOIN mcm.app_user u ON u.id = d.uploaded_by
              WHERE d.id = @documentId AND mcm.can_see_document(@userId, d.id)
@@ -49,7 +50,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         return new DocumentData(row.Id, row.FileName, row.ContentType, row.SizeBytes, row.Sha256, row.Description,
             row.Source, TaskDal.Date(row.DocumentDate), row.Classification, row.UploadedByName, InquiryDal.Utc(row.UploadedAt),
             [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId, l.TeamKind, l.TeamRecordId)!, l.Label ?? "—"))],
-            row.Version);
+            row.Version, row.CanEdit);
     }
 
     public async Task<DocumentInsertResult> InsertAsync(DocumentData document, RecordRef link, Stream content, long length, CancellationToken ct = default)
@@ -334,5 +335,6 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         public string? UploadedByName { get; set; }
         public DateTime UploadedAt { get; set; }
         public long Version { get; set; }
+        public bool CanEdit { get; set; } = true;
     }
 }

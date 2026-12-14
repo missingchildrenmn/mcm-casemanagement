@@ -52,6 +52,12 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
 
     public partial long Version { get; private set; }
 
+    /// <summary>
+    /// Whether the user may change the details: false for a file on someone's training seen by
+    /// the person themselves, or on a Director's own record (checked again in SQL).
+    /// </summary>
+    public partial bool CanEditDetails { get; private set; }
+
     /// <summary>The records this document is linked to that the user may see.</summary>
     public partial DocumentLinkList Links { get; private set; }
 
@@ -125,6 +131,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(NewLinkIdProperty, record.Id);
         LoadProperty(NewLinkLabelProperty, label);
         LoadProperty(ClassificationProperty, DocumentValues.Standard);
+        LoadProperty(CanEditDetailsProperty, true);
         LoadProperty(LinksProperty, await linksPortal.FetchChildAsync(Array.Empty<DocumentLinkData>()));
         await BusinessRules.CheckRulesAsync();
     }
@@ -160,6 +167,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(UploadedByNameProperty, data.UploadedByName);
         LoadProperty(UploadedAtProperty, data.UploadedAt);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(CanEditDetailsProperty, data.CanEdit);
     }
 
     [Insert]
