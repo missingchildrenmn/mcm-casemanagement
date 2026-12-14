@@ -49,7 +49,14 @@
             if (DateTime.TryParseExact(value, InputFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
             {
                 var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-                Property.Value = new DateTimeOffset(unspecified, McmTime.Zone.GetUtcOffset(unspecified)).ToUniversalTime();
+                // Around daylight-saving changes: a skipped time (2:30 AM in spring) means the
+                // same moment an hour on; a repeated one (1:30 AM in fall) means the first.
+                if (McmTime.Zone.IsInvalidTime(unspecified))
+                    unspecified = unspecified.AddHours(1);
+                var offset = McmTime.Zone.IsAmbiguousTime(unspecified)
+                    ? McmTime.Zone.GetAmbiguousTimeOffsets(unspecified).Max()
+                    : McmTime.Zone.GetUtcOffset(unspecified);
+                Property.Value = new DateTimeOffset(unspecified, offset).ToUniversalTime();
             }
             else if (Nullable)
             {

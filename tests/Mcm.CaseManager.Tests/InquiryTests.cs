@@ -253,6 +253,48 @@ public sealed partial class InquiryTests
             Assert.AreEqual(tipId, (await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(tipId)).Id);
     }
 
+    /// <summary>
+    /// Making an old inquiry a tip would put it out of the intake team's reach (TIP-12), so an
+    /// intake-only user is told so and nothing is saved.
+    /// </summary>
+    [TestMethod]
+    public async Task IntakeCantTurnAnOldInquiryIntoATip()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var id = (await (await NewInquiryAsync(host)).SaveAsync()).Id;
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+            await owner.ExecuteAsync("UPDATE mcm.inquiry SET recorded_at = recorded_at - interval '72 hours' WHERE id = @id", new { id });
+
+        var inquiry = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(id);
+        var types = await host.GetDataPortal<LookupList>().PortalFetchAsync(LookupKind.InquiryTypes);
+        inquiry.SetType(types.FindCode(InquiryValues.TypeTip)!);
+        inquiry.Tip.InformationWhere = "Somewhere";
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => inquiry.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+
+        var stored = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(id);
+        Assert.AreEqual(InquiryValues.TypeUnclassified, stored.TypeCode);
+        Assert.IsTrue(stored.Tip.IsEmpty);
+    }
+
+    [TestMethod]
+    public async Task ATabTypedInAndClearedAgainIsNotStored()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var inquiry = await (await NewInquiryAsync(host)).SaveAsync();
+        inquiry = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(inquiry.Id);
+        inquiry.HelpRequest.EvidenceStatus = "typed";
+        inquiry.HelpRequest.EvidenceStatus = null;
+        inquiry.Description = "Changed";
+        inquiry = await inquiry.SaveAsync();
+
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM mcm.inquiry_help_request WHERE inquiry_id = @id", new { id = inquiry.Id }));
+    }
+
     [TestMethod]
     public async Task ReviewListsShowWhatNeedsAttention()
     {

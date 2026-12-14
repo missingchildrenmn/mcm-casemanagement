@@ -143,6 +143,12 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             RETURNING xmin::text::bigint
             """, args, ct))
             ?? throw new ConcurrencyException("Someone else saved this inquiry after you opened it. Reload to see their changes, then make yours again.");
+        // A change of type can take the inquiry out of the user's reach (a tip past the intake
+        // window, TIP-12); refuse it instead of saving something they then can't open.
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_edit_inquiry(@userId, @Id)", new { userId = s.UserId, inquiry.Id }, ct)))
+            throw new ChangeRefusedException(
+                "This can't be made a tip by you now: tips older than the intake window are seen only by case workers and Directors. Ask one of them to change the type.");
         if (before != inquiry.Status)
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_by)

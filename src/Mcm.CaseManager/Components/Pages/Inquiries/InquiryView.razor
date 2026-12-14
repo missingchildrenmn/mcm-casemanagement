@@ -109,8 +109,6 @@ else
             <dd>@InquiryText.OrDash(t.InformationWhere)</dd>
             <dt>Verification</dt>
             <dd>@InquiryValues.Display(InquiryValues.Verification, t.Verification)</dd>
-            <dt>Source</dt>
-            <dd>@(t.SourceProtected ? "Confidential" : "Not marked confidential")</dd>
         </dl>
     }
 
@@ -211,19 +209,38 @@ else
                 inquiry.Reopen(reason);
             else
                 inquiry.Close(reason);
+            if (!inquiry.IsSavable)
+            {
+                statusError = "This inquiry has something to fix first. Open Edit to see what.";
+                await ReloadAsync();
+                return;
+            }
             inquiry = await inquiry.SaveAsync();
             reason = string.Empty;
             history = await HistoryPortal.PortalFetchAsync(Id);
         }
-        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException)
         {
             statusError = UiMessages.For(ex);
-            // Show the inquiry as it is stored, not with the change that failed.
-            inquiry = await InquiryPortal.PortalFetchAsync(Id);
+            await ReloadAsync();
         }
         finally
         {
             changing = false;
+        }
+    }
+
+    /// <summary>Shows the inquiry as it is stored, not with a change that failed.</summary>
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            inquiry = await InquiryPortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            inquiry = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
     }
 }

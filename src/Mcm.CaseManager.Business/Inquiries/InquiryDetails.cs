@@ -66,9 +66,13 @@ public partial class HelpRequestEdit : BusinessBase<HelpRequestEdit>
     /// <summary>No row yet: the tab hasn't been filled in.</summary>
     public static readonly HelpRequestData None = new(null, null, null, null, null, null, null, null);
 
+    /// <summary>Whether the tab has a stored row; an empty tab without one is never written.</summary>
+    public partial bool IsStored { get; private set; }
+
     [FetchChild]
     private async Task FetchChild(HelpRequestData data)
     {
+        LoadProperty(IsStoredProperty, !ReferenceEquals(data, None));
         LoadProperty(SubjectPersonIdProperty, data.SubjectPersonId);
         LoadProperty(SubjectPersonNameProperty, data.SubjectPersonName);
         LoadProperty(LastContactProperty, data.LastContact);
@@ -84,13 +88,17 @@ public partial class HelpRequestEdit : BusinessBase<HelpRequestEdit>
     private async Task InsertChild(Guid inquiryId, [Inject] IInquiryDal dal)
     {
         // An untouched tab isn't stored; once it's saved with data, later saves update it.
-        if (!IsEmpty)
-            await dal.UpsertHelpRequestAsync(inquiryId, ToData());
+        await UpdateChild(inquiryId, dal);
     }
 
     [UpdateChild]
     private async Task UpdateChild(Guid inquiryId, [Inject] IInquiryDal dal)
-        => await dal.UpsertHelpRequestAsync(inquiryId, ToData());
+    {
+        if (IsEmpty && !IsStored)
+            return;
+        await dal.UpsertHelpRequestAsync(inquiryId, ToData());
+        LoadProperty(IsStoredProperty, true);
+    }
 
     private HelpRequestData ToData() => new(
         ReadProperty(SubjectPersonIdProperty), null, Clean(ReadProperty(LastContactProperty)),
@@ -153,9 +161,13 @@ public partial class TipEdit : BusinessBase<TipEdit>
     /// <summary>No row yet: the tab hasn't been filled in.</summary>
     public static readonly TipData None = new(null, false, null, null, false, "unverified", null);
 
+    /// <summary>Whether the tab has a stored row; an empty tab without one is never written.</summary>
+    public partial bool IsStored { get; private set; }
+
     [FetchChild]
     private async Task FetchChild(TipData data)
     {
+        LoadProperty(IsStoredProperty, !ReferenceEquals(data, None));
         LoadProperty(InformationAtProperty, data.InformationAt);
         LoadProperty(InformationApproximateProperty, data.InformationApproximate);
         LoadProperty(InformationWhenTextProperty, data.InformationWhenText);
@@ -169,13 +181,17 @@ public partial class TipEdit : BusinessBase<TipEdit>
     [InsertChild]
     private async Task InsertChild(Guid inquiryId, [Inject] IInquiryDal dal)
     {
-        if (!IsEmpty)
-            await dal.UpsertTipAsync(inquiryId, ToData());
+        await UpdateChild(inquiryId, dal);
     }
 
     [UpdateChild]
     private async Task UpdateChild(Guid inquiryId, [Inject] IInquiryDal dal)
-        => await dal.UpsertTipAsync(inquiryId, ToData());
+    {
+        if (IsEmpty && !IsStored)
+            return;
+        await dal.UpsertTipAsync(inquiryId, ToData());
+        LoadProperty(IsStoredProperty, true);
+    }
 
     private TipData ToData() => new(
         ReadProperty(InformationAtProperty), ReadProperty(InformationApproximateProperty),

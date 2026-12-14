@@ -133,7 +133,7 @@ else
                     </div>
                 </fieldset>
                 <TextField Property="vm.GetPropertyInfo(() => t.InformationWhere, TipKey)" Rows="2" />
-                <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => t.SourceProtected, TipKey)" />
+                @* Source protection (TIP-2) is offered once it is enforced on the server. *@
                 <div class="row g-3">
                     <ChoiceField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.Verification, TipKey)" Items="InquiryValues.Verification" />
                     <LookupField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.FollowUpUserId, TipKey)" Items="users"

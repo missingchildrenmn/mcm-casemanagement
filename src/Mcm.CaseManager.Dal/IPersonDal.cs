@@ -113,3 +113,6 @@ public sealed class ConcurrencyException(string message) : Exception(message);
 
 /// <summary>The record doesn't exist, or the current user may not see or change it.</summary>
 public sealed class RecordNotFoundException(string message) : Exception(message);
+
+/// <summary>The change isn't allowed for a reason the message explains to the user.</summary>
+public sealed class ChangeRefusedException(string message) : Exception(message);

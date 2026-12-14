@@ -13,7 +13,7 @@ public static class UiMessages
     public static string? For(Exception? ex, string fallback = SaveFailed) => ex switch
     {
         null => null,
-        DataPortalException { BusinessException: ConcurrencyException or RecordNotFoundException } dp => dp.BusinessException!.Message,
+        DataPortalException { BusinessException: ConcurrencyException or RecordNotFoundException or ChangeRefusedException } dp => dp.BusinessException!.Message,
         DataPortalException { BusinessException: Csla.Security.SecurityException } => NotAllowed,
         Csla.Security.SecurityException => NotAllowed,
         _ => fallback,

@@ -36,6 +36,10 @@ else if (items.Count == 0)
 else
 {
     <InquiryTable Items="items" />
+    @if (items.Count >= ListLimit)
+    {
+        <p class="text-muted small">Only the first @ListLimit are shown.</p>
+    }
 }
 
 @code {
@@ -47,6 +51,9 @@ else
         (InquiryListKind.Recent, "Most recent"),
     ];
 
+    /// <summary>The most a list returns (InquiryListCriteria's limit).</summary>
+    private const int ListLimit = 100;
+
     private InquiryListKind current = InquiryListKind.Unclassified;
     private List<InquiryInfo>? items;
     private string? error;
@@ -55,7 +62,7 @@ else
     {
         InquiryListKind.Unclassified => "Open inquiries whose type hasn't been chosen yet, oldest first.",
         InquiryListKind.OpenHelpRequests => "Open help requests, oldest first.",
-        InquiryListKind.NewTips => "Tips recorded in the last 48 hours, oldest first.",
+        InquiryListKind.NewTips => "Tips still within the intake team's window after they were recorded, oldest first.",
         _ => "The latest inquiries received, newest first.",
     };
 

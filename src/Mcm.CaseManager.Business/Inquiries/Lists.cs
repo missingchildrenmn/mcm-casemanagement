@@ -181,10 +181,15 @@ public partial class RecentViewList : ReadOnlyListBase<RecentViewList, RecentVie
     }
 
     [Fetch]
-    private async Task Fetch([Inject] IRecentDal dal, [Inject] IChildDataPortal<RecentViewInfo> childPortal)
+    private async Task Fetch(
+        [Inject] IRecentDal dal,
+        [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<RecentViewInfo> childPortal)
     {
         // Reads only the user's own access-log entries; the records' labels are read under the
-        // same visibility rules as everywhere else.
+        // same visibility rules as everywhere else. Showing the list is itself logged.
+        await using var session = await sessions.BeginAsync();
         var rows = await dal.ListRecentlyViewedAsync(10);
         using (LoadListMode)
         {
@@ -192,6 +197,10 @@ public partial class RecentViewList : ReadOnlyListBase<RecentViewList, RecentVie
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        foreach (var group in rows.GroupBy(r => r.RecordType))
+            await audit.WriteAccessAsync(new AccessLogEntry(
+                AccessAction.Search, RecordType: group.Key, RecordIds: [.. group.Select(r => r.RecordId)], Detail: "recently viewed"));
+        await session.CommitAsync();
     }
 }
 

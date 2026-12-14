@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @using Csla.Rules
 @using Mcm.CaseManager.Business.Cases
 @using Mcm.CaseManager.Business.Inquiries
@@ -119,11 +119,19 @@
             try
             {
                 inquiries = await InquiryPortal.PortalFetchAsync(InquiryListKind.MyOpen, Guid.Empty);
-                recent = await RecentPortal.PortalFetchAsync();
             }
             catch (DataPortalException ex)
             {
                 inquiryError = UiMessages.For(ex, UiMessages.OpenFailed);
+            }
+            try
+            {
+                recent = await RecentPortal.PortalFetchAsync();
+            }
+            catch (DataPortalException)
+            {
+                // Recently viewed is a convenience; the rest of the page still works without it.
+                recent = null;
             }
         }
         if (canSeeCases)
