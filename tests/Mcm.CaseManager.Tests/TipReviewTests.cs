@@ -104,4 +104,29 @@ public sealed class TipReviewTests
         Assert.IsTrue(await audit.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM audit.access_log WHERE action = 'view' AND detail = 'timeline' AND @tip = ANY(record_ids)", new { tip }) >= 2);
     }
+
+    [TestMethod]
+    public async Task ATipRecordedFromACaseIsAttachedToItAsItIsSaved()
+    {
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var lead = await TestData.CreateUserAsync("case_worker");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, worker, "edit");
+        await TestData.AssignAsync(caseId, lead, "edit", lead: true);
+
+        await using var host = HostFor(await SignInAsync(worker));
+        var q = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();
+        var tipType = (await host.GetDataPortal<LookupList>().PortalFetchAsync(LookupKind.InquiryTypes)).First(t => t.Code == InquiryValues.TypeTip);
+        q.SetType(tipType);
+        q.RecordForCase(caseId);
+        q.Description = "Synthetic: seen at a bus stop.";
+        q = await q.SaveAsync();
+
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM mcm.tip_case WHERE inquiry_id = @id AND case_id = @caseId", new { id = q.Id, caseId }));
+        // TIP-6: the case's people are alerted the same way.
+        Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM mcm.alert WHERE kind = 'new_tip' AND record_id = @id AND user_id = @lead", new { id = q.Id, lead }));
+    }
 }

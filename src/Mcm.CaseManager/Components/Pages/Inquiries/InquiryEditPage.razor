@@ -34,7 +34,7 @@ else
     }
     @if (q.IsNew && ForCase is not null)
     {
-        <p class="text-muted tip-for-case">A tip about a case: when saved as a tip, it is attached to the case and the case's people are alerted.</p>
+        <p class="text-muted tip-for-case">A tip about a case: saved as a tip, it is attached to the case and the case's people are alerted.</p>
     }
 
     @* Not a <form>: Enter in the person search must search, not save. *@
@@ -317,10 +317,10 @@ else
         else
             await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateAsync());
 
-        if (Id is null && ForCase is not null && vm.Model is not null && types?.FirstOrDefault(t => t.Code == InquiryValues.TypeTip) is { } tipType)
+        if (Id is null && ForCase is { } caseForTip && vm.Model is not null && types?.FirstOrDefault(t => t.Code == InquiryValues.TypeTip) is { } tipType)
         {
             vm.Model.SetType(tipType);
-            activeTab = "main";
+            vm.Model.RecordForCase(caseForTip);
         }
 
         attachedHere.Clear();
@@ -448,25 +448,9 @@ else
         saveError = null;
         try
         {
-            var wasNew = vm.Model.IsNew;
             await vm.SaveAsync();
             if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
-            {
-                // TIP-6: a tip recorded from a case is attached to it, which alerts the case's people.
-                if (wasNew && ForCase is { } caseId && vm.Model!.TypeCode == InquiryValues.TypeTip)
-                {
-                    try
-                    {
-                        _ = await TipCasePortal.PortalExecuteAsync(vm.Model.Id, caseId, true);
-                    }
-                    catch (DataPortalException ex)
-                    {
-                        saveError = "The tip is saved, but it couldn't be attached to the case: " + UiMessages.For(ex, "try again from the tip.");
-                        return;
-                    }
-                }
                 Navigation.NavigateTo($"inquiries/{vm.Model!.Id}");
-            }
             else
                 saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
         }

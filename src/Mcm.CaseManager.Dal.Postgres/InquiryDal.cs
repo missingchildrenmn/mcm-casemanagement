@@ -407,19 +407,29 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                        left(x.reason, 200), x.recorded_by, x.id, 10
                   FROM mcm.referral x JOIN mcm.organization g ON g.id = x.organization_id
                  WHERE x.inquiry_id = @inquiryId
+                UNION ALL
+                SELECT h.changed_at, 'referral',
+                       'Referral to ' || g.name || ' ' || CASE h.to_status WHEN 'sent' THEN 'sent again' ELSE h.to_status END,
+                       left(h.note, 200), h.changed_by, x.id, 11
+                  FROM mcm.referral_status_history h
+                  JOIN mcm.referral x ON x.id = h.referral_id
+                  JOIN mcm.organization g ON g.id = x.organization_id
+                 WHERE x.inquiry_id = @inquiryId AND h.from_status IS NOT NULL
             )
-            SELECT e.at AS "At", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
+            -- By day in America/Chicago; a referral's date (no time) after that day's timed entries.
+            SELECT e.at AS "At", (e.ord = 10) AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
                    u.display_name AS "Who", e.link_id AS "LinkId"
               FROM entries e LEFT JOIN mcm.app_user u ON u.id = e.who
-             ORDER BY e.at, e.ord, e.link_id
+             ORDER BY (e.at AT TIME ZONE 'America/Chicago')::date, e.ord = 10, e.at, e.ord, e.link_id
             """, new { inquiryId, idText = inquiryId.ToString(), userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new CaseTimelineData(Utc(r.At), r.Kind == CaseTimelineKinds.Referral, r.Kind, r.Title, r.Detail, r.Who, r.LinkId))];
+        return [.. rows.Select(r => new CaseTimelineData(Utc(r.At), r.DateOnly, r.Kind, r.Title, r.Detail, r.Who, r.LinkId))];
     }
 
     private sealed class TimelineRow
     {
         public DateTime At { get; set; }
+        public bool DateOnly { get; set; }
         public string Kind { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
         public string? Detail { get; set; }

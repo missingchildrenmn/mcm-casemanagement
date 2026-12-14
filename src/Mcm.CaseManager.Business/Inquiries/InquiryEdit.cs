@@ -61,6 +61,17 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// </summary>
     public partial bool SourceHidden { get; private set; }
 
+    /// <summary>TIP-6: a new tip recorded from a case is attached to it as it is saved, in the same transaction.</summary>
+    public partial Guid? AttachToCaseId { get; private set; }
+
+    /// <summary>Records this new tip from a case: saved as a tip, it is attached to the case.</summary>
+    public void RecordForCase(Guid caseId)
+    {
+        if (!IsNew)
+            throw new InvalidOperationException("Only a new inquiry is recorded from a case.");
+        LoadProperty(AttachToCaseIdProperty, caseId);
+    }
+
     [Display(Name = "Who it is about")]
     [StringLength(200)]
     public partial string? AboutName { get; set; }
@@ -275,7 +286,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     }
 
     [Insert]
-    private async Task Insert([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
+    private async Task Insert([Inject] IInquiryDal dal, [Inject] ITipCaseDal tipCases, [Inject] IDalSessionFactory sessions)
     {
         await using var session = await sessions.BeginAsync();
         var result = await dal.InsertAsync(ToData());
@@ -284,6 +295,10 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(RecordedAtProperty, result.RecordedAt);
         LoadProperty(FirstTypeNameProperty, ReadProperty(TypeNameProperty));
         await FieldManager.UpdateChildrenAsync(result.Id);
+        // Attaching alerts the case's people (TIP-6); if it is refused, nothing is saved.
+        if (ReadProperty(AttachToCaseIdProperty) is { } caseId && ReadProperty(TypeCodeProperty) == InquiryValues.TypeTip)
+            await tipCases.AttachAsync(result.Id, caseId);
+        LoadProperty(AttachToCaseIdProperty, null);
         LoadProperty(VersionProperty, result.Version);
         LoadProperty(StatusChangeReasonProperty, null);
         await session.CommitAsync();
