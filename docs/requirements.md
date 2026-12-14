@@ -78,7 +78,9 @@ Two extra permissions, granted to named people only:
 - **Tips**: a tip attached to a case is case content, visible to the case's assigned people and
   Directors. The person who recorded a tip can still see and correct that tip, and nothing else
   in the case.
-- **Source-protected tips**: the source's identity is visible only to Directors.
+- **Source-protected tips**: the source's identity is visible only to Directors, the case workers
+  assigned to the tip's case, and the person who recorded the tip. It never shows anywhere else,
+  including the caller-history screen and other people's searches.
 - **Background records** (criminal records and similar, BGC-1 to BGC-6) belong to a person's
   participation in one case. They are visible only to people who can see that case, and never
   appear on the person's general record, the caller-history screen or the case lookup.
@@ -405,7 +407,7 @@ tip afterwards.
 | ID | Requirement | Pri |
 |---|---|---|
 | TIP-1 | **Tip details tab** (all optional): when the caller got the information (date/time, exact or approximate, for example "about three weeks ago"), where they got it (location, free text), confidentiality (TIP-2), verification status (starts as "unverified"; corroborated, verified, discounted, could not be verified) and follow-up owner. The intake member taking the call only needs the main tab; the rest is filled in later by whoever works the tip. | M |
-| TIP-2 | Confidentiality levels: standard (visible with its case); source-protected (the caller's identity is visible only to Directors). | M |
+| TIP-2 | Confidentiality levels: **standard** (the caller's identity is visible to anyone who can see the tip, and the tip shows in the caller's history); **source-protected** (the caller's identity, meaning their name, phone and linked person record, is visible only to Directors, the case workers assigned to the tip's case, and the person who recorded the tip). For everyone else, including other intake team members while the tip is unattached, a source-protected tip shows "Protected source" in place of the caller, and it never appears in the caller's history (INQ-7), person search results, a PEP's shared file or the professional contact report. Passing a source-protected tip to an agency (TIP-3) shows a reminder not to name the source without the case worker's or a Director's agreement. | M |
 | TIP-3 | **Passing a tip to an agency** is an activity on the tip (type "passed to agency"): the agency (from the organization list, for example an out-of-state police department), the officer or person spoken to if known (a professional, PRO-1), how (phone, email, online form, in person), any reference number the agency gave, who at MCM did it and when. A tip can be passed to any number of agencies. | M |
 | TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
 | TIP-5 | The intake team (and Directors) can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). | M |

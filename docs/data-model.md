@@ -301,7 +301,13 @@ task.
 Access to tips (TIP-5 to TIP-8): an inquiry of the tip type with no case is visible to the
 intake team and Directors, like any inquiry. Once attached to a case (`inquiry_tip.case`) it is
 case content (assigned people and Directors), plus its recorder (`inquiry.recorded_by`), who can
-still read and correct that one tip. The intake team attaches
+still read and correct that one tip. For a tip with `inquiry_tip.source_protected` set, the
+caller columns (caller name, caller phone, caller person) are returned only to Directors, the
+case workers assigned to `inquiry_tip.case` and the recorder (TIP-2); everyone else gets them
+as null with a "protected source" marker, and every query that goes from a person to their
+inquiries (caller history, person search, PEP shared file, professional contact report) leaves
+the tip out for them. The rule is a CSLA authorization rule on those properties backed by the
+same filter in the data layer, so no screen can show the caller by mistake. The intake team attaches
 tips to any case through the limited case lookup (CASE-11), which reads only case number,
 subject names (matched on `person` names and other names with `pg_trgm` similarity, the same
 matching as person search; INQ-11 runs it automatically from an inquiry's "about" name), open/closed, assigned case workers and tip contacts (for `case_participant` rows
