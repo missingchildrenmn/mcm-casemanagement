@@ -31,7 +31,7 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
         await using var s = await sessions.BeginAsync(ct);
         await ListAdmin.EnsureAdministratorAsync(s, ct);
         var values = (await s.Connection.QueryAsync<(string Name, string Value)>(s.Command(
-                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant', 'closure_needs_approval', 'report_min_count', 'volunteer_hour_value')", null, ct)))
+                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days', 'expected_references', 'access_code_days', 'second_factor_skip_mcm_tenant', 'closure_needs_approval', 'report_min_count', 'volunteer_hour_value', 'mail_alerts', 'mail_task_reminders', 'mail_hours_reminder')", null, ct)))
             .ToDictionary(v => v.Name, v => v.Value);
         await s.CommitAsync(ct);
         return new SettingsData(
@@ -43,7 +43,10 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             // On unless set to false: closing without approval is the exception (CASE-7).
             !string.Equals(values.GetValueOrDefault("closure_needs_approval")?.Trim(), "false", StringComparison.OrdinalIgnoreCase),
             ReportMinCount(values.GetValueOrDefault("report_min_count")),
-            HourValue(values.GetValueOrDefault("volunteer_hour_value")));
+            HourValue(values.GetValueOrDefault("volunteer_hour_value")),
+            ReminderDal.On(values, "mail_alerts", true),
+            ReminderDal.On(values, "mail_task_reminders", true),
+            ReminderDal.On(values, "mail_hours_reminder", false));
     }
 
     public async Task UpdateAsync(SettingsData settings, CancellationToken ct = default)
@@ -68,7 +71,8 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             INSERT INTO mcm.setting (name, value)
             VALUES ('max_upload_mb', @upload), ('training_reminder_days', @reminder), ('expected_references', @references), ('access_code_days', @codeDays),
                    ('second_factor_skip_mcm_tenant', @skipSecondFactor), ('closure_needs_approval', @closureApproval),
-                   ('report_min_count', @reportMin), ('volunteer_hour_value', @hourValue)
+                   ('report_min_count', @reportMin), ('volunteer_hour_value', @hourValue),
+                   ('mail_alerts', @mailAlerts), ('mail_task_reminders', @mailTasks), ('mail_hours_reminder', @mailHours)
             ON CONFLICT (name) DO UPDATE SET value = excluded.value
              WHERE mcm.setting.value IS DISTINCT FROM excluded.value
             """, new
@@ -81,6 +85,9 @@ public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
             closureApproval = settings.ClosureNeedsApproval ? "true" : "false",
             reportMin = settings.ReportMinCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             hourValue = settings.VolunteerHourValue?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+            mailAlerts = settings.MailAlerts ? "true" : "false",
+            mailTasks = settings.MailTaskReminders ? "true" : "false",
+            mailHours = settings.MailHoursReminder ? "true" : "false",
         }, ct));
         await s.CommitAsync(ct);
     }

@@ -37,6 +37,10 @@ services:
       ConnectionStrings__App: Host=db;Database=mcm;Username=mcm_app;Password=${MCM_APP_PASSWORD:-dev-app}
       ConnectionStrings__Migrations: Host=db;Database=mcm;Username=mcm_owner;Password=${MCM_OWNER_PASSWORD:-dev-owner}
       DevSignIn__Enabled: "true"
+      # Reminder emails are written as .eml files instead of sent (the image has no shell):
+      #   docker compose -f deploy/compose/docker-compose.yml cp app:/tmp/mail ./mail
+      Mail__PickupDirectory: /tmp/mail
+      Mail__AppUrl: http://localhost:8080/
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
