@@ -15,7 +15,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
              "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
-             "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle", "mcm.pep", "mcm.pep_record", "mcm.pep_note", "mcm.pep_summary"]),
+             "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle", "mcm.pep", "mcm.pep_record", "mcm.pep_note", "mcm.pep_summary", "mcm.pep_highlight"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -56,7 +56,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              AND (x.table_name <> 'mcm.person_milestone' OR mcm.can_see_milestones(@userId, @id))
              -- The designation and the file's material are for the Directors (PEP-6, PEP-10): what is
              -- shared today may have been Directors only when an earlier version was written (PEP-14).
-             AND (x.table_name NOT IN ('mcm.pep', 'mcm.pep_record', 'mcm.pep_note', 'mcm.pep_summary')
+             AND (x.table_name NOT IN ('mcm.pep', 'mcm.pep_record', 'mcm.pep_note', 'mcm.pep_summary', 'mcm.pep_highlight')
                   OR (mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
              -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
              AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))

@@ -1,0 +1,364 @@
+@page "/people/{Id:guid}/pep/consolidated"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepConsolidatedFile> FilePortal
+@inject IDataPortal<PepSummaryEdit> SummaryPortal
+@inject IDataPortal<PepRecordList> RecordsPortal
+@inject IDataPortal<PepNoteList> NotesPortal
+@inject IDataPortal<PepHighlightCommand> HighlightPortal
+
+@* PEP-11: the Directors' consolidated file: everything MCM knows about the person, drawn from
+   every case and inquiry, with the outside records and the Directors' own material. PEP-13:
+   highlights. Directors only (PEP-14); every view is logged (PEP-9). *@
+
+<PageTitle>Consolidated PEP file · MCM Case Manager</PageTitle>
+
+@if (error is not null)
+{
+    <h1>Consolidated PEP file</h1>
+    <div class="alert alert-warning">@error</div>
+    <a href="people/@Id/pep">Back to the PEP file</a>
+}
+else if (file is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <h1 class="mb-0 me-auto">Consolidated PEP file: @file.Name</h1>
+        <span class="badge text-bg-dark">Directors only</span>
+    </div>
+    <p class="text-muted small">
+        @(file.BirthDate is { } b ? $"Born {b.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)} · " : file.BirthYear is { } y ? $"Born about {y} · " : "")
+        Drawn from every case and inquiry, including records merged into this one. Being a previously encountered person says nothing about guilt.
+        <a href="people/@Id/pep">The PEP file</a> · <a href="people/@Id">the person</a>
+    </p>
+
+    @if (highlightError is not null)
+    {
+        <div class="alert alert-warning">@highlightError</div>
+    }
+
+    <section class="mb-4 pep-consolidated-summary">
+        <h2 class="h5">Summary</h2>
+        @if (summary?.Summary is { Length: > 0 } text)
+        {
+            <div class="person-notes">@text</div>
+        }
+        else
+        {
+            <p class="text-muted">None yet. <a href="people/@Id/pep">Write one on the PEP file.</a></p>
+        }
+    </section>
+
+    <section class="mb-4 pep-highlights">
+        <h2 class="h5">Highlights</h2>
+        @{ var highlights = file.Items.Where(i => i.IsHighlight).ToList(); }
+        @if (highlights.Count == 0)
+        {
+            <p class="text-muted">None. Mark key items below.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var i in highlights)
+                {
+                    <li class="mb-2 pep-highlight" @key="i.Kind + i.Id">
+                        <span class="badge text-bg-warning me-1">@KindName(i.Kind)</span>
+                        @Item(i)
+                        @if (i.HighlightComment is not null)
+                        {
+                            <div class="small fst-italic">@i.HighlightComment</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    @foreach (var (kind, heading) in Sections)
+    {
+        var items = file.Items.Where(i => i.Kind == kind).ToList();
+        <section class="mb-4 pep-section-@kind">
+            <h2 class="h5">@heading</h2>
+            @if (items.Count == 0)
+            {
+                <p class="text-muted">None.</p>
+            }
+            else
+            {
+                <ul class="list-unstyled">
+                    @foreach (var i in items)
+                    {
+                        <li class="mb-3 pep-item @(i.IsHighlight ? "pep-item-highlighted" : "")" @key="i.Kind + i.Id">
+                            <div>
+                                @Item(i)
+                                @if (i.IsHighlight)
+                                {
+                                    <span class="badge text-bg-warning ms-1">Highlight</span>
+                                }
+                            </div>
+                            @if (i.Detail is not null && i.Kind is not (PepItemKinds.Inquiry or PepItemKinds.Activity))
+                            {
+                                <div class="small person-notes">@i.Detail</div>
+                            }
+                            @if (i.HighlightComment is not null)
+                            {
+                                <div class="small fst-italic">@i.HighlightComment</div>
+                            }
+                            @if (marking == (i.Kind, i.Id))
+                            {
+                                <div class="border rounded p-2 mt-1 pep-mark-form">
+                                    <label class="form-label small" for="pep-mark-comment">Why it matters (optional)</label>
+                                    <input id="pep-mark-comment" class="form-control form-control-sm mb-2" maxlength="@PepItemKinds.CommentLength"
+                                           @bind="comment" @bind:event="oninput" />
+                                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => MarkAsync(i)">Save</button>
+                                    <button type="button" class="btn btn-link btn-sm" @onclick="() => marking = null">Cancel</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="small">
+                                    <button type="button" class="btn btn-link btn-sm p-0 pep-mark" disabled="@busy" @onclick="() => StartMark(i)">
+                                        @(i.IsHighlight ? "Edit the comment" : "Mark as a highlight")
+                                    </button>
+                                    @if (i.HighlightId is { } h)
+                                    {
+                                        <span> · </span>
+                                        <button type="button" class="btn btn-link btn-sm p-0 pep-unmark" disabled="@busy" @onclick="() => UnmarkAsync(h)">Remove the highlight</button>
+                                    }
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
+    <section class="mb-4 pep-identity">
+        <h2 class="h5">Names, contact details and vehicles</h2>
+        <p class="small text-muted mb-1">
+            @file.Name@(file.Identity.Any(x => x.Section == "name") ? "; also known as " + string.Join("; ", file.Identity.Where(x => x.Section == "name").Select(x => x.Value)) : "")
+        </p>
+        @if (!file.Identity.Any(x => x.Section != "name"))
+        {
+            <p class="text-muted">No contact details or vehicles.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var x in file.Identity.Where(x => x.Section != "name"))
+                {
+                    <li>
+                        <span class="text-muted">@(x.Section == "vehicle" ? x.Kind : ContactKind(x.Kind)):</span> @x.Value
+                        @if (x.Note is not null)
+                        {
+                            <span class="small text-muted"> (@x.Note)</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mb-4 pep-consolidated-records">
+        <h2 class="h5">Outside records</h2>
+        @if (records is { Count: > 0 })
+        {
+            <ul>
+                @foreach (var r in records)
+                {
+                    <li @key="r.Id">
+                        <a href="pep-records/@r.Id">@PepRecordText.Kind(r.Kind)</a>
+                        @if (r.LegalStatus is not null)
+                        {
+                            <span class="badge text-bg-secondary ms-1">@PepRecordText.LegalStatus(r.LegalStatus)</span>
+                        }
+                        @if (r.MatchConfidence != "confirmed")
+                        {
+                            <span class="badge text-bg-warning ms-1">@FindingText.ConfidenceShort(r.MatchConfidence)</span>
+                        }
+                        <span class="small"> · @r.Description</span>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="text-muted">@(records is null ? "They couldn't be loaded." : "None.")</p>
+        }
+    </section>
+
+    <section class="mb-4 pep-consolidated-notes">
+        <h2 class="h5">Notes and documents</h2>
+        @if (notes is { Count: > 0 })
+        {
+            <ul>
+                @foreach (var n in notes)
+                {
+                    <li @key="n.Id"><a href="pep-notes/@n.Id">@n.Title</a>@(n.FileCount > 0 ? $" · {n.FileCount} file{(n.FileCount == 1 ? "" : "s")}" : "")</li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="text-muted">@(notes is null ? "They couldn't be loaded." : "None.")</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private static readonly (string Kind, string Heading)[] Sections =
+    [
+        (PepItemKinds.Participation, "Their part in cases"),
+        (PepItemKinds.Finding, "Background findings"),
+        (PepItemKinds.Inquiry, "Inquiries and tips (as caller or subject)"),
+        (PepItemKinds.Activity, "Activities (as interpreter or agency contact)"),
+        (PepItemKinds.Document, "Documents linked to them"),
+    ];
+
+    private PepConsolidatedFile? file;
+    private PepSummaryEdit? summary;
+    private PepRecordList? records;
+    private PepNoteList? notes;
+    private string? error;
+    private string? highlightError;
+    private (string Kind, Guid Id)? marking;
+    private string? comment;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            file = await FilePortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            file = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        summary = await TryAsync(() => SummaryPortal.PortalFetchAsync(Id));
+        records = await TryAsync(() => RecordsPortal.PortalFetchAsync(Id));
+        notes = await TryAsync(() => NotesPortal.PortalFetchAsync(Id));
+    }
+
+    private static async Task<T?> TryAsync<T>(Func<Task<T>> fetch) where T : class
+    {
+        try
+        {
+            return await fetch();
+        }
+        catch (DataPortalException)
+        {
+            return null;
+        }
+    }
+
+    private void StartMark(PepItemInfo i)
+    {
+        marking = (i.Kind, i.Id);
+        comment = i.HighlightComment;
+        highlightError = null;
+    }
+
+    private async Task MarkAsync(PepItemInfo i)
+    {
+        busy = true;
+        highlightError = null;
+        try
+        {
+            _ = await HighlightPortal.PortalExecuteAsync(Id, i.Kind, i.Id, comment);
+            marking = null;
+            comment = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            highlightError = UiMessages.For(ex, "That couldn't be marked.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task UnmarkAsync(Guid highlightId)
+    {
+        busy = true;
+        highlightError = null;
+        try
+        {
+            _ = await HighlightPortal.PortalExecuteAsync(Id, highlightId);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            highlightError = UiMessages.For(ex, "The highlight couldn't be removed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string KindName(string kind) => kind switch
+    {
+        PepItemKinds.Participation => "Case",
+        PepItemKinds.Finding => "Finding",
+        PepItemKinds.Inquiry => "Inquiry",
+        PepItemKinds.Activity => "Activity",
+        PepItemKinds.Document => "Document",
+        _ => kind,
+    };
+
+    private static string ContactKind(string kind) => kind switch
+    {
+        "phone" => "Phone",
+        "email" => "Email",
+        "address" => "Address",
+        "social" => "Social",
+        _ => "Other",
+    };
+
+    private static string When(DateTime? at) => at is { } a ? AccessText.When(a) : "date unknown";
+
+    private RenderFragment Item(PepItemInfo i) => i.Kind switch
+    {
+        PepItemKinds.Participation => @<span><a href="cases/@i.CaseId">@i.CaseNumber</a> · @ParticipantRoles.DisplayName(i.Title)</span>,
+        PepItemKinds.Finding => @<span>
+            <a href="findings/@i.Id">@FindingText.RecordType(i.Title)</a> · case <a href="cases/@i.CaseId">@i.CaseNumber</a>
+            @if (i.Unconfirmed)
+            {
+                <span class="badge text-bg-warning ms-1">Possible match</span>
+            }
+        </span>,
+        PepItemKinds.Inquiry => @<span><a href="inquiries/@i.Id">@i.InquiryNumber</a> · @i.Title · @When(i.At) · as @Roles(i.Detail)</span>,
+        PepItemKinds.Activity => @<span>
+            <a href="activities/@i.Id/edit">@i.Title</a> · @When(i.At) · as @i.Detail ·
+            @if (i.CaseId is not null)
+            {
+                <span>case <a href="cases/@i.CaseId">@i.CaseNumber</a></span>
+            }
+            else
+            {
+                <span>inquiry <a href="inquiries/@i.InquiryId">@i.InquiryNumber</a></span>
+            }
+        </span>,
+        PepItemKinds.Document => @<span><a href="documents/@i.Id">@i.Title</a>@(i.CaseNumber is null ? "" : $" · case {i.CaseNumber}")</span>,
+        _ => @<span>@i.Title</span>,
+    };
+
+    private static string Roles(string? roles) => string.Join(", ", (roles ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+        .Select(r => r switch { "caller" => "caller", "subject" => "subject", _ => r }));
+}

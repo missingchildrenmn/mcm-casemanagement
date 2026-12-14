@@ -336,6 +336,7 @@ public static class AuditText
         ["mcm.pep_record_person"] = "person involved in an outside record",
         ["mcm.pep_note"] = "note on the PEP file",
         ["mcm.pep_summary"] = "PEP file summary",
+        ["mcm.pep_highlight"] = "highlight on the consolidated PEP file",
         ["mcm.person_language"] = "language",
         ["mcm.contact_method"] = "contact method",
         ["mcm.organization"] = "organization",
