@@ -700,6 +700,7 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
         AlertKinds.NewTip => RecordLabel is null
             ? "A new tip was attached to a case of yours, but you can't open it now."
             : $"New tip {RecordLabel} attached to a case of yours: review it.",
+        AlertKinds.PossibleMatch => "Possible connection between two people: review it under Possible connections.",
         AlertKinds.RelatedCase => RecordLabel is null
             ? "A Director linked a case of yours to a related case, but you can't open it now."
             : $"Case {RecordLabel} was linked to a related case: see its related cases.",

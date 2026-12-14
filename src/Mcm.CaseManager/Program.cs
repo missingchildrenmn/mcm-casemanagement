@@ -36,6 +36,8 @@ var migrationConnectionString = builder.Configuration.GetConnectionString("Migra
 builder.Services.AddMcmPostgres(appConnectionString);
 builder.Services.AddScoped<IUserContext, CslaUserContext>();
 builder.Services.AddSingleton(TimeProvider.System);
+// LINK-2: the nightly cross-case match check.
+builder.Services.AddHostedService<NightlyMatchCheck>();
 builder.Services.AddSingleton<DocumentUploads>();
 builder.Services.AddScoped<DocumentFiles>();
 

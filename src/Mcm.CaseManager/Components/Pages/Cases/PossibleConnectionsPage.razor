@@ -1,0 +1,219 @@
+@page "/connections"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PossibleConnections> ListPortal
+@inject IDataPortal<MatchDecisionCommand> DecisionPortal
+
+@* LINK-3: the Directors' review of possible connections found by the match check (LINK-2).
+   LINK-5: a decision never shares one family's details with another; coordination is recorded
+   as activities on each case. LINK-6: matches with MCM's own people are shown here only. *@
+
+<PageTitle>Possible connections · MCM Case Manager</PageTitle>
+
+<h1>Possible connections</h1>
+<p class="text-muted">
+    People who may be the same person, found by comparing names, other names, phones, emails, addresses, social media
+    accounts, plates and dates of birth across all records. Decide each one.
+</p>
+
+<div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Show">
+    <button type="button" class="btn btn-sm @(!decided ? "btn-primary" : "btn-outline-secondary")" @onclick="() => ShowAsync(false)">Waiting</button>
+    <button type="button" class="btn btn-sm @(decided ? "btn-primary" : "btn-outline-secondary")" @onclick="() => ShowAsync(true)">Decided</button>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+@if (list is null && error is null)
+{
+    <p>Loading…</p>
+}
+else if (list is { Count: 0 })
+{
+    <p class="text-muted">@(decided ? "Nothing decided yet." : "Nothing waiting.")</p>
+}
+else if (list is not null)
+{
+    @foreach (var m in list)
+    {
+        <article class="card mb-3 match-candidate" @key="m.Id">
+            <div class="card-body">
+                <p class="mb-2"><span class="fw-semibold">What matched:</span> @m.MatchedText</p>
+                <div class="row g-3">
+                    @foreach (var p in new[] { m.PersonA, m.PersonB })
+                    {
+                        <div class="col-md-6 match-person">
+                            <div>
+                                @if (p.CanSee)
+                                {
+                                    <a class="fw-semibold" href="people/@p.Id">@p.Name</a>
+                                }
+                                else
+                                {
+                                    <span class="fw-semibold">@p.Name</span>
+                                }
+                                @if (p.Merged)
+                                {
+                                    <span class="badge text-bg-secondary ms-1">Merged</span>
+                                }
+                                @if (p.IsTeamPerson)
+                                {
+                                    <span class="badge text-bg-info ms-1">MCM team</span>
+                                }
+                            </div>
+                            <div class="small text-muted">born @PersonText.Born(p.BirthDate, p.BirthYear)</div>
+                            @if (p.Cases.Count == 0)
+                            {
+                                <div class="small text-muted">On no case.</div>
+                            }
+                            else
+                            {
+                                <ul class="list-unstyled small mb-0">
+                                    @foreach (var c in p.Cases)
+                                    {
+                                        <li>
+                                            @if (c.CanSee)
+                                            {
+                                                <a href="cases/@c.CaseId">@c.Number</a>
+                                            }
+                                            else
+                                            {
+                                                @c.Number
+                                            }
+                                            · @(c.IsOpen ? "open" : "closed")@(c.Category is null ? "" : " · " + c.Category)
+                                            · @ParticipantRoles.DisplayName(c.Role).ToLowerInvariant()
+                                            · lead: @(c.Lead ?? "none")
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @if (m.Status == MatchDecisions.Open)
+                {
+                    <p class="small text-muted mt-2 mb-2">First found @AccessText.When(m.FirstFoundAt)@(m.LastFoundAt > m.FirstFoundAt ? $", last matched {AccessText.When(m.LastFoundAt)}" : "").</p>
+                    @if (deciding == m.Id)
+                    {
+                        <div class="border rounded p-2 match-decision">
+                            <label class="form-label small" for="match-note">Note (for the related-cases choice, the reason the cases are related)</label>
+                            <input id="match-note" class="form-control form-control-sm mb-2" maxlength="2000" @bind="note" @bind:event="oninput" />
+                            <div class="d-flex flex-wrap gap-2 align-items-end">
+                                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy"
+                                        @onclick="() => DecideAsync(m.Id, MatchDecisions.SamePerson)">Same person</button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
+                                        @onclick="() => DecideAsync(m.Id, MatchDecisions.NotSame)">Not the same person</button>
+                                @if (m.PersonA.Cases.Count > 0 && m.PersonB.Cases.Count > 0)
+                                {
+                                    <select class="form-select form-select-sm w-auto" aria-label="Case of the first person" @bind="caseA">
+                                        <option value="">Case…</option>
+                                        @foreach (var c in m.PersonA.Cases) { <option value="@c.CaseId">@c.Number</option> }
+                                    </select>
+                                    <select class="form-select form-select-sm w-auto" aria-label="Case of the second person" @bind="caseB">
+                                        <option value="">Case…</option>
+                                        @foreach (var c in m.PersonB.Cases) { <option value="@c.CaseId">@c.Number</option> }
+                                    </select>
+                                    <button type="button" class="btn btn-outline-primary btn-sm"
+                                            disabled="@(busy || caseA is null || caseB is null || string.IsNullOrWhiteSpace(note))"
+                                            @onclick="() => RelateAsync(m.Id)">Related cases: link them</button>
+                                }
+                                <button type="button" class="btn btn-link btn-sm" @onclick="() => deciding = null">Cancel</button>
+                            </div>
+                            <p class="small text-muted mt-2 mb-0">
+                                Linking cases or deciding they are the same person shares nothing between families (LINK-5): record any
+                                coordination as activities on each case.
+                            </p>
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="() => Open(m.Id)">Decide…</button>
+                    }
+                }
+                else
+                {
+                    <p class="small mt-2 mb-0">
+                        <span class="fw-semibold">@MatchText.Decision(m.Status)</span>
+                        by @(m.DecidedByName ?? "—")@(m.DecidedAt is { } at ? ", " + AccessText.When(at) : "")@(m.Note is null ? "" : ": " + m.Note)
+                    </p>
+                }
+            </div>
+        </article>
+    }
+}
+
+@code {
+    private PossibleConnections? list;
+    private string? error;
+    private bool decided;
+    private bool busy;
+    private Guid? deciding;
+    private string? note;
+    private Guid? caseA;
+    private Guid? caseB;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ShowAsync(bool showDecided)
+    {
+        decided = showDecided;
+        deciding = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        list = null;
+        try
+        {
+            list = await ListPortal.PortalFetchAsync(decided);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private void Open(Guid id)
+    {
+        deciding = id;
+        note = null;
+        caseA = caseB = null;
+    }
+
+    private async Task DecideAsync(Guid id, string decision)
+        => await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, decision, note));
+
+    private async Task RelateAsync(Guid id)
+    {
+        if (caseA is not { } a || caseB is not { } b || string.IsNullOrWhiteSpace(note))
+            return;
+        await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, a, b, note.Trim()));
+    }
+
+    private async Task RunAsync(Func<Task<MatchDecisionCommand>> action)
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            _ = await action();
+            deciding = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The decision couldn't be saved.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
