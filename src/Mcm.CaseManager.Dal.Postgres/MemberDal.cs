@@ -240,11 +240,20 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
                 SELECT m.occurred_on, 'milestone', t.name, m.note, 7
                   FROM mcm.person_milestone m JOIN mcm.milestone_type t ON t.id = m.milestone_type_id
                  WHERE m.person_id = @personId
+                UNION ALL
+                -- VOL-6: each year's volunteer hours (by the day an entry starts), for the person
+                -- and Directors (mcm.can_see_time).
+                SELECT least(make_date(y.year, 12, 31), mcm.local_today()), 'hours',
+                       'Volunteer hours in ' || y.year || ': ' || trim_scale(y.hours)::text, NULL, 10
+                  FROM (SELECT extract(year FROM e.worked_on)::int AS year, sum(e.hours) AS hours
+                          FROM mcm.time_entry e
+                         WHERE e.person_id = @personId AND mcm.can_see_time(@userId, @personId)
+                         GROUP BY 1) y
             )
             SELECT on_date AS "On", kind AS "Kind", what AS "What", detail AS "Detail"
               FROM entries
              ORDER BY on_date, ord, what
-            """, new { personId, full = access.Full }, ct));
+            """, new { personId, userId = s.UserId, full = access.Full }, ct));
         await s.CommitAsync(ct);
         return new TimelineData(access.Full, [.. rows.Select(r => new TimelineEntryData(DateOnly.FromDateTime(r.On), r.Kind, r.What, r.Detail))]);
     }

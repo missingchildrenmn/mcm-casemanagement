@@ -295,6 +295,13 @@ recorded; a person merge skips it. An activity with a duration is offered once t
 recorded it (VOL-4): `activity_id` is unique, and the offer is capped at a day's 24 hours.
 Viewing hours writes `time_entry` to the access log with the person's ID.
 
+The hours report (VOL-6, `TimeDal.GetReportAsync`) totals hours by person and by kind of time for
+entries that start in the period, for Directors only since it names people; it is logged as a
+report (or an export) with the IDs of the people in it. The `volunteer_hour_value` setting (0037,
+empty or dollars above 0 and at most 1000) adds the value of the hours at that rate. A person's
+timeline shows one line per calendar year with that year's hours, to the person and to
+Directors (`mcm.can_see_time`).
+
 ### Inquiries and intakes
 
 Built in stage 3 (migration `0005_inquiries.sql`): `inquiry_type`, `inquiry`,

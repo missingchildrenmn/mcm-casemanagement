@@ -40,7 +40,18 @@ public interface ITimeDal
 
     /// <summary>The person's own cases (assigned, now or before), for linking an entry (VOL-1).</summary>
     Task<IReadOnlyList<LookupData>> ListCasesAsync(Guid personId, CancellationToken ct = default);
+
+    /// <summary>
+    /// VOL-6: hours by person and kind of time for entries that start in the period (MCM's dates,
+    /// both included), with the value of an hour; null unless the user is a Director.
+    /// </summary>
+    Task<HoursReportData?> GetReportAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
 }
+
+/// <param name="HourValue">VOL-6: dollars an hour, or null when MCM doesn't value volunteer time.</param>
+public sealed record HoursReportData(decimal? HourValue, IReadOnlyList<HoursReportRow> Rows);
+
+public sealed record HoursReportRow(Guid PersonId, string PersonName, string TypeName, decimal Hours, int Entries);
 
 /// <param name="CaseId">The activity's case, when it is one of the user's own.</param>
 public sealed record ActivityTimeOfferData(decimal Hours, DateOnly On, Guid? CaseId);

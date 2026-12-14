@@ -35,6 +35,8 @@ else
                     Hint="On: a case worker asks to close a case and a Director approves it. Off: a case worker with edit access closes it (CASE-7)." />
         <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.ReportMinCount)" InvalidValue="-1"
                      Hint="Reports show smaller counts (other than 0) as &quot;fewer than&quot; this number, so a family can't be picked out (RPT-5)." />
+        <DecimalField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.VolunteerHourValue)"
+                      Hint="For grant applications: the hours report shows the value of the time given at this rate. Leave it empty to leave the value out (VOL-6)." />
         @if (saved)
         {
             <div class="alert alert-success" role="status">Saved.</div>

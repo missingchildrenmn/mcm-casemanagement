@@ -486,6 +486,7 @@ public static class TimelineText
         TimelineKinds.Case => "Case",
         TimelineKinds.Incident => "Incident",
         TimelineKinds.Milestone => "Milestone",
+        TimelineKinds.Hours => "Hours",
         _ => kind,
     };
 
@@ -493,6 +494,7 @@ public static class TimelineText
     {
         TimelineKinds.Incident => "text-bg-danger",
         TimelineKinds.Milestone => "text-bg-success",
+        TimelineKinds.Hours => "text-bg-info",
         TimelineKinds.Case => "text-bg-primary",
         TimelineKinds.Screening or TimelineKinds.Reference => "text-bg-warning",
         _ => "text-bg-secondary",

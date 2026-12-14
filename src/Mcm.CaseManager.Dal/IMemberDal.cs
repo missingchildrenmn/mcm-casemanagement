@@ -60,7 +60,7 @@ public sealed record PersonMilestoneData(
 /// <param name="Full">The Director's view; otherwise the person's own, limited one.</param>
 public sealed record TimelineData(bool Full, IReadOnlyList<TimelineEntryData> Entries);
 
-/// <param name="Kind">position, training, screening, reference, case, incident or milestone.</param>
+/// <param name="Kind">position, training, screening, reference, case, incident, milestone or hours.</param>
 /// <param name="What">What happened, such as "Started as Volunteer".</param>
 /// <param name="Detail">A short addition (a note, a status), if any.</param>
 public sealed record TimelineEntryData(DateOnly On, string Kind, string What, string? Detail);
@@ -75,8 +75,11 @@ public static class TimelineKinds
     public const string Incident = "incident";
     public const string Milestone = "milestone";
 
-    public static readonly IReadOnlyList<string> All = [Position, Training, Screening, Reference, Case, Incident, Milestone];
+    /// <summary>VOL-6: a calendar year's volunteer hours, dated the year's last day (today for this year).</summary>
+    public const string Hours = "hours";
+
+    public static readonly IReadOnlyList<string> All = [Position, Training, Screening, Reference, Case, Incident, Milestone, Hours];
 
     /// <summary>The kinds a member sees on their own timeline (TEAM-30).</summary>
-    public static readonly IReadOnlyList<string> Own = [Position, Training, Milestone];
+    public static readonly IReadOnlyList<string> Own = [Position, Training, Milestone, Hours];
 }
