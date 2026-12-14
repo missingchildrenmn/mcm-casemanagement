@@ -390,10 +390,13 @@ person's client side; adding someone who uses the app needs a Director, and is r
 leave no Director who can see the case (TEAM-11). A participation that has ended still counts for
 TEAM-11.
 
-**publicity**: case, type (admin list: poster or flyer, alert, social media post, press
-release, shared public information, other), where it ran, started at, ended at (set when it is taken down), approved by,
-approved at, source (for shared public information: link or copy), notes; copies are documents
-(CASE-19, CASE-29).
+**publicity** (built in 0020): case, type (**publicity_type**, admin list: poster or flyer, alert, social media post, press
+release, shared public information, other; each can name a `consent_service`, and
+`is_public_information` marks the type that keeps a source), where it ran, started on, ended on
+(set when it is taken down), approved by, approved at (a Director who may manage the case),
+source (for shared public information: link or copy), notes, recorded by. Never deleted. Copies
+are documents on it through the record-file columns (`team_kind` 'publicity', seen with the
+case) (CASE-19, CASE-29). A different type clears the approval.
 
 **consent_service** (CASE-27, built in 0019): admin-maintained list, seeded with search assistance,
 flyers and posters, alerts, and social media. Activity types (`consent_service_id`; a "Search
@@ -406,10 +409,17 @@ changed to such a type is checked too; one on an inquiry is refused)
 (conservatorship, power of attorney, guardianship, court order or other), at least one linked
 legal document, and `verified_by` set (CASE-20).
 
-Take-down tasks (CASE-30): withdrawing a consent, or closing the case, creates in the same
-transaction a `task` for the lead contact for each `publicity` row with no `ended_at` whose
-type needs consent, plus one to stop search assistance. Completing such a task sets the
-publicity row's `ended_at`. "Shared public information" names no service, so it needs no consent.
+Take-down tasks (CASE-30, built in 0020): withdrawing a consent, or closing the case, creates in the same
+transaction a `task` for the lead contact (the user when there is none) for each `publicity` row
+with no `ended_on` whose type needs consent for a service no longer covered (every running record on
+closing), linked to the case and naming the publicity in `task.publicity_id`, plus one to stop
+each service that activity types belong to (search assistance, `task.stop_service_id`, never two open at once): on withdrawal each one the form
+covered that no other current form does, on closing each one activities were recorded under.
+The same happens when a form is edited to cover less, or stops counting because a case date, a
+birth date or a hand-set age group changes who is an adult. A publicity row with an open take-down
+task gets no second one. Completing such a task (open to done, by someone who may change the case) sets the
+publicity row's `ended_on`; ending the publicity by hand completes its open take-down task.
+"Shared public information" names no service, so it needs no consent.
 
 **case_category** and **tag**: admin-maintained lookup lists with a name, a definition shown
 to users (CASE-22) and a retired flag (CASE-17); `tag` also has search keywords (CASE-25). Redundancy

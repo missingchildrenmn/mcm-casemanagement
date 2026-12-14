@@ -65,6 +65,9 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     /// <summary>The signed consent forms (PER-9), current first.</summary>
     public partial ConsentList Consents { get; private set; }
 
+    /// <summary>Publicity about the case (CASE-19), running first.</summary>
+    public partial PublicityList Publicity { get; private set; }
+
     /// <summary>A current signed consent form is on file (CASE-28).</summary>
     public partial bool HasCurrentConsent { get; private set; }
 
@@ -99,7 +102,8 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         [Inject] IChildDataPortal<ExternalReferenceList> referencesPortal, [Inject] ICaseStatusDal statusDal,
         [Inject] IChildDataPortal<CaseTagList> tagsPortal, [Inject] IChildDataPortal<CategoryChangeList> changesPortal,
         [Inject] IChildDataPortal<ClosureRequestList> requestsPortal, [Inject] IConsentDal consentDal,
-        [Inject] IChildDataPortal<ConsentList> consentsPortal)
+        [Inject] IChildDataPortal<ConsentList> consentsPortal, [Inject] IPublicityDal publicityDal,
+        [Inject] IChildDataPortal<PublicityList> publicityPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(id);
@@ -128,6 +132,8 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         LoadProperty(HasCurrentConsentProperty, consents.HasCurrent);
         LoadProperty(AdultNeedsConsentProperty, consents.AdultNeedsConsent);
         LoadProperty(ServicesWithoutConsentProperty, string.Join(", ", consents.ServicesWithoutConsent));
+        var publicity = await publicityDal.ListAsync(id) ?? throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+        LoadProperty(PublicityProperty, await publicityPortal.FetchChildAsync(publicity));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
         // The participants' names show too: it shows in each person's access report.
         if (participants.Count > 0)

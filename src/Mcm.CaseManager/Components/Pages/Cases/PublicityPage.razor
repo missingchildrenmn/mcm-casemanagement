@@ -1,0 +1,217 @@
+@page "/cases/{CaseId:guid}/publicity/new"
+@page "/publicity/{PublicityId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PublicityEdit> PublicityPortal
+@inject IDataPortal<ApprovePublicityCommand> ApprovePortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@inject Csla.Blazor.ViewModel<PublicityEdit> vm
+@inject NavigationManager Navigation
+
+@* CASE-19: publicity about a case. CASE-29: shared public information keeps its source and
+   needs no consent. CASE-28: a type that needs consent is recorded and approved only while a
+   current signed form covers it. CASE-30: ending it is taking it down. *@
+
+<PageTitle>Publicity · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Publicity</h1>
+    <div class="alert alert-warning">@loadError</div>
+    @if (CaseId is { } back)
+    {
+        <a href="cases/@back">Back to the case</a>
+    }
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Record publicity" : m.Type?.Name ?? "Publicity")</h1>
+    <p class="text-muted">Case <a href="cases/@m.CaseId">@m.CaseNumber</a></p>
+
+    <form class="publicity-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.TypeId)" EmptyText="Choose…"
+                             Items="@([.. m.Types.Select(t => (t.Id.ToString(), t.Retired ? $"{t.Name} (retired)" : t.Name))])" />
+                <TextField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.WhereRan)" Hint="For example: the Facebook page, or posters at the bus station." />
+            </div>
+            @if (m.Type is { } type)
+            {
+                @if (type.Service is not null)
+                {
+                    <p class="small text-muted">Needs a current signed consent form covering @type.Service.ToLowerInvariant() (CASE-28).</p>
+                }
+                else if (type.IsPublicInformation)
+                {
+                    <p class="small text-muted">Reliable public information shared as it is needs no consent (CASE-29). Say where it came from.</p>
+                }
+            }
+            <div class="row g-3">
+                <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.StartedOn)" />
+                <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.EndedOn)" />
+            </div>
+            @if (m.Type is { IsPublicInformation: true } || m.Source is not null)
+            {
+                <TextField Property="vm.GetPropertyInfo(() => m.Source)" />
+            }
+            <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="cases/@m.CaseId">@(m.CanChange ? "Cancel" : "Back to the case")</a>
+        </div>
+    </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 publicity-approval">
+            <h2 class="h5">Approved</h2>
+            @if (m.ApprovedAt is { } approved)
+            {
+                <p>Approved by @(m.ApprovedBy ?? "—") @AccessText.When(approved).</p>
+            }
+            else
+            {
+                <p class="text-muted">Not approved yet.</p>
+                @if (m.CanApprove)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || m.IsDirty)" @onclick="ApproveAsync">Approve</button>
+                }
+            }
+            <p class="small text-muted mb-0">Recorded by @(m.RecordedBy ?? "—")@(m.RecordedAt is { } at ? " " + AccessText.When(at) : "").</p>
+        </section>
+
+        <section class="mt-4 publicity-files">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Copies</h2>
+                @if (m.CanChange)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@RecordRef.Publicity&record=@m.Id">Add a file or photo</a>
+                }
+            </div>
+            @if (documentError is not null)
+            {
+                <div class="alert alert-warning mt-2">@documentError</div>
+            }
+            else if (documents is { Count: > 0 })
+            {
+                <DocumentTable Documents="documents" />
+            }
+            else if (documents is not null)
+            {
+                <p class="text-muted mt-2">None yet.</p>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid? CaseId { get; set; }
+    [Parameter] public Guid? PublicityId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private string? documentError;
+    private DocumentList? documents;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = saveError = documentError = null;
+        documents = null;
+        await vm.RefreshAsync(async () => PublicityId is { } id
+            ? await PublicityPortal.PortalFetchAsync(id)
+            : await PublicityPortal.PortalCreateAsync(CaseId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (!vm.Model.IsNew)
+        {
+            try
+            {
+                documents = await DocumentPortal.PortalFetchAsync(RecordRef.Publicity, vm.Model.Id);
+            }
+            catch (DataPortalException ex)
+            {
+                documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+            }
+        }
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var wasNew = vm.Model.IsNew;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (wasNew)
+                // On to its own page, to attach the copies.
+                Navigation.NavigateTo($"publicity/{vm.Model.Id}");
+            else
+                await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await ApprovePortal.PortalExecuteAsync(vm.Model.CaseId, vm.Model.Id);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        catch (Csla.Security.SecurityException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

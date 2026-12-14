@@ -94,6 +94,8 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
             ?? throw new RecordNotFoundException("That participant isn't on this case any more.");
         await CheckRoleAndAgeAsync(s, participant with { PersonId = personId }, ct);
         await EnsureKeepsConsentPeopleAsync(s, participant.CaseId, participant.Id, participant.Role, ct);
+        // A hand-set age group decides who is an adult (CASE-18), and so which forms count.
+        var before = await ConsentChecks.CoveredServicesAsync(s, participant.CaseId, ct);
         // The person and the case stay as they are: a different person is a new participant.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.case_participant
@@ -115,6 +117,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
                 throw new RecordNotFoundException("That participant isn't on this case any more.");
             throw new ConcurrencyException("Someone else saved this participant after you opened it. Reload to see their changes, then make yours again.");
         }
+        await ConsentChecks.TakeDownLostAsync(s, participant.CaseId, before, "A consent form no longer counts after the person's age group changed (CASE-30).", ct);
         await s.CommitAsync(ct);
         return version.Value;
     }

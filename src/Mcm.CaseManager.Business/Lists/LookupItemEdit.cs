@@ -63,7 +63,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
     [Display(Name = "Every team member needs it (flagged as missing otherwise)")]
     public partial bool Required { get; set; }
 
-    /// <summary>Activity types: the service needing signed consent it belongs to (CASE-27), as a Guid string.</summary>
+    /// <summary>Activity and publicity types: the service needing signed consent it belongs to (CASE-27), as a Guid string.</summary>
     [Display(Name = "Needs signed consent for")]
     public partial string? ConsentServiceId { get; set; }
 
@@ -174,6 +174,7 @@ public static class ListText
         LookupLists.ActivityTypes => "Activity types",
         LookupLists.CaseCategories => "Case categories",
         LookupLists.ConsentServices => "Services that need signed consent",
+        LookupLists.PublicityTypes => "Publicity types",
         LookupLists.Languages => "Languages",
         LookupLists.AffiliationTypes => "Positions (affiliation types)",
         LookupLists.Skills => "Skills",

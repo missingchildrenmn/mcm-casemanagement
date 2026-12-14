@@ -28,6 +28,11 @@ else
         @if (t.RecordId is { } recordId)
         {
             <span>On @RecordLinks.KindName(t.RecordKind) <RecordLink Kind="@t.RecordKind" Id="recordId" Label="@t.RecordLabel" />.</span>
+            @if (t.PublicityId is { } publicityId)
+            {
+                @* CASE-30 *@
+                <span class="d-block">Take down <a href="publicity/@publicityId">@(t.PublicityLabel ?? "the publicity")</a>: marking this task done records its end date.</span>
+            }
         }
         else
         {

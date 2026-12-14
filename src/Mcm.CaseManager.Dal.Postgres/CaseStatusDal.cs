@@ -226,6 +226,8 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
     private static async Task CloseAsync(DbSession s, Guid caseId, Guid closingCategoryId, string reason, Guid[] removeTagIds, CancellationToken ct)
     {
         await RemoveTagsAsync(s, caseId, removeTagIds, ct);
+        // Running flyers, alerts and posts are taken down, and search assistance stopped (CASE-30).
+        await ConsentChecks.CreateTakeDownTasksAsync(s, caseId, null, "The case was closed (CASE-30).", ct);
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.case_file
                SET status = 'closed', closed_at = now(), closing_category_id = @closingCategoryId, closure_reason = @reason

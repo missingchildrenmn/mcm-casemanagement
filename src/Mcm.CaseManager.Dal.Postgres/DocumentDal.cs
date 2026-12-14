@@ -40,7 +40,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         var links = await s.Connection.QueryAsync<LinkRow>(s.Command($"""
             SELECT l.person_id AS "PersonId", l.inquiry_id AS "InquiryId", l.case_id AS "CaseId",
                    l.team_kind AS "TeamKind", l.team_record_id AS "TeamRecordId",
-                   CASE WHEN l.team_kind = 'consent' THEN (SELECT k.case_id FROM mcm.consent k WHERE k.id = l.team_record_id)
+                   CASE WHEN l.team_kind IN ('consent', 'publicity') THEN mcm.case_record_case(l.team_kind, l.team_record_id)
                         ELSE l.case_id END AS "CaseOf",
                    CASE WHEN l.team_record_id IS NOT NULL THEN mcm.team_record_label(l.team_kind, l.team_record_id)
                         ELSE {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} END AS "Label"
@@ -203,7 +203,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
              WHERE mcm.can_see_team_record(@userId, @kind, @id)
             """, new { userId = s.UserId, kind = record.Kind, id = record.Id }, ct));
         await s.CommitAsync(ct);
-        return row is null ? null : new TeamRecordData(record, row.Label ?? "—", row.PersonId, row.CanEdit);
+        return row is null ? null : new TeamRecordData(record, row.Label ?? "—", row.PersonId ?? Guid.Empty, row.CanEdit);
     }
 
     public async Task<bool> CopyContentToAsync(Guid documentId, Stream destination, CancellationToken ct = default)
@@ -226,11 +226,11 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         ArgumentNullException.ThrowIfNull(record);
         if (record.Kind == RecordRef.Case)
             return record.Id;
-        if (record.Kind != RecordRef.Consent)
+        if (record.Kind is not (RecordRef.Consent or RecordRef.Publicity))
             return null;
         await using var s = await sessions.BeginAsync(ct);
         var caseId = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
-            "SELECT case_id FROM mcm.consent WHERE id = @id", new { id = record.Id }, ct));
+            "SELECT mcm.case_record_case(@kind, @id)", new { kind = record.Kind, id = record.Id }, ct));
         await s.CommitAsync(ct);
         return caseId;
     }
@@ -286,7 +286,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         if (record.IsTeam || await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT EXISTS (SELECT 1 FROM mcm.document_link WHERE document_id = @documentId AND team_record_id IS NOT NULL)",
                 new { documentId }, ct)))
-            throw new ChangeRefusedException("A file on a team record or a consent form stays only there.");
+            throw new ChangeRefusedException("A file on a team record, a consent form or publicity stays only there.");
     }
 
     private static async Task EnsureEditableAsync(DbSession s, Guid documentId, CancellationToken ct)
@@ -323,7 +323,8 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
     private sealed class TeamRow
     {
         public string? Label { get; set; }
-        public Guid PersonId { get; set; }
+        // Publicity is about a case, not one person.
+        public Guid? PersonId { get; set; }
         public bool CanEdit { get; set; }
     }
 

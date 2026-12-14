@@ -199,15 +199,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             """, new { typeId }, ct));
         if (service is null)
             return;
-        // The covering forms are held until this transaction ends, so a withdrawal waits for it
-        // (and one that commits first is seen: withdrawn_at is checked on the locked row).
-        var covered = caseId is not null && (await s.Connection.QueryAsync<Guid>(s.Command("""
-            SELECT k.id FROM mcm.consent k
-              JOIN mcm.consent_covered_service x ON x.consent_id = k.id AND x.service_id = @serviceId
-             WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND mcm.consent_is_current(k.id)
-               FOR SHARE OF k
-            """, new { caseId, serviceId = service.Id }, ct))).Any();
-        if (covered)
+
+        if (caseId is { } id && await ConsentChecks.CoveredAsync(s, id, service.Id, ct))
             return;
         throw new ChangeRefusedException(caseId is null
             ? $"{service.Name} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
