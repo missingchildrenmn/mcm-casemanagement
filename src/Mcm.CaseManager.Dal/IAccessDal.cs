@@ -217,6 +217,9 @@ public static class AlertKinds
 
     /// <summary>A Director linked a case of the user's as related to another (LINK-4); linked to the user's case.</summary>
     public const string RelatedCase = "related_case";
+
+    /// <summary>The match check found a possible connection between two people (LINK-2); Directors only.</summary>
+    public const string PossibleMatch = "possible_match";
 }
 
 public sealed record AlertData(

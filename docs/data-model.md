@@ -591,10 +591,12 @@ at least one of make, model or plate. A stored plate match value (letters and di
 used by the match check. Client data: seen with `mcm.can_see_client_data` and changed with
 `mcm.can_edit_person`, like the person's other names.
 
-**match_candidate**: person A, person B, score, matched on (list of identifiers that matched),
-first found at, last checked at, status (open, same person, related cases, not the same
-person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is raised
-again only if a new identifier matches.
+**match_candidate** (built in 0029): person A, person B (each pair once, A < B), score, name
+similarity, matched on (the identifiers that matched besides the name), first found at, last
+found at (when something new last matched), status (open, same person, related cases, not the
+same person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is
+raised again only if a new identifier matches; an unchanged pair isn't touched by later checks.
+Never deleted by the app.
 
 **related_case** (built in 0028): case A, case B (each pair stored once, A < B), reason, linked by,
 linked at, unlinked by, unlinked at, unlink note (LINK-4). Only a Director who can see both cases links
@@ -603,12 +605,23 @@ can see either case sees the other's number, open or closed, and lead, never its
 showing them is logged as a case lookup. Only Directors see the reason. Linking alerts each case's
 current assignees (alert kind `related_case`, linked to their own case).
 
-Matching (LINK-2) is deterministic SQL: normalized exact matches on phone, email, plate and
-date of birth; `pg_trgm` similarity on names and aliases; address comparison after
-normalization. It runs inside the save of a person, participant or inquiry (so the
-Directors' alert is immediate) and as a nightly job over all people. The job runs with
-Director-level read access inside the database, and its only output is `match_candidate` rows
-and alerts to Directors.
+Matching (LINK-2) is deterministic SQL (`mcm.match_people`): another record sharing at least
+one identifier (phone digits, email, address or social account after normalization, plate,
+date of birth, or a birth year within one when either age is approximate) whose name or other
+name is similar (`pg_trgm` similarity 0.6 or more), or somewhat similar (0.45 or more) when a
+strong identifier (phone, email, plate, date of birth) matches. Pairs already on a case or an
+inquiry together are left out, and a waiting pair drops out of the review once they are (that
+record's team sees both; PER-5 covers duplicates). Triggers run
+`mcm.check_person_matches` in the same transaction whenever a person's names, birth date,
+other names, contact methods or plates change, or they are added to a case or an inquiry, so
+the Directors' alert (kind `possible_match`) is immediate; nobody else is told (LINK-2), and a
+Director who is one of the two people is neither alerted nor shown the pair (LINK-6). A nightly
+run (2:30 AM Minnesota time, as the system) repeats the check over every person, one person per
+transaction. Its only
+output is `match_candidate` rows and alerts. The Directors' **Possible connections** page
+shows each pair, their cases (number, status, category, lead, role) and what matched; deciding
+"related cases" links one case of each person (LINK-4). The match functions run with JIT
+compilation off: the planner otherwise compiles them at a cost far above the query's.
 
 ### Previously encountered persons (PEPs)
 
