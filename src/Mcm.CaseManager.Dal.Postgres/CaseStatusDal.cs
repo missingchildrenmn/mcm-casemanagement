@@ -141,18 +141,25 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
                 """, new { request.CaseId, userId = s.UserId }, ct));
             await ClearClosureAlertsAsync(s, request.CaseId, ct);
         }
-        await RemoveTagsAsync(s, request.CaseId, request.RemoveTagIds, ct);
+        var removeTagIds = request.RemoveTagIds.Distinct().ToArray();
         var requestId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
-            INSERT INTO mcm.case_closure_request (case_id, requested_by, reason, closing_category_id, decision, decided_by, decided_at)
-            VALUES (@CaseId, @userId, @reason, @ClosingCategoryId,
+            INSERT INTO mcm.case_closure_request (case_id, requested_by, reason, closing_category_id, remove_tag_ids, decision, decided_by, decided_at)
+            VALUES (@CaseId, @userId, @reason, @ClosingCategoryId, @removeTagIds,
                     CASE WHEN @closeNow THEN 'approved' END, CASE WHEN @closeNow THEN @userId END, CASE WHEN @closeNow THEN now() END)
             RETURNING id
-            """, new { request.CaseId, request.ClosingCategoryId, reason, closeNow, userId = s.UserId }, ct));
+            """, new { request.CaseId, request.ClosingCategoryId, reason, removeTagIds, closeNow, userId = s.UserId }, ct));
         if (closeNow)
-            await CloseAsync(s, request.CaseId, request.ClosingCategoryId, reason, ct);
+            await CloseAsync(s, request.CaseId, request.ClosingCategoryId, reason, removeTagIds, ct);
         else
-            await s.Connection.ExecuteAsync(s.Command(
-                "SELECT mcm.raise_alert('director', 'closure_request', 'case', @CaseId)", request, ct));
+            // Only the Directors who may decide it: not one who takes part in the case (TEAM-11).
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.alert (user_id, kind, record_type, record_id)
+                SELECT u.id, 'closure_request', 'case', @caseId
+                  FROM mcm.app_user u
+                 JOIN mcm.app_user_role r ON r.user_id = u.id AND r.role = 'director'
+                 WHERE u.status = 'active'
+                   AND mcm.can_see_case(u.id, @caseId) AND NOT mcm.is_case_participant(u.id, @caseId)
+                """, new { caseId = request.CaseId }, ct));
         await s.CommitAsync(ct);
         return new ClosureResult(requestId, closeNow);
     }
@@ -166,7 +173,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
             "SELECT status FROM mcm.case_file WHERE id = @caseId FOR UPDATE", new { caseId }, ct))
             ?? throw new RecordNotFoundException("That case doesn't exist.");
         var pending = await s.Connection.QuerySingleOrDefaultAsync<PendingRow>(s.Command("""
-            SELECT closing_category_id AS "ClosingCategoryId", reason AS "Reason"
+            SELECT closing_category_id AS "ClosingCategoryId", reason AS "Reason", remove_tag_ids AS "RemoveTagIds"
               FROM mcm.case_closure_request WHERE id = @requestId AND case_id = @caseId AND decision IS NULL
             """, new { requestId, caseId }, ct))
             ?? throw new ChangeRefusedException("That request has already been decided.");
@@ -181,7 +188,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
         {
             if (status != "open")
                 throw new ChangeRefusedException("The case is already closed.");
-            await CloseAsync(s, caseId, pending.ClosingCategoryId, pending.Reason, ct);
+            await CloseAsync(s, caseId, pending.ClosingCategoryId, pending.Reason, pending.RemoveTagIds, ct);
         }
         await ClearClosureAlertsAsync(s, caseId, ct);
         await s.CommitAsync(ct);
@@ -215,8 +222,10 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
 
     // --- Helpers ---
 
-    private static async Task CloseAsync(DbSession s, Guid caseId, Guid closingCategoryId, string reason, CancellationToken ct)
+    /// <summary>Closes the case, removing the tags unticked at the closure review (CASE-23).</summary>
+    private static async Task CloseAsync(DbSession s, Guid caseId, Guid closingCategoryId, string reason, Guid[] removeTagIds, CancellationToken ct)
     {
+        await RemoveTagsAsync(s, caseId, removeTagIds, ct);
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.case_file
                SET status = 'closed', closed_at = now(), closing_category_id = @closingCategoryId, closure_reason = @reason
@@ -287,6 +296,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
     {
         public Guid ClosingCategoryId { get; set; }
         public string Reason { get; set; } = string.Empty;
+        public Guid[] RemoveTagIds { get; set; } = [];
     }
 
     private sealed class TagRow

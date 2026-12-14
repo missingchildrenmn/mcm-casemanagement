@@ -125,7 +125,7 @@ public sealed class CaseStatusTests
             var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
             Assert.IsTrue(c.IsOpen);
             Assert.IsNotNull(c.ClosureRequests.Pending);
-            Assert.AreEqual(keep, c.Tags.Current.Single().TagId, "Unticked tags are removed with the request (CASE-23).");
+            Assert.HasCount(2, c.Tags.Current, "Unticked tags are removed only when the case closes (CASE-23).");
             // One waiting request at a time; a case worker can't decide it.
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(caseId));
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
@@ -150,12 +150,14 @@ public sealed class CaseStatusTests
             c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
             Assert.IsNull(c.ClosureRequests.Pending);
             Assert.IsTrue(c.IsOpen);
+            Assert.HasCount(2, c.Tags.Current, "A declined request leaves the tags as they were.");
         }
 
         await using (var host = HostFor(await SignInAsync(editor)))
         {
             var close = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(caseId);
             close.Reason = "Located safe; report received.";
+            close.SetKeep(drop, false);
             close = await close.SaveAsync();
         }
         await using (var host = HostFor(await SignInAsync(director)))
@@ -167,6 +169,7 @@ public sealed class CaseStatusTests
             Assert.AreEqual(c.CurrentCategory, c.ClosingCategory, "The closing category defaulted to the current one (CASE-14).");
             Assert.AreEqual("Located safe; report received.", c.ClosureReason);
             Assert.AreEqual("closed", c.StatusHistory[^1].ToStatus);
+            Assert.AreEqual(keep, c.Tags.Current.Single().TagId, "The unticked tag went when the case closed (CASE-23).");
             // The tags reviewed at closure stay as they are (CASE-23).
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<AddCaseTagCommand>().PortalExecuteAsync(caseId, drop));
             // Every Director's alert about the request is done with once it is decided.

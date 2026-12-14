@@ -63,7 +63,7 @@ else
             }
             else
             {
-                <p class="small text-muted">Untick a tag to remove it before the case closes.</p>
+                <p class="small text-muted">Untick a tag to remove it when the case closes.</p>
                 @foreach (var t in m.Tags)
                 {
                     var id = "keep-" + t.TagId.ToString("N")[..8];

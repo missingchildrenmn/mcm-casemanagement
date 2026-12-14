@@ -651,12 +651,18 @@ else
             foreach (var added in chosen.Except(before).ToList())
             {
                 if (!await RunStatusAsync(() => AddTagPortal.PortalExecuteAsync(Id, added)))
+                {
                     tagError = statusError;
+                    statusError = null;
+                }
             }
             foreach (var removed in before.Except(chosen).ToList())
             {
                 if (!await RunStatusAsync(() => RemoveTagPortal.PortalExecuteAsync(Id, removed)))
+                {
                     tagError = statusError;
+                    statusError = null;
+                }
             }
         }
         finally

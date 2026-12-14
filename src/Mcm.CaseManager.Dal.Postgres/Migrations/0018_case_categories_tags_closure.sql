@@ -50,6 +50,8 @@ CREATE TABLE mcm.case_closure_request (
     requested_at         timestamptz NOT NULL DEFAULT now(),
     reason               text NOT NULL CHECK (btrim(reason) <> ''),
     closing_category_id  uuid NOT NULL REFERENCES mcm.case_category (id),
+    -- Tags the requester unticked at the closure review (CASE-23): removed when the case closes.
+    remove_tag_ids       uuid[] NOT NULL DEFAULT '{}',
     decision             text CHECK (decision IN ('approved', 'declined')),
     decided_by           uuid REFERENCES mcm.app_user (id),
     decided_at           timestamptz,

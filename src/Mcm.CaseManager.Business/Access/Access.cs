@@ -718,9 +718,14 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
 public partial class AlertList : ReadOnlyListBase<AlertList, AlertInfo>
 {
     [Fetch]
-    private async Task Fetch([Inject] IAccessDal dal, [Inject] IChildDataPortal<AlertInfo> childPortal)
+    private async Task Fetch([Inject] IAccessDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<AlertInfo> childPortal)
     {
         var rows = await dal.ListAlertsAsync();
+        // A case number shown on an alert is a view of that case.
+        Guid[] cases = [.. rows.Where(r => r.RecordType == "case" && r.RecordId is not null && r.RecordLabel is not null)
+            .Select(r => r.RecordId!.Value).Distinct()];
+        if (cases.Length > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: cases, Detail: "alerts"));
         using (LoadListMode)
         {
             foreach (var row in rows)
