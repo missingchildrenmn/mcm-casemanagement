@@ -158,6 +158,37 @@ public partial class PepCaseList : ReadOnlyListBase<PepCaseList, PepCaseInfo>
     }
 }
 
+/// <summary>A linked case closed or reopened (PEP-8): when only.</summary>
+[CslaImplementProperties]
+public partial class PepCaseStatusInfo : ReadOnlyBase<PepCaseStatusInfo>
+{
+    public partial Guid CaseId { get; private set; }
+    public partial DateTime ChangedAt { get; private set; }
+    public partial bool Closed { get; private set; }
+
+    [FetchChild]
+    private void FetchChild(PepCaseStatusData data)
+    {
+        LoadProperty(CaseIdProperty, data.CaseId);
+        LoadProperty(ChangedAtProperty, data.ChangedAt.UtcDateTime);
+        LoadProperty(ClosedProperty, data.Closed);
+    }
+}
+
+public partial class PepCaseStatusList : ReadOnlyListBase<PepCaseStatusList, PepCaseStatusInfo>
+{
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<PepCaseStatusData> rows, [Inject] IChildDataPortal<PepCaseStatusInfo> childPortal)
+    {
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
+}
+
 /// <summary>An inquiry or tip on the file.</summary>
 [CslaImplementProperties]
 public partial class PepInquiryInfo : ReadOnlyBase<PepInquiryInfo>
@@ -216,6 +247,9 @@ public partial class PepFile : ReadOnlyBase<PepFile>
     public partial PepCaseList Cases { get; private set; }
     public partial PepInquiryList Inquiries { get; private set; }
 
+    /// <summary>Closings and reopenings of the linked cases, for the timeline (PEP-8).</summary>
+    public partial PepCaseStatusList CaseStatusChanges { get; private set; }
+
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(PepFile), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
@@ -223,7 +257,7 @@ public partial class PepFile : ReadOnlyBase<PepFile>
     [Fetch]
     private async Task Fetch(Guid personId, [Inject] IPepDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<PepDesignationList> designationsPortal, [Inject] IChildDataPortal<PepCaseList> casesPortal,
-        [Inject] IChildDataPortal<PepInquiryList> inquiriesPortal)
+        [Inject] IChildDataPortal<PepInquiryList> inquiriesPortal, [Inject] IChildDataPortal<PepCaseStatusList> statusPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetFileAsync(personId);
@@ -240,6 +274,7 @@ public partial class PepFile : ReadOnlyBase<PepFile>
         LoadProperty(DesignationsProperty, await designationsPortal.FetchChildAsync(data.Designations));
         LoadProperty(CasesProperty, await casesPortal.FetchChildAsync(data.Cases));
         LoadProperty(InquiriesProperty, await inquiriesPortal.FetchChildAsync(data.Inquiries));
+        LoadProperty(CaseStatusChangesProperty, await statusPortal.FetchChildAsync(data.CaseStatusChanges));
         // PEP-9: the view is logged against the person, so it shows in their access report.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [personId], Detail: "pep file"));
         var lookedUp = data.Cases.Where(c => !c.CanOpen).Select(c => c.CaseId).ToArray();
@@ -287,8 +322,11 @@ public partial class PepList : ReadOnlyListBase<PepList, PepListInfo>
         => BusinessRules.AddRule(typeof(PepList), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.CaseWorker));
 
     [Fetch]
-    private async Task Fetch([Inject] IPepDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<PepListInfo> childPortal)
+    private async Task Fetch([Inject] IPepDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<PepListInfo> childPortal)
     {
+        // One session, so the read and its log share a request id.
+        await using var session = await sessions.BeginAsync();
         var rows = await dal.ListFilesAsync();
         using (LoadListMode)
         {
@@ -298,6 +336,7 @@ public partial class PepList : ReadOnlyListBase<PepList, PepListInfo>
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "person",
             RecordIds: [.. rows.Select(r => r.PersonId)], Detail: "pep list"));
+        await session.CommitAsync();
     }
 }
 

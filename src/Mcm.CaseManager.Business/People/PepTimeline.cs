@@ -10,7 +10,8 @@ public sealed record PepTimelineEntry(DateOnly On, string What, string? Href);
 /// <summary>
 /// PEP-8: the file's combined timeline, newest first, built only from what the file already shows
 /// this user (designations, linked cases opening and closing, inquiries, dated outside records,
-/// notes), so it reveals nothing the file doesn't. Undated outside records are left off.
+/// notes), so it reveals nothing the file doesn't. Undated outside records are left off. A case
+/// closed and reopened shows each change.
 /// </summary>
 public static class PepTimeline
 {
@@ -31,7 +32,11 @@ public static class PepTimeline
         {
             var href = c.CanOpen ? $"cases/{c.CaseId}" : null;
             Add(c.OpenedAt, $"Case {c.Number} opened", href);
-            if (c.ClosedAt is { } closed)
+            var changes = file.CaseStatusChanges.Where(h => h.CaseId == c.CaseId).ToList();
+            foreach (var h in changes)
+                Add(h.ChangedAt, h.Closed ? $"Case {c.Number} closed" : $"Case {c.Number} reopened", href);
+            // A case closed with no recorded change (imported) still shows its closing.
+            if (c.ClosedAt is { } closed && !changes.Any(h => h.Closed))
                 Add(closed, $"Case {c.Number} closed", href);
         }
         foreach (var i in file.Inquiries)

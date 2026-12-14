@@ -294,7 +294,12 @@ else
     @* PEP-8: everything above on one timeline, newest first. *@
     <section class="mb-4 pep-timeline">
         <h2 class="h5">Timeline</h2>
-        @{ var timeline = PepTimeline.Build(file, records, notes); }
+        @if (recordsError is not null || notesError is not null)
+        {
+            <p class="form-text text-warning-emphasis pep-timeline-partial">
+                @(recordsError is not null && notesError is not null ? "Outside records and notes" : recordsError is not null ? "Outside records" : "Notes") couldn't be loaded, so they aren't on it.
+            </p>
+        }
         @if (timeline.Count == 0)
         {
             <p class="text-muted">Nothing dated yet.</p>
@@ -331,6 +336,7 @@ else
     [Parameter] public Guid Id { get; set; }
 
     private PepFile? file;
+    private IReadOnlyList<PepTimelineEntry> timeline = [];
     private PepRecordList? records;
     private PepNoteList? notes;
     private string? notesError;
@@ -386,6 +392,8 @@ else
                 summary = null;
                 summaryError = UiMessages.For(ex, "The summary couldn't be loaded.");
             }
+            // Built once a load, not on every render (the summary box re-renders as you type).
+            timeline = PepTimeline.Build(file, records, notes);
         }
         catch (DataPortalException ex)
         {

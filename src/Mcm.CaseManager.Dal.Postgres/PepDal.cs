@@ -101,13 +101,23 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
              GROUP BY i.id, i.number, t.name, i.received_at
              ORDER BY i.received_at DESC
             """, args, ct));
+        // PEP-8: each closing and reopening of those cases, for the timeline (dates only).
+        var caseIds = cases.Select(c => c.CaseId).ToArray();
+        var changes = await s.Connection.QueryAsync<StatusRow2>(s.Command("""
+            SELECT h.case_id AS "CaseId", h.changed_at AS "ChangedAt", h.to_status = 'closed' AS "Closed"
+              FROM mcm.case_status_history h
+             WHERE h.case_id = ANY(@caseIds)
+               AND (h.to_status = 'closed' OR (h.to_status = 'open' AND h.from_status = 'closed'))
+             ORDER BY h.changed_at
+            """, new { caseIds }, ct));
         await s.CommitAsync(ct);
         return new PepFileData(personId, head.Name, head.Full, head.IsOpen,
             [.. designations.Select(d => new PepDesignationData(Utc(d.DesignatedAt), d.DesignatedBy, d.Reason,
                 d.ClosedAt is { } c ? Utc(c) : null, d.ClosedBy, d.CloseReason))],
             [.. cases.Select(c => new PepCaseData(c.CaseId, c.Number, c.Category, c.IsOpen, c.Lead, c.Roles, c.CanOpen,
                 Utc(c.OpenedAt), c.ClosedAt is { } closed ? Utc(closed) : null))],
-            [.. inquiries.Select(i => new PepInquiryData(i.InquiryId, i.Number, i.Type, Utc(i.ReceivedAt), i.Role))]);
+            [.. inquiries.Select(i => new PepInquiryData(i.InquiryId, i.Number, i.Type, Utc(i.ReceivedAt), i.Role))],
+            [.. changes.Select(c => new PepCaseStatusData(c.CaseId, Utc(c.ChangedAt), c.Closed))]);
     }
 
     public async Task<IReadOnlyList<PepListData>> ListFilesAsync(CancellationToken ct = default)
@@ -250,6 +260,13 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
         public bool CanOpen { get; set; }
         public DateTime OpenedAt { get; set; }
         public DateTime? ClosedAt { get; set; }
+    }
+
+    private sealed class StatusRow2
+    {
+        public Guid CaseId { get; set; }
+        public DateTime ChangedAt { get; set; }
+        public bool Closed { get; set; }
     }
 
     private sealed class ListRow

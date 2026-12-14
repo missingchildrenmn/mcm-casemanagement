@@ -173,6 +173,16 @@ public sealed class PepTests
             "SELECT count(*) FROM audit.access_log WHERE user_id = @leadA AND action = 'search' AND detail = 'pep list' AND @pep = ANY(record_ids)",
             new { leadA, pep }), "PEP-9: the list is logged, naming the person.");
 
+        // A closing and reopening of case A, on the timeline as two lines.
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.case_status_history (case_id, from_status, to_status, changed_at)
+                VALUES (@caseA, 'open', 'closed', now() - interval '2 days'), (@caseA, 'closed', 'open', now() - interval '1 day')
+                """, new { caseA }));
+            await s.CommitAsync();
+        }
+
         // PEP-8: the combined timeline, from what the file shows.
         await using (var host = HostFor(await SignInAsync(leadA)))
         {
@@ -182,6 +192,8 @@ public sealed class PepTests
             Assert.AreEqual($"cases/{caseA}", timeline.Single(e => e.What == $"Case {numberA} opened").Href);
             Assert.AreEqual(1, timeline.Count(e => e.What.StartsWith("Case ", StringComparison.Ordinal) && e.Href is null), "The other case shows, with no link.");
             Assert.IsTrue(timeline.SequenceEqual(timeline.OrderByDescending(e => e.On)), "Newest first.");
+            Assert.AreEqual(1, timeline.Count(e => e.What == $"Case {numberA} closed"));
+            Assert.AreEqual(1, timeline.Count(e => e.What == $"Case {numberA} reopened"));
         }
 
         // Closed: still on the Directors' list, off the worker's.
