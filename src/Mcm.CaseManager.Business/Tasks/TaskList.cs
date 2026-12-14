@@ -81,7 +81,8 @@ public partial class TaskList : ReadOnlyListBase<TaskList, TaskInfo>
         IsReadOnly = true;
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(
-                AccessAction.Search, RecordType: "task", RecordIds: [.. rows.Select(r => r.Id)], CaseId: record?.CaseId,
+                AccessAction.Search, RecordType: "task", RecordIds: [.. rows.Select(r => r.Id)],
+                CaseId: record?.CaseId ?? (record?.Kind == RecordRef.Referral ? rows.Select(r => r.Record?.CaseId).FirstOrDefault(c => c is not null) : null),
                 Detail: record is null ? $"task list: {kind}" : $"task list: {kind} {record.Kind} {record.Id}"));
     }
 }

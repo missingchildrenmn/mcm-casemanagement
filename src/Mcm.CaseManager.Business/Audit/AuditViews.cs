@@ -429,8 +429,7 @@ public static class AuditText
         ["contact_person_id"] = "Contact",
         ["referral_id"] = "Referral",
         ["referred_on"] = "Date referred",
-        ["from_status"] = "From",
-        ["to_status"] = "To",
+
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>

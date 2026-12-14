@@ -116,7 +116,7 @@ public partial class ReferralEdit : BusinessBase<ReferralEdit>
     /// <summary>A new referral from a case or inquiry the user may edit; checked again on save.</summary>
     [Create]
     private async Task Create(string kind, Guid id, [Inject] IReferralDal dal, [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal,
-        [Inject] IChildDataPortal<ReferralStatusList> historyPortal)
+        [Inject] IChildDataPortal<ReferralStatusList> historyPortal, [Inject] IAuditDal audit)
     {
         var record = kind switch
         {
@@ -126,6 +126,9 @@ public partial class ReferralEdit : BusinessBase<ReferralEdit>
         var parent = await dal.GetParentAsync(record);
         if (parent is not { CanEdit: true })
             throw new RecordNotFoundException("That record doesn't exist, or you can't add referrals to it.");
+        // The new-referral screen shows the case's or inquiry's number.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
+            CaseId: record.CaseId, Detail: "new referral"));
         LoadProperty(CaseIdProperty, record.CaseId);
         LoadProperty(InquiryIdProperty, record.InquiryId);
         LoadProperty(ParentNumberProperty, parent.Value.Number);

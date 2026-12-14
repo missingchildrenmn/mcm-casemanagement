@@ -45,7 +45,8 @@ internal static class SyntheticReferrals
             """, transaction: tx, cancellationToken: ct))).ToList();
 
         var count = 0;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-6));
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")));
         for (var i = 0; i < cases.Count; i += 2)
         {
             var (caseId, opened, lead) = cases[i];
@@ -72,6 +73,8 @@ internal static class SyntheticReferrals
                 lead,
             }, tx, cancellationToken: ct));
             var sentAt = referredOn.ToDateTime(new TimeOnly(15, 0), DateTimeKind.Utc);
+            if (sentAt > now.AddMinutes(-30))
+                sentAt = now.AddMinutes(-30);
             await connection.ExecuteAsync(new CommandDefinition("""
                 INSERT INTO mcm.referral_status_history (referral_id, from_status, to_status, changed_at, changed_by)
                 VALUES (@id, NULL, 'sent', @sentAt, @lead)
@@ -79,8 +82,8 @@ internal static class SyntheticReferrals
             if (status != "sent")
             {
                 var changedAt = sentAt.AddDays(random.Int(1, 5));
-                if (changedAt > DateTime.UtcNow)
-                    changedAt = DateTime.UtcNow.AddMinutes(-5);
+                if (changedAt > now.AddMinutes(-5))
+                    changedAt = now.AddMinutes(-5);
                 await connection.ExecuteAsync(new CommandDefinition("""
                     INSERT INTO mcm.referral_status_history (referral_id, from_status, to_status, note, changed_at, changed_by)
                     VALUES (@id, 'sent', @status, @note, @changedAt, @lead)

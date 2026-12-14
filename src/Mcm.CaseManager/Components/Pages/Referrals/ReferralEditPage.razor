@@ -203,19 +203,24 @@ else
         var model = vm.Model;
         if (model is null || model.OrganizationId == contactsFor)
             return;
-        contactsFor = model.OrganizationId;
+        var requested = model.OrganizationId;
+        contactsFor = requested;
         contacts = null;
-        if (Guid.TryParse(model.OrganizationId, out var organizationId))
+        if (Guid.TryParse(requested, out var organizationId))
         {
+            ReferralContactList? loaded = null;
             try
             {
-                contacts = await ContactPortal.PortalFetchAsync(organizationId, model.IsNew ? Guid.Empty : model.Id);
+                loaded = await ContactPortal.PortalFetchAsync(organizationId, model.IsNew ? Guid.Empty : model.Id);
             }
             catch (DataPortalException)
             {
                 // The contact is optional: the rest of the form still works without the choices.
-                contacts = null;
             }
+            // The organization changed again while this loaded: the later load fills the list.
+            if (contactsFor != requested)
+                return;
+            contacts = loaded;
         }
         // Only a list that loaded tells who isn't there; with no organization, nobody is.
         var gone = string.IsNullOrEmpty(model.OrganizationId)

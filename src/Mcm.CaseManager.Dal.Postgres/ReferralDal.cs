@@ -139,7 +139,8 @@ public sealed class ReferralDal(DbSessionFactory sessions) : IReferralDal
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT p.id AS "Id",
                    coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
-                       || coalesce(', ' || nullif(string_agg(DISTINCT o.title, '; '), ''), '') AS "Name",
+                       || coalesce(', ' || nullif(string_agg(DISTINCT o.title, '; ')
+                                                      FILTER (WHERE o.to_on IS NULL OR o.to_on >= mcm.local_today()), ''), '') AS "Name",
                    NULL::text AS "Code"
               FROM mcm.person p
               JOIN mcm.person_organization o ON o.person_id = p.id AND o.organization_id = @organizationId
