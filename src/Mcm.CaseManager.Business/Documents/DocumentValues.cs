@@ -11,7 +11,7 @@ public static class DocumentValues
     /// training, screening or reference (certificate copies, results and letters).
     /// </summary>
     public static string CheckKind(string kind)
-        => Dal.RecordRef.IsTeamKind(kind) ? kind : Tasks.TaskValues.CheckKind(kind);
+        => Dal.RecordRef.IsTeamKind(kind) ? kind : Tasks.TaskValues.CheckLinkKind(kind);
 
     public static readonly IReadOnlyList<(string Value, string Display)> Classifications =
     [

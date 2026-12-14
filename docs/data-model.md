@@ -496,8 +496,17 @@ keeps the earlier text. Visibility follows the activity's inquiry or case (`mcm.
 team member or outside interpreter). For type "passed to agency" (TIP-3): organization,
 contact person (optional), method, agency reference number.
 
-**referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
-task.
+**referral** (built in stage 9): case or inquiry (exactly one), organization, contact person
+(optional: someone connected to the organization, PRO-2), referred on (a date), reason, status
+(sent, accepted, declined, completed), outcome, recorded by. Seen and changed with its case or
+inquiry (`mcm.can_see_referral`, `mcm.can_edit_referral`); never deleted. Every status change
+is kept in **referral_status_history** (from, to, note, who, when). A follow-up task (REF-2) is
+a task on the referral's case or inquiry with `task.referral_id` set; a trigger keeps the two
+in step.
+
+A professional's record counts their contacts (PRO-2, PRO-4) from what is recorded, over what
+the reader may see: the cases they take part in (`case_participant`), the referrals they were the
+contact for, and the activities they interpreted at, with the first and last dates.
 
 Access to tips (TIP-5 to TIP-8, TIP-12): an inquiry of the tip type is visible to Directors
 always; to the intake team while `now() < inquiry.recorded_at + intake window` (a setting,
@@ -523,7 +532,7 @@ cases a user isn't assigned to. Attaching and detaching are inserts and deletes 
 log records them. Inserting a second `tip_case` row for cases that aren't related adds the pair
 to the possible-connections review (TIP-13, LINK-3).
 
-**task** (built in stage 4: linked to a person, inquiry or case; referral and publicity links come with those stages): title, owner, due at, priority, status, linked record (person, inquiry, case,
+**task** (built in stage 4: linked to a person, inquiry or case; the publicity link came in stage 8 and the referral link in stage 9, each alongside the case or inquiry): title, owner, due at, priority, status, linked record (person, inquiry, case,
 referral or publicity), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 

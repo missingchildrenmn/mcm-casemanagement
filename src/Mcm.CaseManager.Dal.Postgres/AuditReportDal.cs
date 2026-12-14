@@ -24,6 +24,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Case] = new("mcm.case_file", "mcm.can_see_case", "case_id",
             ["mcm.case_status_history", "mcm.case_assignment", "mcm.intake", "mcm.case_participant", "mcm.external_reference", "mcm.missing_person_profile", "mcm.case_tag",
              "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link"]),
+        [HistoryKinds.Referral] = new("mcm.referral", "mcm.can_see_referral", "referral_id", ["mcm.referral_status_history"]),
     };
 
     /// <summary>
@@ -214,22 +215,24 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
             throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
-        // or a case its activities, tasks and files; for a person their tasks and files; for a case
+        // or a case its activities, referrals, tasks and files; for a person their tasks and files; for a case
         // also the files on its consent forms and publicity.
         // From the change log as well as the current tables, so something unlinked or moved
         // later still counts: every row's insert entry holds the record it was made under.
         var column = kind switch { HistoryKinds.Inquiry => "inquiry_id", HistoryKinds.Case => "case_id", _ => "person_id" };
         var related = $"""
             UNION SELECT x.table_name, x.record_id FROM audit.change_log x
-             WHERE x.table_name IN ('mcm.activity', 'mcm.task') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+             WHERE x.table_name IN ('mcm.activity', 'mcm.task', 'mcm.referral') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
             UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
             UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
             UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
             """ + kind switch
             {
-                HistoryKinds.Inquiry => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id",
-                HistoryKinds.Case => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.case_id = @id" + CaseRecordFilesSql,
+                HistoryKinds.Inquiry => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id"
+                    + "\nUNION SELECT 'mcm.referral', r.id FROM mcm.referral r WHERE r.inquiry_id = @id",
+                HistoryKinds.Case => "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.case_id = @id"
+                    + "\nUNION SELECT 'mcm.referral', r.id FROM mcm.referral r WHERE r.case_id = @id" + CaseRecordFilesSql,
                 _ => TeamFilesSql,
             };
         var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""

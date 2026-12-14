@@ -77,7 +77,18 @@ public sealed record WorkContactData(Guid PersonOrganizationId, string Kind, str
 public sealed record PersonProfessionalData(
     IReadOnlyList<PersonOrganizationData> Connections,
     IReadOnlyList<ProfessionalNoteData> Notes,
-    bool CanEdit);
+    bool CanEdit,
+    ProfessionalContactsData Contacts);
+
+/// <summary>
+/// A professional's contacts (PRO-2, PRO-4), counted from what is already recorded and only over
+/// what the user may see: the cases they take part in, the referrals they were the contact for,
+/// and the activities they interpreted at; with the first and last dates.
+/// </summary>
+public sealed record ProfessionalContactsData(int Cases, int Referrals, int Activities, DateOnly? First, DateOnly? Last)
+{
+    public int Total => Cases + Referrals + Activities;
+}
 
 public sealed record DirectoryEntryData(
     Guid PersonId,

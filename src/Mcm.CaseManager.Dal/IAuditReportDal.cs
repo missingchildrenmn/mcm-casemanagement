@@ -50,8 +50,9 @@ public static class HistoryKinds
     public const string Task = "task";
     public const string Document = "document";
     public const string Case = "case";
+    public const string Referral = "referral";
 
-    public static readonly IReadOnlyList<string> All = [Person, Inquiry, Activity, Task, Document, Case];
+    public static readonly IReadOnlyList<string> All = [Person, Inquiry, Activity, Task, Document, Case, Referral];
 
     public static string Check(string kind)
         => All.Contains(kind) ? kind : throw new ArgumentException("That kind of record has no history.", nameof(kind));

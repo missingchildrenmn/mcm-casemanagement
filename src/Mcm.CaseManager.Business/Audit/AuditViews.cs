@@ -337,6 +337,8 @@ public static class AuditText
         ["mcm.inquiry_help_request"] = "help request details",
         ["mcm.inquiry_tip"] = "tip details",
         ["mcm.activity"] = "activity",
+        ["mcm.referral"] = "referral",
+        ["mcm.referral_status_history"] = "referral status",
         ["mcm.task"] = "task",
         ["mcm.document"] = "file",
         ["mcm.document_link"] = "file link",
@@ -424,6 +426,10 @@ public static class AuditText
         ["interpreter_name"] = "Interpreter (outside)",
         ["from_on"] = "From",
         ["to_on"] = "To",
+        ["contact_person_id"] = "Contact",
+        ["referred_on"] = "Date referred",
+        ["from_status"] = "From",
+        ["to_status"] = "To",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>
@@ -468,6 +474,7 @@ public static class HistoryText
         HistoryKinds.Inquiry => "inquiry_id",
         HistoryKinds.Document => "document_id",
         HistoryKinds.Case => "case_id",
+        HistoryKinds.Referral => "referral_id",
         _ => null,
     };
 
