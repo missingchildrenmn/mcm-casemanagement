@@ -59,7 +59,11 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
     {
         ArgumentNullException.ThrowIfNull(task);
         await using var s = await sessions.BeginAsync(ct);
-        await EnsureOwnerAsync(s, task.OwnerUserId, ct);
+        // Only a new owner is checked, so a task of someone who has left can still be finished.
+        var currentOwner = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
+            "SELECT owner_user_id FROM mcm.task WHERE id = @Id", new { task.Id }, ct));
+        if (currentOwner != task.OwnerUserId)
+            await EnsureOwnerAsync(s, task.OwnerUserId, ct);
         // The linked record never changes. Completion is stamped when the status leaves "open"
         // and cleared when it goes back.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""

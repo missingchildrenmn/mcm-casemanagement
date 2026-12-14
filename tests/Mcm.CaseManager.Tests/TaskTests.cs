@@ -165,4 +165,27 @@ public sealed class TaskTests
         Assert.IsGreaterThan(0L, await connection.ExecuteScalarAsync<long>(
             "SELECT count(*) FROM audit.access_log WHERE record_type = 'task' AND @id = ANY(record_ids) AND action = 'view'", new { id }));
     }
+
+    /// <summary>A task of someone who is no longer active can still be finished without reassigning it.</summary>
+    [TestMethod]
+    public async Task ATaskOfSomeoneWhoLeftCanStillBeFinished()
+    {
+        var leaver = await TestData.CreateUserAsync("intake");
+        var director = await TestData.CreateUserAsync("director");
+        Guid id;
+        await using (var host = HostFor(await SignInAsync(leaver)))
+        {
+            var task = await host.GetDataPortal<TaskEdit>().PortalCreateAsync();
+            task.Title = "Unfinished";
+            id = (await task.SaveAsync()).Id;
+        }
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+            await owner.ExecuteAsync("UPDATE mcm.app_user SET status = 'disabled' WHERE id = @leaver", new { leaver });
+
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var stored = await directorHost.GetDataPortal<TaskEdit>().PortalFetchAsync(id);
+        stored.Complete("Closed after they left");
+        stored = await stored.SaveAsync();
+        Assert.AreEqual(TaskValues.StatusDone, stored.Status);
+    }
 }

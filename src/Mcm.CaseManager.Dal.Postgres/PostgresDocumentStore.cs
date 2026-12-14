@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Data;
 using System.Security.Cryptography;
 using Mcm.CaseManager.Dal;
 using Npgsql;
@@ -58,27 +57,40 @@ public sealed class PostgresDocumentStore(DbSessionFactory sessions) : IDocument
         }
     }
 
+    /// <summary>
+    /// Reads one chunk per short transaction and writes it after that transaction ends, so a
+    /// slow reader never holds a connection or a transaction open. (Inside an open session, the
+    /// reads join it instead.)
+    /// </summary>
     public async Task<bool> CopyToAsync(Guid documentId, Stream destination, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        await using var s = await sessions.BeginAsync(ct);
-        await using var command = new NpgsqlCommand(
-            "SELECT data FROM mcm.document_chunk WHERE document_id = @id ORDER BY seq", s.Connection, s.Transaction);
-        command.Parameters.AddWithValue("id", documentId);
-        var any = false;
-        await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct))
+        int count;
+        await using (var s = await sessions.BeginAsync(ct))
         {
-            while (await reader.ReadAsync(ct))
-            {
-                any = true;
-                await using var bytes = await reader.GetStreamAsync(0, ct);
-                await bytes.CopyToAsync(destination, ct);
-            }
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*)::int FROM mcm.document_chunk WHERE document_id = @id", s.Connection, s.Transaction);
+            command.Parameters.AddWithValue("id", documentId);
+            count = (int)(await command.ExecuteScalarAsync(ct) ?? 0);
+            await s.CommitAsync(ct);
         }
-        await s.CommitAsync(ct);
-        return any;
+        for (var seq = 0; seq < count; seq++)
+        {
+            byte[] data;
+            await using (var s = await sessions.BeginAsync(ct))
+            {
+                await using var command = new NpgsqlCommand(
+                    "SELECT data FROM mcm.document_chunk WHERE document_id = @id AND seq = @seq", s.Connection, s.Transaction);
+                command.Parameters.AddWithValue("id", documentId);
+                command.Parameters.AddWithValue("seq", seq);
+                data = await command.ExecuteScalarAsync(ct) as byte[]
+                    ?? throw new InvalidOperationException($"Document {documentId} is missing chunk {seq}.");
+                await s.CommitAsync(ct);
+            }
+            await destination.WriteAsync(data, ct);
+        }
+        return count > 0;
     }
-
     /// <summary>Reads until the buffer is full or the stream ends.</summary>
     private static async Task<int> FillAsync(Stream content, byte[] buffer, CancellationToken ct)
     {

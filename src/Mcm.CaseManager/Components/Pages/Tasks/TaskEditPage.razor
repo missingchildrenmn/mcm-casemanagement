@@ -50,7 +50,7 @@ else
         </div>
     }
 
-    <form class="task-form" @onsubmit="SaveAsync">
+    <form class="task-form" @onsubmit="SubmitAsync">
         <TextField Property="vm.GetPropertyInfo(() => t.Title)" Hint="Say what to do, without names or case details if you can: it may appear in reminders later." />
         <div class="row g-3">
             <LookupField Class="col-md-5" Property="vm.GetPropertyInfo(() => t.OwnerUserId)" Items="users" CurrentName="@t.OwnerName" />
@@ -101,6 +101,8 @@ else
 
     [SupplyParameterFromQuery(Name = "record")] public Guid? Record { get; set; }
 
+    private Task SubmitAsync() => SaveAsync();
+
     private LookupList? users;
     private string? loadError;
     private string? saveError;
@@ -141,40 +143,66 @@ else
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
     }
 
-    private async Task FinishAsync(bool done)
+    private Task FinishAsync(bool done) => ChangeStatusAsync(task =>
     {
-        if (vm.Model is null)
-            return;
         if (done)
-            vm.Model.Complete(note);
+            task.Complete(note);
         else
-            vm.Model.Cancel(note);
-        await SaveAsync();
-    }
+            task.Cancel(note);
+    });
 
-    private async Task ReopenAsync()
-    {
-        vm.Model?.Reopen();
-        await SaveAsync();
-    }
+    private Task ReopenAsync() => ChangeStatusAsync(task => task.Reopen());
 
-    private async Task SaveAsync()
+    /// <summary>Changes the status and saves; if it can't be saved, the status goes back as it was.</summary>
+    private async Task ChangeStatusAsync(Action<TaskEdit> change)
     {
-        if (vm.Model is null || saving || !vm.Model.IsSavable)
+        if (vm.Model is not { } task || saving)
             return;
+        if (!task.IsValid)
+        {
+            saveError = "Fix the items marked in red first.";
+            return;
+        }
+        var (status, completionNote) = (task.Status, task.CompletionNote);
+        change(task);
+        if (!await SaveAsync() && vm.Model is { } unsaved)
+        {
+            if (status == TaskValues.StatusOpen)
+                unsaved.Reopen();
+            else if (status == TaskValues.StatusDone)
+                unsaved.Complete(completionNote);
+            else
+                unsaved.Cancel(completionNote);
+        }
+    }
+
+    /// <summary>Saves and goes back; false (with a message) if it wasn't saved.</summary>
+    private async Task<bool> SaveAsync()
+    {
+        if (vm.Model is null || saving)
+            return false;
+        if (!vm.Model.IsSavable)
+        {
+            saveError = vm.Model.IsValid ? null : "Fix the items marked in red first.";
+            return false;
+        }
         saving = true;
         saveError = null;
         try
         {
             await vm.SaveAsync();
             if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+            {
                 Navigation.NavigateTo(BackUrl);
-            else
-                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+                return true;
+            }
+            saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            return false;
         }
         catch (DataPortalException ex)
         {
             saveError = UiMessages.For(ex);
+            return false;
         }
         finally
         {

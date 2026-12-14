@@ -164,8 +164,9 @@ else
             {
                 email = await Files.ReadEmailAsync(Id, user);
             }
-            catch (DataPortalException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // No preview; the rest of the page still works.
                 email = null;
             }
             emailLoaded = true;

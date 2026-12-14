@@ -19,24 +19,38 @@ public sealed class DocumentFiles(IDocumentDal dal, IAuditDal audit)
     public static bool CanDownload(ClaimsPrincipal user) => McmPermissions.Has(user, McmPermissions.Download);
 
     /// <summary>
-    /// Checks that <paramref name="user"/> may open the file this way and logs it. Returns the
-    /// document, or null (after logging the refusal) if it isn't visible or the download isn't allowed.
+    /// Checks that <paramref name="user"/> may open the file this way and logs what happened:
+    /// a view or download when allowed, an access-denied entry when not. Nothing is logged as
+    /// viewed unless it is about to be sent.
     /// </summary>
-    public async Task<DocumentData?> OpenAsync(Guid documentId, bool download, ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<(DocumentData? Document, FileOpenResult Result)> OpenAsync(
+        Guid documentId, FileUse use, ClaimsPrincipal user, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(user);
         var document = await dal.GetAsync(documentId, ct);
-        if (document is null || (download && !CanDownload(user)))
+        var result = document is null ? FileOpenResult.NotFound
+            : use == FileUse.Download && !CanDownload(user) ? FileOpenResult.DownloadNotAllowed
+            : use == FileUse.ViewInBrowser && !DocumentValues.IsShownInline(document.ContentType) ? FileOpenResult.NotViewable
+            : use == FileUse.EmailPreview && (!DocumentValues.IsEmail(document.ContentType) || document.SizeBytes > MaxEmailPreviewBytes)
+                ? FileOpenResult.NotViewable
+            : FileOpenResult.Ok;
+        switch (result)
         {
-            await audit.WriteAccessAsync(new AccessLogEntry(
-                AccessAction.AccessDenied, RecordType: "document", RecordIds: [documentId],
-                Detail: document is null ? "file: not found or not visible" : "download without the Download permission"), ct);
-            return null;
+            case FileOpenResult.NotFound:
+                await audit.WriteAccessAsync(new AccessLogEntry(
+                    AccessAction.AccessDenied, RecordType: "document", RecordIds: [documentId], Detail: "file: not found or not visible"), ct);
+                break;
+            case FileOpenResult.DownloadNotAllowed:
+                await audit.WriteAccessAsync(new AccessLogEntry(
+                    AccessAction.AccessDenied, RecordType: "document", RecordIds: [documentId], Detail: "download without the Download permission"), ct);
+                break;
+            case FileOpenResult.Ok:
+                await audit.WriteAccessAsync(new AccessLogEntry(
+                    use == FileUse.Download ? AccessAction.Download : AccessAction.ViewFile, RecordType: "document", RecordIds: [documentId],
+                    CaseId: document!.Links.Select(l => l.Record.CaseId).FirstOrDefault(c => c is not null)), ct);
+                break;
         }
-        await audit.WriteAccessAsync(new AccessLogEntry(
-            download ? AccessAction.Download : AccessAction.ViewFile, RecordType: "document", RecordIds: [documentId],
-            CaseId: document.Links.Select(l => l.Record.CaseId).FirstOrDefault(c => c is not null)), ct);
-        return document;
+        return (result == FileOpenResult.Ok ? document : null, result);
     }
 
     /// <summary>Copies a document's bytes; call <see cref="OpenAsync"/> first.</summary>
@@ -50,8 +64,8 @@ public sealed class DocumentFiles(IDocumentDal dal, IAuditDal audit)
     /// </summary>
     public async Task<EmailPreview?> ReadEmailAsync(Guid documentId, ClaimsPrincipal user, CancellationToken ct = default)
     {
-        var document = await OpenAsync(documentId, download: false, user, ct);
-        if (document is null || !DocumentValues.IsEmail(document.ContentType) || document.SizeBytes > MaxEmailPreviewBytes)
+        var (document, _) = await OpenAsync(documentId, FileUse.EmailPreview, user, ct);
+        if (document is null)
             return null;
         using var buffer = new MemoryStream();
         if (!await CopyToAsync(documentId, buffer, ct))
@@ -63,14 +77,13 @@ public sealed class DocumentFiles(IDocumentDal dal, IAuditDal audit)
                 ? ReadMsg(buffer)
                 : await ReadEmlAsync(buffer, ct);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException
-                                       or ArgumentException or InvalidOperationException or NullReferenceException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // A damaged or unusual file: no preview, but it can still be downloaded.
+            // A damaged or mislabelled file (the readers throw their own exception types): no
+            // preview, but it can still be downloaded.
             return null;
         }
     }
-
     private static async Task<EmailPreview> ReadEmlAsync(Stream stream, CancellationToken ct)
     {
         var message = await MimeMessage.LoadAsync(stream, ct);
@@ -131,3 +144,24 @@ public sealed record EmailPreview(
     IReadOnlyList<EmailAttachment> Attachments);
 
 public sealed record EmailAttachment(string FileName, long? SizeBytes);
+
+/// <summary>How a file is being opened.</summary>
+public enum FileUse
+{
+    /// <summary>Shown by the browser itself (images, PDF, plain text).</summary>
+    ViewInBrowser,
+
+    /// <summary>An email file read and shown as text on the document's page.</summary>
+    EmailPreview,
+
+    /// <summary>Saved to the device: needs the Download permission (DOC-3).</summary>
+    Download,
+}
+
+public enum FileOpenResult
+{
+    Ok,
+    NotFound,
+    DownloadNotAllowed,
+    NotViewable,
+}

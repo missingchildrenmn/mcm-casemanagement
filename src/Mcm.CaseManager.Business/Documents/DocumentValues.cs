@@ -20,7 +20,10 @@ public static class DocumentValues
     {
         ".exe", ".dll", ".com", ".bat", ".cmd", ".msi", ".msp", ".scr", ".pif", ".cpl", ".ps1", ".psm1",
         ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".sh", ".app", ".lnk", ".reg",
-        ".apk", ".dmg", ".pkg", ".iso", ".html", ".htm", ".svg", ".xhtml",
+        ".apk", ".dmg", ".pkg", ".iso", ".html", ".htm", ".svg", ".xhtml", ".xht", ".shtml", ".mht", ".mhtml",
+        ".py", ".pyw", ".rb", ".pl", ".php", ".vb", ".wsc", ".msc", ".ps1xml", ".psd1", ".appx", ".msix",
+        ".appxbundle", ".msixbundle", ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam",
+        ".sldm", ".deb", ".rpm", ".run", ".bin", ".gadget", ".inf", ".application",
     };
 
     /// <summary>

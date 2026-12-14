@@ -155,13 +155,17 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
 
     public async Task<bool> CopyContentToAsync(Guid documentId, Stream destination, CancellationToken ct = default)
     {
-        await using var s = await sessions.BeginAsync(ct);
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT mcm.can_see_document(@userId, @documentId)", new { userId = s.UserId, documentId }, ct)))
-            return false;
-        var found = await store.CopyToAsync(documentId, destination, ct);
-        await s.CommitAsync(ct);
-        return found;
+        // The check is its own short transaction: the copy, which may wait on a slow client,
+        // must not hold a transaction open (the store reads one chunk per transaction).
+        await using (var s = await sessions.BeginAsync(ct))
+        {
+            var visible = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_see_document(@userId, @documentId)", new { userId = s.UserId, documentId }, ct));
+            await s.CommitAsync(ct);
+            if (!visible)
+                return false;
+        }
+        return await store.CopyToAsync(documentId, destination, ct);
     }
 
     public async Task<long> GetMaxUploadBytesAsync(CancellationToken ct = default)

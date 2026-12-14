@@ -183,9 +183,9 @@ public sealed class DocumentTests
         }
 
         var plainPrincipal = await SignInAsync(plain);
-        Assert.IsNotNull(await FilesFor(plain).OpenAsync(documentId, download: false, plainPrincipal));
-        Assert.IsNull(await FilesFor(plain).OpenAsync(documentId, download: true, plainPrincipal));
-        Assert.IsNotNull(await FilesFor(downloader).OpenAsync(documentId, download: true, await SignInAsync(downloader)));
+        Assert.AreEqual(FileOpenResult.Ok, (await FilesFor(plain).OpenAsync(documentId, FileUse.ViewInBrowser, plainPrincipal)).Result);
+        Assert.AreEqual(FileOpenResult.DownloadNotAllowed, (await FilesFor(plain).OpenAsync(documentId, FileUse.Download, plainPrincipal)).Result);
+        Assert.AreEqual(FileOpenResult.Ok, (await FilesFor(downloader).OpenAsync(documentId, FileUse.Download, await SignInAsync(downloader))).Result);
 
         await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
         var actions = (await connection.QueryAsync<(Guid User, string Action)>(
@@ -254,5 +254,38 @@ public sealed class DocumentTests
         Assert.AreEqual("Corrected", fetched.Description);
         Assert.AreEqual(DocumentValues.Sensitive, fetched.Classification);
         Assert.AreEqual(hash, fetched.Sha256);
+    }
+
+    /// <summary>A file that only claims to be an email shows no preview, and doesn't break the page.</summary>
+    [TestMethod]
+    public async Task ADamagedEmailFileHasNoPreview()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        Guid documentId;
+        await using (var host = HostFor(await SignInAsync(intake)))
+            documentId = (await UploadAsync(host, intake, RecordRef.Inquiry, await NewInquiryAsync(host), "renamed.msg",
+                Encoding.UTF8.GetBytes("not an Outlook file"))).Id;
+        var sessions = TestDatabase.SessionsFor(intake);
+        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+            new AuditDal(sessions, new FixedUserContext(intake, null), TestDatabase.AppDataSource));
+        Assert.IsNull(await files.ReadEmailAsync(documentId, await SignInAsync(intake)));
+    }
+
+    /// <summary>Only types the browser shows safely are served inline; nothing is logged as viewed otherwise.</summary>
+    [TestMethod]
+    public async Task OtherTypesAreNotShownInTheBrowser()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        Guid documentId;
+        await using (var host = HostFor(await SignInAsync(intake)))
+            documentId = (await UploadAsync(host, intake, RecordRef.Inquiry, await NewInquiryAsync(host), "report.docx", [1, 2, 3])).Id;
+        var sessions = TestDatabase.SessionsFor(intake);
+        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+            new AuditDal(sessions, new FixedUserContext(intake, null), TestDatabase.AppDataSource));
+        Assert.AreEqual(FileOpenResult.NotViewable, (await files.OpenAsync(documentId, FileUse.ViewInBrowser, await SignInAsync(intake))).Result);
+
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM audit.access_log WHERE action = 'view-file' AND @documentId = ANY(record_ids)", new { documentId }));
     }
 }
