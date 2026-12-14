@@ -237,7 +237,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             SELECT {SearchColumns} FROM (
                 ({AccessRowsSql}, ids
                   -- For a case, also what was logged against it: lookups, exports, denied attempts.
-                  WHERE (a.record_ids && ids.all_ids OR (@isCase AND a.case_id = @id)) AND (@user::uuid IS NULL OR a.user_id = @user)
+                  WHERE ({(kind == HistoryKinds.Case ? "a.record_ids && ids.all_ids OR a.case_id = @id" : "a.record_ids && ids.all_ids")})
+                    AND (@user::uuid IS NULL OR a.user_id = @user)
                     AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to))
                 UNION ALL
                 ({ChangeRowsSql}
@@ -258,7 +259,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             to = to?.UtcDateTime,
             limit = AuditLimits.AccessReport,
             isDirector = true,
-            isCase = kind == HistoryKinds.Case,
+
             userId = s.UserId,
         }, ct));
         await s.CommitAsync(ct);
@@ -293,7 +294,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
            AND x.new_values ->> 'consent_id' IN (
                SELECT y.record_id::text FROM audit.change_log y
                 WHERE y.table_name = 'mcm.consent' AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
-        UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
+        UNION SELECT u.table_name, u.record_id FROM audit.change_log x
+         CROSS JOIN LATERAL (VALUES ('mcm.document', (x.new_values ->> 'document_id')::uuid),
+                                    ('mcm.document_link', x.record_id)) u(table_name, record_id)
          WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
            AND x.new_values ->> 'team_kind' IN ('consent', 'publicity')
            AND x.new_values ->> 'team_record_id' IN (

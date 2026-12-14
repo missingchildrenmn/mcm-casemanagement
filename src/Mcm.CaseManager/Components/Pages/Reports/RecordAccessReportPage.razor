@@ -11,7 +11,7 @@
 @if (On is "person" or "inquiry" or "case" && Record is { } recordId)
 {
     <p>
-        Everyone who opened or did anything with this @On@(On switch { "inquiry" => " (and its activities, tasks and files)", "case" => " (and its people, activities, tasks, files, consent forms and publicity)", _ => " (and their tasks and files)" }),
+        Everyone who opened or did anything with this @On@(On switch { "inquiry" => " (and its activities, tasks and files)", "case" => " (and its participants list, activities, tasks, files, consent forms and publicity; each person's own record has its own report)", _ => " (and their tasks and files)" }),
         oldest first. <RecordLink Kind="@On" Id="recordId" Label="Back to the record" />
     </p>
 

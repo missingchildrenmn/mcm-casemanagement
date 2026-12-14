@@ -33,8 +33,13 @@ public sealed class CaseTimelineTests
         task = await task.SaveAsync();
         task.Complete("Done for the test");
         task = await task.SaveAsync();
+        var dropped = await host.GetDataPortal<TaskEdit>().PortalCreateForRecordAsync(RecordRef.Case, caseId);
+        dropped.Title = "Synthetic dropped task";
+        dropped = await dropped.SaveAsync();
+        dropped.Cancel("Not needed");
+        dropped = await dropped.SaveAsync();
 
-        var p = await host.GetDataPortal<PublicityEdit>().PortalCreateAsync(caseId);
+        var p =await host.GetDataPortal<PublicityEdit>().PortalCreateAsync(caseId);
         p.TypeId = typeId.ToString();
         p.StartedOn = new DateTime(2026, 3, 5);
         p.Source = "https://news.example.org/synthetic-story";
@@ -48,6 +53,8 @@ public sealed class CaseTimelineTests
         Assert.IsTrue(entries.Any(e => e.Kind == CaseTimelineKinds.Task && e.Title == "Task added: Synthetic timeline task" && e.LinkId == task.Id));
         Assert.IsTrue(entries.Any(e => e.Kind == CaseTimelineKinds.Task && e.Title.StartsWith("Task done", StringComparison.Ordinal)
             && e.Detail == "Done for the test"));
+        Assert.IsTrue(entries.Any(e => e.Title == "Task cancelled: Synthetic dropped task"));
+        Assert.IsFalse(entries.Any(e => e.Title == "Task done: Synthetic dropped task"));
         var publicity = entries.Single(e => e.Kind == CaseTimelineKinds.Publicity);
         Assert.IsTrue(publicity.DateOnly);
         Assert.AreEqual(new DateOnly(2026, 3, 5), McmTime.LocalDate(publicity.At));

@@ -354,29 +354,32 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                   FROM mcm.activity a JOIN mcm.activity_type t ON t.id = a.type_id
                  WHERE a.case_id = @caseId AND mcm.can_see_activity(@userId, a.id)
                 UNION ALL
-                SELECT d.uploaded_at, false, 'file', 'File added', coalesce(nullif(d.description, ''), d.file_name),
-                       d.uploaded_by, d.id, 6
+                SELECT l.created_at, false, 'file', 'File added', coalesce(nullif(d.description, ''), d.file_name),
+                       l.linked_by, d.id, 6
                   FROM mcm.document d
-                 WHERE EXISTS (SELECT 1 FROM mcm.document_link l
-                                WHERE l.document_id = d.id
-                                  AND (l.case_id = @caseId
-                                       OR (l.team_kind IN ('consent', 'publicity')
-                                           AND mcm.case_record_case(l.team_kind, l.team_record_id) = @caseId)))
-                   AND mcm.can_see_document(@userId, d.id)
+                  JOIN LATERAL (SELECT l.created_at, l.linked_by FROM mcm.document_link l
+                                 WHERE l.document_id = d.id
+                                   AND (l.case_id = @caseId
+                                        OR (l.team_kind IN ('consent', 'publicity')
+                                            AND mcm.case_record_case(l.team_kind, l.team_record_id) = @caseId))
+                                 ORDER BY l.created_at LIMIT 1) l ON true
+                 WHERE mcm.can_see_document(@userId, d.id)
                 UNION ALL
                 SELECT k.created_at, false, 'task', 'Task added: ' || k.title, NULL, k.created_by_user, k.id, 7
                   FROM mcm.task k
                  WHERE (k.case_id = @caseId OR k.publicity_id IN (SELECT p.id FROM mcm.publicity p WHERE p.case_id = @caseId))
                    AND mcm.can_see_task(@userId, k.id)
                 UNION ALL
-                SELECT k.completed_at, false, 'task', 'Task done: ' || k.title, left(k.completion_note, 200), k.completed_by, k.id, 8
+                SELECT k.completed_at, false, 'task',
+                       CASE k.status WHEN 'cancelled' THEN 'Task cancelled: ' ELSE 'Task done: ' END || k.title,
+                       left(k.completion_note, 200), k.completed_by, k.id, 8
                   FROM mcm.task k
                  WHERE (k.case_id = @caseId OR k.publicity_id IN (SELECT p.id FROM mcm.publicity p WHERE p.case_id = @caseId))
                    AND k.completed_at IS NOT NULL AND mcm.can_see_task(@userId, k.id)
                 UNION ALL
                 SELECT k.signed_on::timestamp AT TIME ZONE 'America/Chicago', true, 'consent', 'Consent form signed',
-                       NULL, k.recorded_by, k.id, 9
-                  FROM mcm.consent k
+                       'Recorded by ' || r.display_name, NULL::uuid, k.id, 9
+                  FROM mcm.consent k LEFT JOIN mcm.app_user r ON r.id = k.recorded_by
                  WHERE k.case_id = @caseId
                 UNION ALL
                 SELECT k.withdrawn_at, false, 'consent', 'Consent withdrawn', nullif(k.withdrawal_note, ''),
@@ -397,7 +400,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             SELECT e.at AS "At", e.date_only AS "DateOnly", e.kind AS "Kind", e.title AS "Title", e.detail AS "Detail",
                    u.display_name AS "Who", e.link_id AS "LinkId"
               FROM entries e LEFT JOIN mcm.app_user u ON u.id = e.who
-             ORDER BY e.at, e.ord, e.link_id
+             ORDER BY (e.at AT TIME ZONE 'America/Chicago')::date, e.date_only, e.at, e.ord, e.link_id
             """, new { caseId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new CaseTimelineData(
