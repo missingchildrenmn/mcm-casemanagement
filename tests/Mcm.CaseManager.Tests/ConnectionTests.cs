@@ -157,6 +157,10 @@ public sealed class ConnectionTests
             Assert.HasCount(0, (await host.GetDataPortal<RelatedCases>().PortalFetchAsync(caseA)).Links);
             _ = await portal.PortalExecuteAsync(caseB, await NumberOfAsync(caseA), "Synthetic: related again");
             Assert.HasCount(1, (await host.GetDataPortal<RelatedCases>().PortalFetchAsync(caseB)).Links);
+
+            // The case access report covers the links (AUD-9).
+            var report = await host.GetDataPortal<RecordAccessReport>().PortalFetchAsync(HistoryKinds.Case, caseA, Guid.Empty, string.Empty, string.Empty);
+            Assert.IsTrue(report.Any(r => r.Log == "change" && r.RecordIds.Contains(linkId.ToString(), StringComparison.Ordinal)));
         }
         await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
         {

@@ -310,8 +310,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         """;
 
     /// <summary>
-    /// For a case's report: the consent forms' and publicity's rows and files, whose links name
-    /// the form or the record rather than the case.
+    /// For a case's report: the consent forms', publicity's and findings' rows and files, whose
+    /// links name the form or the record rather than the case, and its related-case links.
     /// </summary>
     private const string CaseRecordFilesSql = """
 
@@ -330,6 +330,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                 WHERE y.table_name IN ('mcm.consent', 'mcm.publicity', 'mcm.background_finding') AND y.operation = 'insert' AND y.new_values ->> 'case_id' = @idText)
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
          WHERE l.team_kind IN ('consent', 'publicity', 'finding') AND mcm.case_record_case(l.team_kind, l.team_record_id) = @id
+        UNION SELECT x.table_name, x.record_id FROM audit.change_log x
+         WHERE x.table_name = 'mcm.related_case' AND x.operation = 'insert'
+           AND @idText IN (x.new_values ->> 'case_a', x.new_values ->> 'case_b')
         """;
 
     public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,

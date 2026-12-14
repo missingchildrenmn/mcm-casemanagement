@@ -87,7 +87,7 @@ public partial class PersonVehicles : ReadOnlyBase<PersonVehicles>
         LoadProperty(CanEditProperty, data.CanEdit);
         LoadProperty(VehiclesProperty, await listPortal.FetchChildAsync(data.Vehicles));
         if (data.Vehicles.Count > 0)
-            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "vehicle", RecordIds: [.. data.Vehicles.Select(v => v.Id)]));
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [personId], Detail: "vehicles"));
         await session.CommitAsync();
     }
 }
@@ -210,7 +210,7 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(CanChangeProperty, data.CanEdit);
         LoadProperty(VersionProperty, data.Version);
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "vehicle", RecordIds: [data.Id]));
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [data.PersonId], Detail: "vehicle"));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }

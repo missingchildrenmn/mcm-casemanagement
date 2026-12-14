@@ -40,7 +40,7 @@
                             <span class="text-muted small">lead: @(l.OtherLead ?? "none")</span>
                             @if (data.CanLink && l.CanSee)
                             {
-                                <button type="button" class="btn btn-link btn-sm p-0 ms-auto" disabled="@busy" @onclick="() => unlinking = l.LinkId">Unlink…</button>
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-auto" disabled="@busy" @onclick="() => { unlinking = l.LinkId; unlinkNote = null; }">Unlink…</button>
                             }
                         </div>
                         @if (l.Reason is not null)
@@ -99,6 +99,10 @@
         if (loadedFor == CaseId)
             return;
         loadedFor = CaseId;
+        data = null;
+        unlinking = null;
+        unlinkNote = null;
+        number = reason = string.Empty;
         await LoadAsync();
     }
 

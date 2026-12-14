@@ -15,7 +15,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         var access = await s.Connection.QuerySingleOrDefaultAsync<AccessRow>(s.Command("""
             SELECT mcm.can_see_client_data(@userId, p.id) AS "CanSee",
                    p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id) AS "CanEdit"
-              FROM mcm.person p WHERE p.id = @personId AND mcm.can_see_person(@userId, p.id)
+              FROM mcm.person p WHERE p.id = @personId AND p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
             """, new { personId, userId = s.UserId }, ct));
         if (access is not { CanSee: true })
         {
@@ -39,7 +39,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
                    p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id) AS "CanEdit", v.xmin::text::bigint AS "Version"
               FROM mcm.person_vehicle v
               JOIN mcm.person p ON p.id = v.person_id
-             WHERE v.id = @vehicleId AND mcm.can_see_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id)
+             WHERE v.id = @vehicleId AND p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id)
             """, new { vehicleId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return row is null ? null : new VehicleData(row.Id, row.PersonId, row.PersonName, row.Make, row.Model, row.Color,
@@ -220,12 +220,22 @@ public sealed class RelatedCaseDal(DbSessionFactory sessions) : IRelatedCaseDal
             throw new ChangeRefusedException("The reason is too long.");
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
-        var other = await s.Connection.QuerySingleOrDefaultAsync<Guid?>(s.Command("""
+        // The number as typed, or else ignoring spaces, hyphens and case (as the case lookup does).
+        var matches = (await s.Connection.QueryAsync<Guid>(s.Command("""
             SELECT id FROM mcm.case_file
-             WHERE lower(regexp_replace(number, '[\s-]', '', 'g')) = lower(regexp_replace(@number, '[\s-]', '', 'g'))
+             WHERE number = @number AND mcm.can_see_case(@userId, id)
+            UNION ALL
+            SELECT id FROM mcm.case_file
+             WHERE NOT EXISTS (SELECT 1 FROM mcm.case_file WHERE number = @number AND mcm.can_see_case(@userId, id))
+               AND lower(regexp_replace(number, '[\s-]', '', 'g')) = lower(regexp_replace(@number, '[\s-]', '', 'g'))
                AND mcm.can_see_case(@userId, id)
-            """, new { number = otherNumber.Trim(), userId = s.UserId }, ct))
-            ?? throw new ChangeRefusedException("There is no case with that number that you can see.");
+             LIMIT 2
+            """, new { number = otherNumber.Trim(), userId = s.UserId }, ct))).ToList();
+        if (matches.Count == 0)
+            throw new ChangeRefusedException("There is no case with that number that you can see.");
+        if (matches.Count > 1)
+            throw new ChangeRefusedException("More than one case matches that number: type it exactly as shown on the case.");
+        var other = matches[0];
         if (other == caseId)
             throw new ChangeRefusedException("A case can't be related to itself.");
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(

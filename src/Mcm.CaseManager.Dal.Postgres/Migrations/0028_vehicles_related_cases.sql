@@ -42,7 +42,8 @@ CREATE TABLE mcm.related_case (
     updated_at   timestamptz NOT NULL,
     updated_by   uuid,
     CONSTRAINT related_case_ordered CHECK (case_a < case_b),
-    CONSTRAINT related_case_unlinked CHECK ((unlinked_at IS NULL) = (unlinked_by IS NULL))
+    CONSTRAINT related_case_unlinked CHECK ((unlinked_at IS NULL) = (unlinked_by IS NULL)),
+    CONSTRAINT related_case_unlink_note CHECK (unlinked_at IS NOT NULL OR unlink_note IS NULL)
 );
 CREATE UNIQUE INDEX related_case_open_idx ON mcm.related_case (case_a, case_b) WHERE unlinked_at IS NULL;
 CREATE INDEX related_case_b_idx ON mcm.related_case (case_b);
