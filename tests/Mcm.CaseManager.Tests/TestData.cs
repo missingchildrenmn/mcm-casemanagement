@@ -47,6 +47,30 @@ public static class TestData
         await s.CommitAsync();
     }
 
+    /// <summary>A synthetic person, written directly (no access log), with optional rows.</summary>
+    public static async Task<Guid> CreatePersonAsync(string given, string family, DateTime? birthDate = null,
+        int? birthYear = null, string[]? aliases = null, string[]? phones = null, string[]? emails = null)
+    {
+        await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
+        var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+            """
+            INSERT INTO mcm.person (given_name, family_name, birth_date, birth_year)
+            VALUES (@given, @family, @birthDate::date, @birthYear) RETURNING id
+            """,
+            new { given, family, birthDate = birthDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), birthYear }));
+        foreach (var alias in aliases ?? [])
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.person_alias (person_id, name) VALUES (@id, @alias)", new { id, alias }));
+        foreach (var phone in phones ?? [])
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@id, 'phone', @phone)", new { id, phone }));
+        foreach (var email in emails ?? [])
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@id, 'email', @email)", new { id, email }));
+        await s.CommitAsync();
+        return id;
+    }
+
     public static async Task DisableAsync(Guid userId)
     {
         await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
