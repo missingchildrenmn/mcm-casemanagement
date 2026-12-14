@@ -1,0 +1,59 @@
+@page "/admin/export"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Reports
+@inject IDataPortal<FullExportAccess> AccessPortal
+
+@* ADM-3: the full export, so MCM is never locked in. Who may is decided again on the server
+   when the download starts; this page only explains it. *@
+
+<PageTitle>Full export · MCM Case Manager</PageTitle>
+
+<h1>Full export</h1>
+<p>
+    One zip file with every record MCM keeps, as CSV files (one per table, for loading into a database or another system),
+    and every uploaded file exactly as it was uploaded. It is taken from one moment's snapshot, so everything in it fits
+    together. A README in the zip explains the layout.
+</p>
+<div class="alert alert-warning">
+    <strong>It holds all client data.</strong> Save it only to an encrypted place MCM controls, never to a shared or personal
+    drive, and delete it when it has served its purpose. Every export is recorded in the access log.
+</div>
+<p class="small text-muted">
+    Left out on purpose: sign-in secrets, keys and access codes, which are of no use anywhere else. The audit logs are included.
+    The text is exactly as recorded, so don't open the files in a spreadsheet that runs formulas. Only a Director whose account
+    isn't linked to a person record (and so may see every record) can make one.
+</p>
+
+@if (refusal is null && !checkedAccess)
+{
+    <p>Checking…</p>
+}
+else if (refusal is not null)
+{
+    <div class="alert alert-secondary full-export-refused">@refusal</div>
+}
+else
+{
+    <a class="btn btn-primary full-export-download" href="@Mcm.CaseManager.Admin.FullExportEndpoints.Path.TrimStart('/')" target="_blank" rel="noopener">Download the full export</a>
+    <p class="form-text">A large file may take a few minutes. Keep this page open until the download finishes.</p>
+}
+
+@code {
+    private string? refusal;
+    private bool checkedAccess;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Empty (CSLA reads a null string back as empty) means allowed.
+            var access = await AccessPortal.PortalFetchAsync();
+            refusal = string.IsNullOrEmpty(access.Refusal) ? null : access.Refusal;
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            refusal = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        checkedAccess = true;
+    }
+}

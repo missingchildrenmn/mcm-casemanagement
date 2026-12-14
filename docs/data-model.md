@@ -1019,6 +1019,25 @@ PostgreSQL advisory lock keeps two copies of the app (during an upgrade) from ch
 while the deployment has no mail server (`Mail__Host` and `Mail__From`); Microsoft 365 sends with
 OAuth (`deploy/runbooks/mail.md`).
 
+### Full export
+
+The full export (ADM-3, stage 10e) is a zip that `GET /admin/export/full` streams, never written to
+the server's disk: every table of the `mcm` and `audit` schemas the application may read as
+`data/schema.table.csv` (PostgreSQL's COPY, CSV with a header), `data/_columns.csv` describing
+the columns, every stored file as `files/<document id>/<file name>`, and a README. It is read in
+one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out on purpose:
+`data_protection_key`, `user_credential`, `access_code` (secrets of no use elsewhere) and
+`document_chunk` (the files are exported as files); a table the application can't read fails the
+export instead of leaving a hole. Only a Director with the Export permission who may see every
+record may make one, checked in SQL (`FullExportDal`) with the app's own visibility functions over
+every case, inquiry, document, team record and PEP file and every person's client data
+(`can_see_client_data`): a Director whose account is linked to their own person record, takes part
+in a case or has a file of their own (TEAM-11, PEP-10) is refused. The snapshot is one transaction
+for the whole download, so it holds a connection (and holds back vacuum) until the last byte is
+sent; CSV text is raw, as recorded (the README warns against opening it in a spreadsheet).
+Every export is logged before anything is sent, and a refused one as access denied; a failure part
+way cuts the download off rather than finishing the zip.
+
 ### Reports
 
 The aggregate reports (RPT-1 to RPT-6, built in stage 10a as `ReportDal`) are queries over the

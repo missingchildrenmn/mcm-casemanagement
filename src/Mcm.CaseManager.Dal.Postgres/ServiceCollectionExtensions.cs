@@ -58,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IOrganizationDal, OrganizationDal>();
         services.AddScoped<IProfessionalDal, ProfessionalDal>();
         services.AddScoped<IProfessionalReportDal, ProfessionalReportDal>();
+        services.AddScoped<IFullExportDal, FullExportDal>();
         services.AddScoped<IReferralDal, ReferralDal>();
         services.AddScoped<ICaseLookupDal, CaseLookupDal>();
         services.AddScoped<ITipCaseDal, TipCaseDal>();
