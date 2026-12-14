@@ -19,9 +19,12 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             SELECT i.id AS "Id", i.number AS "Number", i.received_at AS "ReceivedAt", i.channel AS "Channel",
                    i.type_id AS "TypeId", t.code AS "TypeCode", t.name AS "TypeName", ft.name AS "FirstTypeName",
                    i.recorded_at AS "RecordedAt", ru.display_name AS "RecordedByName",
-                   i.caller_name AS "CallerName", i.caller_phone AS "CallerPhone",
-                   i.caller_person_id AS "CallerPersonId",
-                   nullif(btrim(cp.given_name || ' ' || cp.family_name), '') AS "CallerPersonName",
+                   -- TIP-2: a protected source is returned only to those who may see it.
+                   NOT src.visible AS "SourceHidden",
+                   CASE WHEN src.visible THEN i.caller_name END AS "CallerName",
+                   CASE WHEN src.visible THEN i.caller_phone END AS "CallerPhone",
+                   CASE WHEN src.visible THEN i.caller_person_id END AS "CallerPersonId",
+                   CASE WHEN src.visible THEN nullif(btrim(cp.given_name || ' ' || cp.family_name), '') END AS "CallerPersonName",
                    i.about_name AS "AboutName", i.about_age AS "AboutAge",
                    i.police_agency AS "PoliceAgency", i.police_case_number AS "PoliceCaseNumber",
                    i.description AS "Description", i.description_source AS "DescriptionSource",
@@ -31,6 +34,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
               JOIN mcm.inquiry_type t ON t.id = i.type_id
               JOIN mcm.inquiry_type ft ON ft.id = i.first_type_id
               LEFT JOIN mcm.app_user ru ON ru.id = i.recorded_by
+              CROSS JOIN LATERAL (SELECT mcm.can_see_tip_source(@userId, i.id) AS visible) src
               LEFT JOIN mcm.person cp ON cp.id = i.caller_person_id
              WHERE i.id = @inquiryId AND mcm.can_see_inquiry(@userId, i.id)
             """, args, ct));
@@ -75,7 +79,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                 help.LastContactSource, help.EvidenceStatus, help.Priority, help.AssignedUserId, help.Disposition),
             tip is null ? null : new TipData(tip.InformationAt is { } at ? Utc(at) : null, tip.InformationApproximate,
                 tip.InformationWhenText, tip.InformationWhere, tip.SourceProtected, tip.Verification, tip.FollowUpUserId),
-            [.. linked]);
+            [.. linked], row.SourceHidden);
     }
 
     public async Task<InquiryInsertResult> InsertAsync(InquiryData inquiry, CancellationToken ct = default)
@@ -139,12 +143,16 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.inquiry
                SET received_at = @ReceivedAt, channel = @Channel, type_id = @TypeId,
-                   caller_name = @CallerName, caller_phone = @CallerPhone, caller_person_id = @CallerPersonId,
+                   -- TIP-2: a caller the user may not see is kept as it is (they were given nulls).
+                   caller_name = CASE WHEN src.visible THEN @CallerName ELSE caller_name END,
+                   caller_phone = CASE WHEN src.visible THEN @CallerPhone ELSE caller_phone END,
+                   caller_person_id = CASE WHEN src.visible THEN @CallerPersonId ELSE caller_person_id END,
                    about_name = @AboutName, about_age = @AboutAge, police_agency = @PoliceAgency,
                    police_case_number = @PoliceCaseNumber, description = @Description,
                    description_source = @DescriptionSource, status = @Status,
                    closed_at = CASE WHEN @Status = 'closed' THEN coalesce(closed_at, now()) END,
                    related_inquiry_id = @RelatedInquiryId
+              FROM (SELECT mcm.can_see_tip_source(@userId, @Id) AS visible) src
              WHERE id = @Id AND xmin::text::bigint = @Version
             RETURNING xmin::text::bigint
             """, args, ct))
@@ -214,7 +222,10 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                SET information_at = excluded.information_at,
                    information_approximate = excluded.information_approximate,
                    information_when_text = excluded.information_when_text,
-                   information_where = excluded.information_where, source_protected = excluded.source_protected,
+                   information_where = excluded.information_where,
+                   -- Only one who may see the source may unprotect it (TIP-2).
+                   source_protected = CASE WHEN mcm.can_see_tip_source(@userId, @inquiryId) THEN excluded.source_protected
+                                           ELSE mcm.inquiry_tip.source_protected END,
                    verification = excluded.verification, follow_up_user_id = excluded.follow_up_user_id
             """, new
             {
@@ -239,31 +250,34 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             InquiryListKind.MyOpen => ("""
                 i.status = 'open' AND (i.recorded_by = @userId OR h.assigned_user_id = @userId OR tp.follow_up_user_id = @userId)
                 """, "i.received_at DESC"),
-            InquiryListKind.ForPerson => ("(i.caller_person_id = @personId OR h.subject_person_id = @personId)", "i.received_at DESC"),
+            // TIP-2: a protected tip never shows in its caller's history for those who can't see the source.
+            InquiryListKind.ForPerson => ("((i.caller_person_id = @personId AND mcm.can_see_tip_source(@userId, i.id)) OR h.subject_person_id = @personId)", "i.received_at DESC"),
             _ => throw new ArgumentOutOfRangeException(nameof(criteria)),
         };
 
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<ListRow>(s.Command($"""
             SELECT i.id AS "Id", i.number AS "Number", i.received_at AS "ReceivedAt", t.name AS "TypeName",
-                   t.code AS "TypeCode", i.status AS "Status", i.caller_name AS "CallerName",
+                   t.code AS "TypeCode", i.status AS "Status",
+                   CASE WHEN src.visible THEN i.caller_name END AS "CallerName", NOT src.visible AS "SourceHidden",
                    i.about_name AS "AboutName", h.priority AS "Priority", h.disposition AS "Disposition",
                    coalesce(tp.source_protected, false) AS "SourceProtected",
                    CASE WHEN @personId::uuid IS NULL THEN NULL
-                        WHEN i.caller_person_id = @personId AND h.subject_person_id = @personId THEN 'caller and subject'
-                        WHEN i.caller_person_id = @personId THEN 'caller'
+                        WHEN i.caller_person_id = @personId AND src.visible AND h.subject_person_id = @personId THEN 'caller and subject'
+                        WHEN i.caller_person_id = @personId AND src.visible THEN 'caller'
                         ELSE 'subject' END AS "PersonRole"
               FROM mcm.inquiry i
               JOIN mcm.inquiry_type t ON t.id = i.type_id
               LEFT JOIN mcm.inquiry_help_request h ON h.inquiry_id = i.id
               LEFT JOIN mcm.inquiry_tip tp ON tp.inquiry_id = i.id
+              CROSS JOIN LATERAL (SELECT mcm.can_see_tip_source(@userId, i.id) AS visible) src
              WHERE ({filter}) AND mcm.can_see_inquiry(@userId, i.id)
              ORDER BY {order}
              LIMIT @limit
             """, new { userId = s.UserId, personId = criteria.PersonId, limit = criteria.Limit }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new InquiryListItemData(r.Id, r.Number, Utc(r.ReceivedAt), r.TypeName, r.TypeCode,
-            r.Status, r.CallerName, r.AboutName, r.Priority, r.Disposition, r.SourceProtected, r.PersonRole))];
+            r.Status, r.CallerName, r.AboutName, r.Priority, r.Disposition, r.SourceProtected, r.PersonRole, r.SourceHidden))];
     }
 
     public async Task<IReadOnlyList<StatusChangeData>> ListStatusHistoryAsync(Guid inquiryId, CancellationToken ct = default)
@@ -362,6 +376,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         public string Status { get; set; } = string.Empty;
         public Guid? RelatedInquiryId { get; set; }
         public long Version { get; set; }
+        public bool SourceHidden { get; set; }
     }
 
     private sealed class HelpRow
@@ -408,6 +423,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         public string? Disposition { get; set; }
         public bool SourceProtected { get; set; }
         public string? PersonRole { get; set; }
+        public bool SourceHidden { get; set; }
     }
 
     private sealed class StatusRow

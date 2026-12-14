@@ -41,10 +41,18 @@ else
     <dl class="person-details">
         <dt>Caller</dt>
         <dd>
-            @(InquiryText.OrDash(q.CallerName))@(q.CallerPhone is null ? "" : $" · {q.CallerPhone}")
-            @if (q.CallerPersonId is { } callerId)
+            @if (q.SourceHidden)
             {
-                <span> · <a href="people/@callerId">@(q.CallerPersonName ?? "person record")</a></span>
+                @* TIP-2: the caller of a source-protected tip is not shown to this user. *@
+                <span class="badge text-bg-warning protected-source">Protected source</span>
+            }
+            else
+            {
+                @(InquiryText.OrDash(q.CallerName))@(q.CallerPhone is null ? "" : $" · {q.CallerPhone}")
+                @if (q.CallerPersonId is { } callerId)
+                {
+                    <span> · <a href="people/@callerId">@(q.CallerPersonName ?? "person record")</a></span>
+                }
             }
         </dd>
         <dt>About</dt>

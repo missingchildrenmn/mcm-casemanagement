@@ -33,7 +33,7 @@
                     {
                         <td>@(i.PersonRole ?? "—")</td>
                     }
-                    <td>@InquiryText.OrDash(i.CallerName)</td>
+                    <td>@(i.SourceHidden ? "Protected source" : InquiryText.OrDash(i.CallerName))</td>
                     <td>@InquiryText.OrDash(i.AboutName)</td>
                     <td>@(i.Status == InquiryValues.StatusClosed ? "Closed" : "Open")</td>
                 </tr>

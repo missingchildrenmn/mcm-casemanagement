@@ -132,6 +132,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
               FROM mcm.inquiry i
               JOIN mcm.person p ON p.id = i.caller_person_id AND p.merged_into IS NULL
              WHERE i.id = @inquiryId
+               -- TIP-2: a protected source never becomes a named participant.
+               AND NOT EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected)
             ON CONFLICT (case_id, person_id, role) DO NOTHING
             """, new { caseId, inquiryId }, ct));
         await s.Connection.ExecuteAsync(s.Command("""

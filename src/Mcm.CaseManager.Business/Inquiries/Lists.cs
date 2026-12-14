@@ -22,6 +22,9 @@ public partial class InquiryInfo : ReadOnlyBase<InquiryInfo>
     public partial string? Disposition { get; private set; }
     public partial bool SourceProtected { get; private set; }
 
+    /// <summary>TIP-2: the caller is a protected source this user may not see (the name is null).</summary>
+    public partial bool SourceHidden { get; private set; }
+
     /// <summary>In a person's history: whether they were the caller or the subject.</summary>
     public partial string? PersonRole { get; private set; }
 
@@ -40,6 +43,7 @@ public partial class InquiryInfo : ReadOnlyBase<InquiryInfo>
         LoadProperty(DispositionProperty, data.Disposition);
         LoadProperty(SourceProtectedProperty, data.SourceProtected);
         LoadProperty(PersonRoleProperty, data.PersonRole);
+        LoadProperty(SourceHiddenProperty, data.SourceHidden);
     }
 }
 
