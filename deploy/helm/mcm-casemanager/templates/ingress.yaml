@@ -1,0 +1,41 @@
+{{- if .Values.ingress.enabled }}
+# With className "tailscale" the app gets a tailnet-only address and certificate: nothing is
+# exposed to the internet (SEC-3 for the POC). Other classes route by host name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "mcm.fullname" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if eq .Values.ingress.className "tailscale" }}
+  defaultBackend:
+    service:
+      name: {{ include "mcm.fullname" . }}
+      port:
+        name: http
+  {{- else }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "mcm.fullname" . }}
+                port:
+                  name: http
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      {{- with .Values.ingress.tlsSecretName }}
+      secretName: {{ . }}
+      {{- end }}
+{{- end }}

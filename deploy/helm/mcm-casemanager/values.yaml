@@ -1,0 +1,102 @@
+# MCM Case Manager Helm chart: settings. Runbook: deploy/runbooks/kubernetes.md.
+#
+# Prerequisites in the cluster: the CloudNativePG operator (1.30 or newer), the Barman Cloud
+# plugin, cert-manager (the plugin needs it), and the secrets named below. Secrets are never
+# part of the values: create them with kubectl (see the runbook).
+
+app:
+  image:
+    repository: ghcr.io/missingchildrenmn/mcm-casemanagement
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+  # One replica: Blazor Server circuits live in the pod's memory. Data-protection keys are in
+  # the database, so a restarted or moved pod keeps sign-ins valid.
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # Extra environment variables (sign-in providers, mail, ... from stage 7 on). Use
+  # valueFrom.secretKeyRef for anything secret.
+  extraEnv: []
+
+ingress:
+  enabled: true
+  # "tailscale": reachable only on the tailnet, with a Tailscale certificate (SEC-3 for the POC).
+  className: tailscale
+  # For Tailscale, the machine name on the tailnet (https://<host>.<tailnet>.ts.net).
+  host: mcm
+  annotations: {}
+  # Name of a TLS secret for ingress classes that need one; Tailscale makes its own.
+  tlsSecretName: ""
+
+database:
+  # Required: development, test, pilot or production. Written once, when the database is created.
+  # Anything but production shows the "synthetic data" banner; the synthetic data generator
+  # runs only on development or test.
+  environment: ""
+  # 1 for the POC; 2 or more adds standby replicas on other nodes.
+  instances: 1
+  # Empty: the operator's default PostgreSQL image. Pin one (for example
+  # ghcr.io/cloudnative-pg/postgresql:18.1-standard-trixie) for production.
+  imageName: ""
+  storage:
+    size: 10Gi
+    # Empty: the cluster's default storage class.
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  # kubernetes.io/basic-auth secrets: username mcm_owner (migrations) and mcm_app (the app).
+  ownerSecret: mcm-db-owner
+  appSecret: mcm-db-app
+
+backup:
+  enabled: true
+  objectStore:
+    # s3://<bucket>/<folder>. Use storage in a different location from the cluster.
+    destinationPath: s3://mcm-backups/lhotkalake
+    # Empty for AWS S3; otherwise the provider's endpoint, for example
+    # https://s3.us-west-004.backblazeb2.com.
+    endpointURL: ""
+    # Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY.
+    credentialsSecret: mcm-backup-s3
+    # true: the secret also has REGION, for providers that need the region to sign requests.
+    regionInSecret: false
+    # Server-side encryption of WAL and base backups (SEC-4): AES256 or aws:kms. Set "" only
+    # for a store that encrypts everything at rest by itself and rejects the header.
+    encryption: AES256
+    # gzip, bzip2, lz4, snappy, xz or zstd.
+    compression: gzip
+  # REL-4: keep what is needed to restore to any moment of the last 90 days.
+  retentionPolicy: 90d
+  # Base backups (six-field cron, UTC): daily at 03:00. WAL is archived continuously, at least
+  # every 5 minutes while anything changes (REL-1).
+  schedule: "0 0 3 * * *"
+  # Folder name in the store for this cluster's backups. Empty: the cluster's name. After a
+  # restore, set a new one (for example mcm-db-r1): a cluster never archives into a folder
+  # that already holds another cluster's backups.
+  serverName: ""
+
+# Create the database from a backup instead of empty (REL-2). See the runbook's restore steps.
+restore:
+  enabled: false
+  # Folder name of the backups to restore from (the old cluster's backup.serverName).
+  serverName: ""
+  # Point-in-time recovery, for example "2026-12-14 15:30:00-06". Empty: the newest moment.
+  targetTime: ""
+
+networkPolicy:
+  # Only the app (and the operator) can reach the database; only the ingress can reach the app.
+  enabled: true
+  # Namespaces whose pods may reach the app (the ingress controller's).
+  ingressNamespaces: [tailscale]
+  # Namespace of the CloudNativePG operator and the Barman Cloud plugin.
+  operatorNamespace: cnpg-system

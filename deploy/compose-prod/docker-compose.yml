@@ -1,0 +1,158 @@
+# MCM Case Manager: single-host deployment with Docker Compose (plan.md section 6).
+#
+#   cp env.example .env      # then fill in every value; .env is never committed
+#   docker compose up -d --build
+#
+# Four services:
+#   proxy   Caddy: the only thing exposed to the network. Gets and renews a TLS certificate
+#           automatically and forwards to the app.
+#   app     the MCM Case Manager container (stateless; runs migrations at startup).
+#   db      PostgreSQL 18. Archives every WAL segment to encrypted offsite object storage with
+#           pgBackRest (at least every 5 minutes while anything changes: REL-1).
+#   backup  takes the scheduled base backups and checks archiving (db/backup.sh).
+#
+# Runbook: deploy/runbooks/compose.md.
+
+name: mcm
+
+x-pgbackrest: &pgbackrest
+  PGBACKREST_STANZA: mcm
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: ${MCM_BACKUP_PATH:-/mcm}
+  PGBACKREST_REPO1_S3_ENDPOINT: ${MCM_BACKUP_S3_ENDPOINT:?set MCM_BACKUP_S3_ENDPOINT in .env}
+  PGBACKREST_REPO1_S3_REGION: ${MCM_BACKUP_S3_REGION:?set MCM_BACKUP_S3_REGION in .env}
+  PGBACKREST_REPO1_S3_BUCKET: ${MCM_BACKUP_S3_BUCKET:?set MCM_BACKUP_S3_BUCKET in .env}
+  PGBACKREST_REPO1_S3_KEY: ${MCM_BACKUP_S3_KEY:?set MCM_BACKUP_S3_KEY in .env}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${MCM_BACKUP_S3_KEY_SECRET:?set MCM_BACKUP_S3_KEY_SECRET in .env}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${MCM_BACKUP_S3_URI_STYLE:-host}
+  PGBACKREST_REPO1_STORAGE_PORT: ${MCM_BACKUP_S3_PORT:-443}
+  PGBACKREST_REPO1_STORAGE_VERIFY_TLS: ${MCM_BACKUP_S3_VERIFY_TLS:-y}
+  # Encrypted before it leaves the host (SEC-4). Losing this passphrase makes every backup
+  # unreadable: keep a copy where the runbook says.
+  PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+  PGBACKREST_REPO1_CIPHER_PASS: ${MCM_BACKUP_CIPHER_PASS:?set MCM_BACKUP_CIPHER_PASS in .env}
+  # REL-4: keep the backups (and the WAL) needed to restore to any moment of the last 90 days;
+  # anything older is deleted after the next backup.
+  PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO1_RETENTION_FULL: ${MCM_BACKUP_RETENTION_DAYS:-90}
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_START_FAST: "y"
+  PGBACKREST_ARCHIVE_ASYNC: "n"
+  PGBACKREST_LOG_LEVEL_CONSOLE: info
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_LOCK_PATH: /tmp/pgbackrest
+
+services:
+  proxy:
+    image: caddy:2.11
+    restart: unless-stopped
+    environment:
+      MCM_DOMAIN: ${MCM_DOMAIN:?set MCM_DOMAIN in .env}
+      MCM_ACME_EMAIL: ${MCM_ACME_EMAIL:?set MCM_ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    networks: [edge]
+
+  app:
+    image: ${MCM_APP_IMAGE:-mcm-casemanager:local}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__App: Host=db;Database=mcm;Username=mcm_app;Password=${MCM_APP_PASSWORD:?set MCM_APP_PASSWORD in .env}
+      ConnectionStrings__Migrations: Host=db;Database=mcm;Username=mcm_owner;Password=${MCM_OWNER_PASSWORD:?set MCM_OWNER_PASSWORD in .env}
+    # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [edge, data]
+
+  db:
+    image: mcm-postgres-pgbackrest:18
+    build:
+      context: ..
+      dockerfile: compose-prod/db/Dockerfile
+    restart: unless-stopped
+    shm_size: 256mb
+    # Time for the shutdown checkpoint and the last WAL uploads before Docker kills it.
+    stop_grace_period: 2m
+    environment:
+      <<: *pgbackrest
+      POSTGRES_PASSWORD: ${MCM_PG_SUPERUSER_PASSWORD:?set MCM_PG_SUPERUSER_PASSWORD in .env}
+      MCM_OWNER_PASSWORD: ${MCM_OWNER_PASSWORD}
+      MCM_APP_PASSWORD: ${MCM_APP_PASSWORD}
+      MCM_ENVIRONMENT: ${MCM_ENVIRONMENT:-production}
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      # "off" only on a restore-test machine, so it never writes into the production backups.
+      - -c
+      - archive_mode=${MCM_DB_ARCHIVE_MODE:-on}
+      - -c
+      - archive_command=pgbackrest archive-push %p
+      # Force a WAL switch at least every 5 minutes while anything changes (REL-1: RPO <= 15 min).
+      - -c
+      - archive_timeout=300
+      - -c
+      - max_wal_senders=3
+    volumes:
+      - db-data:/var/lib/postgresql
+      - db-socket:/var/run/postgresql
+    healthcheck:
+      # Over TCP: the temporary server that runs the first-time setup listens only on the
+      # socket, so this passes only once the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d mcm"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      # The first start (initdb) and a restart after a crash can take a while.
+      start_period: 10m
+    networks: [data]
+
+  backup:
+    image: mcm-postgres-pgbackrest:18
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ["/usr/local/bin/mcm-backup"]
+    environment:
+      <<: *pgbackrest
+      MCM_BACKUP_FULL_DAYS: ${MCM_BACKUP_FULL_DAYS:-7}
+      MCM_BACKUP_DIFF_HOURS: ${MCM_BACKUP_DIFF_HOURS:-24}
+    volumes:
+      - db-data:/var/lib/postgresql:ro
+      - db-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/pgbackrest/mcm-backup-ok"]
+      interval: 60s
+      timeout: 5s
+      start_period: 2h
+      retries: 1
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+
+networks:
+  # Only the proxy publishes ports. The database publishes none: it is reachable only from the
+  # app and the backup service on the "data" network, which still lets it reach the backup
+  # storage outbound.
+  edge: {}
+  data: {}
+
+volumes:
+  caddy-data:
+  caddy-config:
+  db-data:
+  db-socket:

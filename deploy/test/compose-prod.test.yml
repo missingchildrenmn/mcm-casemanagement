@@ -1,0 +1,20 @@
+# Overrides for deploy/test/compose-restore-test.sh: runs the production Compose deployment on a
+# developer machine, with a local S3 store (RustFS) in place of offsite storage, Caddy's own
+# local certificate authority in place of Let's Encrypt, and the database published on
+# localhost so the synthetic data generator can fill it. Never use this file for a deployment.
+
+services:
+  s3:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: test-access-key
+      RUSTFS_SECRET_KEY: test-secret-key-not-real
+    networks: [data]
+
+  proxy:
+    ports: !override
+      - "127.0.0.1:8443:443"
+
+  db:
+    ports:
+      - "127.0.0.1:5434:5432"

@@ -1,0 +1,150 @@
+{{- if and .Values.restore.enabled (not .Values.restore.serverName) }}
+{{- fail "restore.serverName is required when restore.enabled is true" }}
+{{- end }}
+{{- if and .Values.restore.enabled (not .Values.backup.enabled) }}
+{{- fail "restore reads from backup.objectStore: keep backup.enabled true" }}
+{{- end }}
+{{- if and .Values.restore.enabled (eq .Values.restore.serverName (include "mcm.backupServerName" .)) }}
+{{- fail "set backup.serverName to a new folder name: the restored cluster must not archive into the folder it restores from" }}
+{{- end }}
+# PostgreSQL 18, run by the CloudNativePG operator. TLS is on (the operator issues the server
+# certificate); the data lives on the cluster's persistent volumes.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "mcm.dbCluster" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  instances: {{ .Values.database.instances }}
+  {{- with .Values.database.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+  enableSuperuserAccess: false
+  storage:
+    size: {{ .Values.database.storage.size }}
+    {{- with .Values.database.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.database.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      # Switch to a new WAL file (and so archive it) at least every 5 minutes while anything
+      # changes: REL-1 allows at most 15 minutes of data loss.
+      archive_timeout: "5min"
+      timezone: UTC
+  # Only the app's login is managed here; its password comes from database.appSecret. The
+  # owner (mcm_owner) is the bootstrap owner below.
+  managed:
+    roles:
+      - name: mcm_app
+        ensure: present
+        login: true
+        inherit: true
+        passwordSecret:
+          name: {{ .Values.database.appSecret }}
+  bootstrap:
+  {{- if .Values.restore.enabled }}
+    # REL-2: create the database from the backups instead of empty.
+    recovery:
+      source: backups
+      database: mcm
+      owner: mcm_owner
+      secret:
+        name: {{ .Values.database.ownerSecret }}
+      {{- with .Values.restore.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+  {{- else }}
+    initdb:
+      database: mcm
+      owner: mcm_owner
+      secret:
+        name: {{ .Values.database.ownerSecret }}
+      dataChecksums: true
+      # The same roles and settings as deploy/db/bootstrap.sql: mcm_audit owns the audit schema
+      # and cannot log in; mcm_app (the app's login) can never change it.
+      postInitApplicationSQL:
+        - CREATE ROLE mcm_audit NOLOGIN
+        - CREATE ROLE mcm_app LOGIN
+        - GRANT mcm_audit TO mcm_owner
+        - REVOKE ALL ON DATABASE mcm FROM PUBLIC
+        - GRANT CONNECT, TEMPORARY ON DATABASE mcm TO mcm_app
+        - ALTER DATABASE mcm SET mcm.environment = {{ required "database.environment is required (development, test, pilot or production)" .Values.database.environment | squote }}
+        - ALTER DATABASE mcm SET timezone = 'UTC'
+  {{- end }}
+  {{- if .Values.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ include "mcm.objectStore" . }}
+        serverName: {{ include "mcm.backupServerName" . }}
+  {{- end }}
+  {{- if .Values.restore.enabled }}
+  externalClusters:
+    - name: backups
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ include "mcm.objectStore" . }}
+          serverName: {{ .Values.restore.serverName }}
+  {{- end }}
+{{- if .Values.backup.enabled }}
+---
+# Where WAL and base backups go (offsite), and how long they are kept (REL-4).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ include "mcm.objectStore" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ .Values.backup.retentionPolicy | quote }}
+  configuration:
+    destinationPath: {{ required "backup.objectStore.destinationPath is required" .Values.backup.objectStore.destinationPath }}
+    {{- with .Values.backup.objectStore.endpointURL }}
+    endpointURL: {{ . }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId:
+        name: {{ .Values.backup.objectStore.credentialsSecret }}
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: {{ .Values.backup.objectStore.credentialsSecret }}
+        key: ACCESS_SECRET_KEY
+      {{- if .Values.backup.objectStore.regionInSecret }}
+      region:
+        name: {{ .Values.backup.objectStore.credentialsSecret }}
+        key: REGION
+      {{- end }}
+    wal:
+      compression: {{ .Values.backup.objectStore.compression }}
+      {{- with .Values.backup.objectStore.encryption }}
+      encryption: {{ . }}
+      {{- end }}
+    data:
+      compression: {{ .Values.backup.objectStore.compression }}
+      {{- with .Values.backup.objectStore.encryption }}
+      encryption: {{ . }}
+      {{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "mcm.dbCluster" . }}-daily
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  # Also take one right away, so a new cluster has a base backup from the start.
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: {{ include "mcm.dbCluster" . }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}

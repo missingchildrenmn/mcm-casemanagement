@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcm.fullname" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+    {{- include "mcm.appSelector" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.app.replicas }}
+  # Migrations run at startup: never run an old and a new version side by side.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mcm.appSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcm.labels" . | nindent 8 }}
+        {{- include "mcm.appSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.app.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: "{{ .Values.app.image.repository }}:{{ .Values.app.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.app.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            # Kubernetes fills $(VAR) from the variables above it, so the passwords stay in
+            # their secrets.
+            - name: MCM_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.appSecret }}
+                  key: password
+            - name: MCM_OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.ownerSecret }}
+                  key: password
+            - name: ConnectionStrings__App
+              value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_app" "passwordVar" "MCM_APP_PASSWORD") | quote }}
+            - name: ConnectionStrings__Migrations
+              value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_owner" "passwordVar" "MCM_OWNER_PASSWORD") | quote }}
+            {{- with .Values.app.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.app.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: db-ca
+              mountPath: /etc/mcm/db-ca
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        # The CA that signed the database server's certificate (made by the operator).
+        - name: db-ca
+          secret:
+            secretName: {{ include "mcm.dbCluster" . }}-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mcm.fullname" . }}
+  labels:
+    {{- include "mcm.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "mcm.appSelector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

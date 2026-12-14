@@ -1,0 +1,27 @@
+# MCM Case Manager: reverse proxy with automatic TLS (Let's Encrypt or ZeroSSL).
+# MCM_DOMAIN must resolve to this host, and ports 80 and 443 must be reachable, for Caddy to
+# get and renew the certificate. The app sets its own security headers (CSP, HSTS, ...).
+
+{
+	email {$MCM_ACME_EMAIL}
+	# No admin API on the network: Caddy is configured only from this file.
+	admin off
+}
+
+{$MCM_DOMAIN} {
+	# No "encode": compressing pages that carry secrets (antiforgery tokens) next to text from
+	# the request opens BREACH-style attacks. The app serves its static files precompressed.
+
+	# Blazor Server keeps a WebSocket open; Caddy passes it through and sends
+	# X-Forwarded-For/-Proto/-Host, which the app trusts (ASPNETCORE_FORWARDEDHEADERS_ENABLED).
+	reverse_proxy app:8080 {
+		health_uri /readyz
+		health_interval 30s
+	}
+
+	log {
+		# Access logs carry URLs, which hold record IDs only, never client data.
+		output stdout
+		format console
+	}
+}

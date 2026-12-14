@@ -1,0 +1,32 @@
+# MCM Case Manager POC on lhotkalake (k3s, Tailscale operator, Longhorn): tailnet only,
+# synthetic data. Use with:
+#   helm upgrade --install mcm deploy/helm/mcm-casemanager -n mcm -f deploy/helm/values-lhotkalake.yaml
+# Runbook: deploy/runbooks/kubernetes.md.
+
+app:
+  image:
+    tag: ""   # set with --set app.image.tag=<version> on each deploy
+
+ingress:
+  className: tailscale
+  host: mcm
+  annotations:
+    tailscale.com/tags: tag:k8s-operator
+
+database:
+  # The POC holds synthetic data only ("test" lets the synthetic data generator fill it).
+  environment: test
+  instances: 1
+  storage:
+    size: 10Gi
+    storageClass: longhorn
+
+backup:
+  objectStore:
+    destinationPath: s3://CHANGE-ME-bucket/lhotkalake
+    endpointURL: https://CHANGE-ME-endpoint
+    credentialsSecret: mcm-backup-s3
+
+networkPolicy:
+  ingressNamespaces: [tailscale]
+  operatorNamespace: cnpg-system

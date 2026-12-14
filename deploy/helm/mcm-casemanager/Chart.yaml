@@ -1,0 +1,10 @@
+apiVersion: v2
+name: mcm-casemanager
+description: >-
+  MCM Case Manager on Kubernetes: the app, a PostgreSQL 18 cluster run by the CloudNativePG
+  operator, continuous WAL archiving and scheduled base backups to offsite object storage
+  (Barman Cloud plugin), and an ingress. Runbook: deploy/runbooks/kubernetes.md.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
