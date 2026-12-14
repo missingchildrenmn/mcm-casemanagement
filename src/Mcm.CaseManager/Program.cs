@@ -127,6 +127,7 @@ app.MapSignInEndpoints();
 app.MapExternalSignInEndpoints();
 app.MapSecondFactorEndpoints();
 app.MapDocumentEndpoints();
+Mcm.CaseManager.Admin.FullExportEndpoints.MapFullExportEndpoints(app);
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
