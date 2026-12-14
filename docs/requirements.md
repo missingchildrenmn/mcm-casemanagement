@@ -232,7 +232,7 @@ for the details of each type.
 | CASE-3 | Case fields: category at opening and at closing (CASE-12 to CASE-14), tags (CASE-15, CASE-16), subject(s), status, assigned case workers, key dates (missing since, reported, opened, located, closed), closure reason. | M |
 | CASE-4 | Case participants: any number of people, each with a role on the case (subject, reporting party, parent/guardian, relative, law-enforcement contact, ...). | M |
 | CASE-5 | Missing-person profile for a subject: physical description, distinguishing features, photos, last seen (when, where, circumstances), risk factors. | M |
-| CASE-6 | External references: law-enforcement agency and report number, NCMEC case number, NamUs case number, other. | M |
+| CASE-6 | External references: law-enforcement agency and report number, NCIC number (the FBI National Crime Information Center missing-person record entered by law enforcement), NCMEC case number, NamUs case number, other. | M |
 | CASE-7 | Status history: every status change with who, when and why. A case worker **requests** closure with a reason; a Director approves it (a setting, on by default, so MCM can turn it off). Reopening needs a reason and is done by a Director or the intake team. | M |
 | CASE-8 | **Case-level access**: Directors assign any number of case workers to a case, each with edit or read-only access, and can add or remove people at any time. Only the people assigned and Directors can see the case and what belongs to it (section 2). Removing someone ends their assignment rather than deleting it, so the case shows who has worked on it and when. | M |
 | CASE-26 | **Lead contact**: one assigned case worker, with edit access, is the case's lead contact. An open case always has a lead: the first case worker assigned becomes the lead, and removing the lead requires a Director to choose a new one in the same step. Directors can change the lead at any time; each change is kept in the case's history. The lead is shown first on the case, in the case lookup (CASE-11), and on their "my work" screen. Being lead doesn't change access or alerts: all assigned case workers and Directors still see the case and get alerts. | M |
@@ -566,7 +566,7 @@ There are two audit logs: a **change log** of every write, kept by the database 
 
 - AI features of any kind (section 5.1).
 - A public portal for families or the public, and integration with KidsIdKit's app.
-- Integration with law-enforcement, NCMEC or NamUs systems (we record their reference numbers only).
+- Integration with law-enforcement, NCIC, NCMEC or NamUs systems (we record their reference numbers only).
 - Automatic email or phone integration (capture is manual, DOC-7).
 - Donor, volunteer scheduling and fundraising management (the team directory, TEAM-1, is only
   for finding people and languages).

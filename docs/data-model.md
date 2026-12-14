@@ -285,7 +285,7 @@ matched on (name, date of birth, address, photo, other), match confidence (confi
 possible), checked by, checked at, notes. Access follows the case; no query outside the case
 reads this table (BGC-1 to BGC-6).
 
-**external_reference**: case, kind (law-enforcement report, NCMEC, NamUs, other), agency,
+**external_reference**: case, kind (law-enforcement report, NCIC, NCMEC, NamUs, other), agency,
 reference number, notes.
 
 ### Work on inquiries and cases
