@@ -23,6 +23,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             SELECT id AS "Id", given_name AS "GivenName", family_name AS "FamilyName",
                    birth_date AS "BirthDate", birth_year AS "BirthYear", gender AS "Gender",
                    interpreter_needed AS "InterpreterNeeded", notes AS "Notes",
+                   do_not_disclose AS "DoNotDisclose", do_not_disclose_reason AS "DoNotDiscloseReason",
                    xmin::text::bigint AS "Version",
                    mcm.can_see_client_data(@userId, id) AS "ClientDataVisible",
                    mcm.can_edit_person(@userId, id) AS "CanEdit"
@@ -65,10 +66,11 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 row.Version, [],
                 [.. languages.Select(l => l with { Notes = null })],
                 [.. contacts.Where(DirectoryContact).Select(c => c with { Instructions = null })],
-                ClientDataVisible: false, CanEdit: row.CanEdit);
+                ClientDataVisible: false, CanEdit: row.CanEdit, DoNotDisclose: row.DoNotDisclose);
         return new PersonData(row.Id, row.GivenName, row.FamilyName, AsDate(row.BirthDate), row.BirthYear,
             row.Gender, row.InterpreterNeeded, row.Notes, row.Version,
-            [.. aliases], [.. languages], [.. contacts], CanEdit: row.CanEdit);
+            [.. aliases], [.. languages], [.. contacts], CanEdit: row.CanEdit,
+            DoNotDisclose: row.DoNotDisclose, DoNotDiscloseReason: row.DoNotDiscloseReason);
     }
 
     /// <summary>The contacts the team directory shows; the same rule as <c>TeamDal.ListDirectoryAsync</c>.</summary>
@@ -82,8 +84,9 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         // can_see_person needs a person id; the role check it makes doesn't depend on which.
         var result = await s.Connection.QuerySingleOrDefaultAsync<InsertedRow>(s.Command("""
             INSERT INTO mcm.person (given_name, family_name, birth_date, birth_year, gender,
-                                    interpreter_needed, notes)
-            SELECT @GivenName, @FamilyName, @BirthDate::date, @BirthYear, @Gender, @InterpreterNeeded, @Notes
+                                    interpreter_needed, notes, do_not_disclose, do_not_disclose_reason)
+            SELECT @GivenName, @FamilyName, @BirthDate::date, @BirthYear, @Gender, @InterpreterNeeded, @Notes,
+                   @DoNotDisclose, @DoNotDiscloseReason
              WHERE mcm.can_edit_person(@userId, '00000000-0000-0000-0000-000000000000'::uuid)
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
             """, PersonArgs(person, s.UserId), ct))
@@ -108,7 +111,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             UPDATE mcm.person
                SET given_name = @GivenName, family_name = @FamilyName, birth_date = @BirthDate::date,
                    birth_year = @BirthYear, gender = @Gender, interpreter_needed = @InterpreterNeeded,
-                   notes = @Notes
+                   notes = @Notes, do_not_disclose = @DoNotDisclose, do_not_disclose_reason = @DoNotDiscloseReason
              WHERE id = @Id AND xmin::text::bigint = @Version AND merged_into IS NULL
                AND mcm.can_edit_person(@userId, id)
             RETURNING xmin::text::bigint
@@ -291,7 +294,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                      WHERE pl.person_id = p.id AND pl.is_primary) AS "PrimaryLanguage",
                    p.interpreter_needed AND mcm.can_see_client_data(@userId, p.id) AS "InterpreterNeeded",
                    b.matched_on AS "MatchedOn", b.matched_text AS "MatchedText", b.score::float8 AS "Score",
-                   mcm.can_see_pep_flag(@userId, p.id) AS "IsPep"
+                   mcm.can_see_pep_flag(@userId, p.id) AS "IsPep",
+                   mcm.shows_do_not_disclose(@userId, p.id) AS "DoNotDisclose"
               FROM best b
               JOIN mcm.person p ON p.id = b.id
              WHERE p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
@@ -300,7 +304,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             """, new { userId = s.UserId, query, limit, threshold = SearchThreshold }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PersonSearchData(r.Id, r.GivenName, r.FamilyName, AsDate(r.BirthDate),
-            r.BirthYear, r.PrimaryLanguage, r.InterpreterNeeded, r.MatchedOn, r.MatchedText, r.Score, r.IsPep))];
+            r.BirthYear, r.PrimaryLanguage, r.InterpreterNeeded, r.MatchedOn, r.MatchedText, r.Score, r.IsPep, r.DoNotDisclose))];
     }
 
     public async Task<IReadOnlyList<PersonDuplicateData>> FindDuplicatesAsync(DuplicateCheckData candidate, CancellationToken ct = default)
@@ -364,7 +368,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                    CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_date END AS "BirthDate",
                    CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_year END AS "BirthYear",
                    name_score::float8 AS "NameScore", reasons AS "Reasons",
-                   mcm.can_see_pep_flag(@userId, id) AS "IsPep"
+                   mcm.can_see_pep_flag(@userId, id) AS "IsPep",
+                   mcm.shows_do_not_disclose(@userId, id) AS "DoNotDisclose"
               FROM scored
              WHERE reasons <> ''
              ORDER BY name_score DESC, family_name, given_name
@@ -383,7 +388,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PersonDuplicateData(r.Id, r.GivenName, r.FamilyName, AsDate(r.BirthDate),
-            r.BirthYear, r.NameScore, r.Reasons, r.IsPep))];
+            r.BirthYear, r.NameScore, r.Reasons, r.IsPep, r.DoNotDisclose))];
     }
 
     public async Task<IReadOnlyList<LanguageData>> ListLanguagesAsync(CancellationToken ct = default)
@@ -433,6 +438,10 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             person.InterpreterNeeded,
             person.Notes,
             person.Version,
+            person.DoNotDisclose,
+            // PER-8: the reason goes with the flag.
+            DoNotDiscloseReason = person.DoNotDisclose && !string.IsNullOrWhiteSpace(person.DoNotDiscloseReason)
+                ? person.DoNotDiscloseReason.Trim() : null,
         });
         args.Add("BirthDate", DateOnlyArg(person.BirthDate));
         args.Add("userId", userId);
@@ -456,6 +465,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         public string? Gender { get; set; }
         public bool InterpreterNeeded { get; set; }
         public string? Notes { get; set; }
+        public bool DoNotDisclose { get; set; }
+        public string? DoNotDiscloseReason { get; set; }
         public long Version { get; set; }
         public bool ClientDataVisible { get; set; }
         public bool CanEdit { get; set; }
@@ -464,6 +475,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
     private sealed class SearchRow
     {
         public bool IsPep { get; set; }
+        public bool DoNotDisclose { get; set; }
         public Guid Id { get; set; }
         public string GivenName { get; set; } = string.Empty;
         public string FamilyName { get; set; } = string.Empty;
@@ -479,6 +491,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
     private sealed class DuplicateRow
     {
         public bool IsPep { get; set; }
+        public bool DoNotDisclose { get; set; }
         public Guid Id { get; set; }
         public string GivenName { get; set; } = string.Empty;
         public string FamilyName { get; set; } = string.Empty;

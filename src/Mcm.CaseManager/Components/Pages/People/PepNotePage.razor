@@ -37,7 +37,7 @@ else
     @if (!m.IsNew)
     {
         <p class="text-muted">
-            On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a>
+            On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a><PersonFlags PersonId="m.PersonId" ShowPep="false" />
             @if (m.WrittenAt is { } at)
             {
                 <span> · written @AccessText.When(at)@(m.WrittenBy is null ? "" : $" by {m.WrittenBy}")</span>

@@ -51,7 +51,7 @@ else
                 @(InquiryText.OrDash(q.CallerName))@(q.CallerPhone is null ? "" : $" · {q.CallerPhone}")
                 @if (q.CallerPersonId is { } callerId)
                 {
-                    <span> · <a href="people/@callerId">@(q.CallerPersonName ?? "person record")</a><PepFlag PersonId="callerId" /></span>
+                    <span> · <a href="people/@callerId">@(q.CallerPersonName ?? "person record")</a><PersonFlags PersonId="callerId" /></span>
                 }
             }
         </dd>
@@ -78,7 +78,7 @@ else
             <dd>
                 @if (h.SubjectPersonId is { } subjectId)
                 {
-                    <a href="people/@subjectId">@(h.SubjectPersonName ?? "person record")</a><PepFlag PersonId="subjectId" />
+                    <a href="people/@subjectId">@(h.SubjectPersonName ?? "person record")</a><PersonFlags PersonId="subjectId" />
                 }
                 else
                 {

@@ -14,7 +14,8 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
                cp.age_group_reason AS "AgeGroupReason", u.display_name AS "AgeGroupSetBy", cp.age_group_set_at AS "AgeGroupSetAt",
                cp.xmin::text::bigint AS "Version",
                -- Adult or minor is worked out as of the day they went missing, or the day the case opened (CASE-18).
-               coalesce(c.missing_since, (c.opened_at AT TIME ZONE 'America/Chicago')::date) AS "AgeOnDate"
+               coalesce(c.missing_since, (c.opened_at AT TIME ZONE 'America/Chicago')::date) AS "AgeOnDate",
+               mcm.shows_do_not_disclose(@userId, p.id) AS "DoNotDisclose"
           FROM mcm.case_participant cp
           JOIN mcm.case_file c ON c.id = cp.case_id
           JOIN mcm.person p ON p.id = cp.person_id
@@ -543,10 +544,11 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         public DateTime? AgeGroupSetAt { get; set; }
         public long Version { get; set; }
         public DateTime AgeOnDate { get; set; }
+        public bool DoNotDisclose { get; set; }
 
         public CaseParticipantData ToData() => new(Id, CaseId, PersonId, PersonName, TaskDal.Date(BirthDate), BirthYear, Role,
             TaskDal.Date(FromOn), TaskDal.Date(ToOn), Notes, IsTipContact, AgeGroup, AgeGroupReason, AgeGroupSetBy,
-            Utc(AgeGroupSetAt), Version, DateOnly.FromDateTime(AgeOnDate));
+            Utc(AgeGroupSetAt), Version, DateOnly.FromDateTime(AgeOnDate), DoNotDisclose);
     }
 
     private sealed class ReferenceRow

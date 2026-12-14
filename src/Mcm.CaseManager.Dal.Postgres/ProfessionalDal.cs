@@ -206,7 +206,7 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
             throw new ChangeRefusedException("You can't see the professional directory.");
         // People with any connection, current or past; by name (similar or partial, as person
         // search) or by the organization's name.
-        var people = (await s.Connection.QueryAsync<(Guid Id, string Name)>(s.Command("""
+        var people = (await s.Connection.QueryAsync<(Guid Id, string Name, bool DoNotDisclose)>(s.Command("""
             WITH q AS (SELECT mcm.search_text(@query) AS t),
             scored AS (
                 SELECT p.id, p.given_name, p.family_name,
@@ -225,12 +225,13 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
                   FROM mcm.person p, q
                  WHERE p.merged_into IS NULL AND mcm.is_professional(p.id)
             )
-            SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) AS name
+            SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) AS name,
+                   mcm.shows_do_not_disclose(@userId, id) AS do_not_disclose
               FROM scored
              WHERE score IS NOT NULL
              ORDER BY score DESC, family_name, given_name, id
              LIMIT @limit
-            """, new { query, limit }, ct))).ToList();
+            """, new { query, limit, userId = s.UserId }, ct))).ToList();
         var ids = people.Select(p => p.Id).ToArray();
         var connections = (await s.Connection.QueryAsync<ConnectionRow>(s.Command(
             $"SELECT {ConnectionColumns} {ConnectionFrom} WHERE o.person_id = ANY(@ids) {Order}", new { ids }, ct))).ToList();
@@ -251,7 +252,8 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
             p.Id, p.Name,
             [.. connections.Where(c => c.PersonId == p.Id).Select(c => c.ToData())],
             [.. contacts.Where(c => c.PersonId == p.Id).Select(c => new WorkContactData(c.PersonOrganizationId, c.Kind, c.Value))],
-            [.. notes.Where(n => n.PersonId == p.Id).Select(n => n.ToData())]))];
+            [.. notes.Where(n => n.PersonId == p.Id).Select(n => n.ToData())],
+            p.DoNotDisclose))];
     }
 
     private static string CleanNote(string text)

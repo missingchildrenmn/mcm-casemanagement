@@ -52,6 +52,6 @@ public sealed record MatchCandidateData(
 /// <param name="CanMerge">Whether the Director may merge this record (PER-6): sees it in full and it isn't their own.</param>
 public sealed record MatchPersonData(
     Guid Id, string Name, DateTime? BirthDate, int? BirthYear, bool Merged, bool CanSee, bool IsTeamPerson, bool CanMerge,
-    IReadOnlyList<MatchCaseData> Cases);
+    IReadOnlyList<MatchCaseData> Cases, bool DoNotDisclose = false);
 
 public sealed record MatchCaseData(Guid CaseId, string Number, bool IsOpen, string? Category, string? Lead, string Role, bool CanSee);

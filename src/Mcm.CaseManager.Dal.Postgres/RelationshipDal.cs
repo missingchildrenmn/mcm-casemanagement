@@ -29,7 +29,8 @@ public sealed class RelationshipDal(DbSessionFactory sessions) : IRelationshipDa
         }
         var rows = await s.Connection.QueryAsync<Row>(s.Command($"""
             SELECT r.id AS "Id", o.id AS "OtherPersonId", {NameSql} AS "OtherName",
-                   mcm.relationship_label(r.kind, r.person_a_id = @personId) AS "Label", r.notes AS "Notes"
+                   mcm.relationship_label(r.kind, r.person_a_id = @personId) AS "Label", r.notes AS "Notes",
+                   mcm.shows_do_not_disclose(@userId, o.id) AS "OtherDoNotDisclose"
               FROM mcm.person_relationship r
               JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = @personId THEN r.person_b_id ELSE r.person_a_id END
              WHERE (r.person_a_id = @personId OR r.person_b_id = @personId)
@@ -37,7 +38,7 @@ public sealed class RelationshipDal(DbSessionFactory sessions) : IRelationshipDa
              ORDER BY r.kind IN ('parent', 'guardian') DESC, {NameSql}, r.id
             """, new { personId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return new PersonRelationshipsData([.. rows.Select(r => new RelationshipData(r.Id, r.OtherPersonId, r.OtherName, r.Label, r.Notes))]);
+        return new PersonRelationshipsData([.. rows.Select(r => new RelationshipData(r.Id, r.OtherPersonId, r.OtherName, r.Label, r.Notes, r.OtherDoNotDisclose))]);
     }
 
     public async Task<Guid> AddAsync(Guid personId, Guid otherPersonId, string relation, string? notes, CancellationToken ct = default)
@@ -96,5 +97,6 @@ public sealed class RelationshipDal(DbSessionFactory sessions) : IRelationshipDa
         public string OtherName { get; set; } = string.Empty;
         public string Label { get; set; } = string.Empty;
         public string? Notes { get; set; }
+        public bool OtherDoNotDisclose { get; set; }
     }
 }

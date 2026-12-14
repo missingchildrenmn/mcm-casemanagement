@@ -67,7 +67,7 @@
                 {
                     <li @key="r.Id" class="mb-1">
                         <span>@Capitalize(r.Label)</span>
-                        <a href="people/@r.OtherPersonId">@r.OtherName</a>
+                        <a href="people/@r.OtherPersonId">@r.OtherName</a><DoNotDiscloseBadge DoNotDisclose="r.OtherDoNotDisclose" />
                         @if (!string.IsNullOrWhiteSpace(r.Notes))
                         {
                             <span class="text-muted small"> · @r.Notes</span>

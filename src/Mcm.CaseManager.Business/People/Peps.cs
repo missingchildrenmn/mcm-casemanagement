@@ -49,6 +49,9 @@ public partial class PepStatus : ReadOnlyBase<PepStatus>
     public partial bool CanSeeFile { get; private set; }
     public partial bool CanDesignate { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     /// <summary>Cases to name when asking the Directors to designate the person (PEP-1).</summary>
     public partial PepCaseChoiceList RequestCases { get; private set; }
 
@@ -64,6 +67,7 @@ public partial class PepStatus : ReadOnlyBase<PepStatus>
         LoadProperty(IsPepProperty, data.IsPep);
         LoadProperty(CanSeeFileProperty, data.CanSeeFile);
         LoadProperty(CanDesignateProperty, data.CanDesignate);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
         LoadProperty(RequestCasesProperty, await listPortal.FetchChildAsync(data.RequestCases));
     }
 }
@@ -296,6 +300,9 @@ public partial class PepListInfo : ReadOnlyBase<PepListInfo>
     public partial int Records { get; private set; }
     public partial int Inquiries { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     [FetchChild]
     private void FetchChild(PepListData data)
     {
@@ -306,6 +313,7 @@ public partial class PepListInfo : ReadOnlyBase<PepListInfo>
         LoadProperty(CasesProperty, data.Cases);
         LoadProperty(RecordsProperty, data.Records);
         LoadProperty(InquiriesProperty, data.Inquiries);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

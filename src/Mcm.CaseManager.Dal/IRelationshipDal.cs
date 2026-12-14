@@ -57,4 +57,4 @@ public static class Relations
 public sealed record PersonRelationshipsData(IReadOnlyList<RelationshipData> Relationships);
 
 /// <summary>A relationship as seen from one person: <c>Label</c> reads "parent of", "child of", ...</summary>
-public sealed record RelationshipData(Guid Id, Guid OtherPersonId, string OtherName, string Label, string? Notes);
+public sealed record RelationshipData(Guid Id, Guid OtherPersonId, string OtherName, string Label, string? Notes, bool OtherDoNotDisclose = false);

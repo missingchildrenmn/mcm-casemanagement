@@ -41,7 +41,7 @@ else
     </h1>
     @if (!m.IsNew)
     {
-        <p class="text-muted">On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a></p>
+        <p class="text-muted">On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a><PersonFlags PersonId="m.PersonId" ShowPep="false" /></p>
     }
 
     <form class="pep-record-form" @onsubmit="SaveAsync">
@@ -106,7 +106,7 @@ else
                         <li @key="p.Id">
                             @if (p.PersonId is { } pid)
                             {
-                                <a href="people/@pid">@p.Name</a>
+                                <a href="people/@pid">@p.Name</a><PersonFlags PersonId="pid" />
                             }
                             else
                             {

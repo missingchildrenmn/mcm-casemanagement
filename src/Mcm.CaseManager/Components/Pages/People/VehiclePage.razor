@@ -24,7 +24,7 @@ else
 {
     var m = vm.Model;
     <h1>@(m.IsNew ? "Add a vehicle" : VehicleText.Describe(m.Color, m.Make, m.Model))</h1>
-    <p class="text-muted">On <a href="people/@m.PersonId">@m.PersonName</a>'s record</p>
+    <p class="text-muted">On <a href="people/@m.PersonId">@m.PersonName</a><PersonFlags PersonId="m.PersonId" />'s record</p>
 
     <form class="vehicle-form" @onsubmit="SaveAsync">
         <fieldset disabled="@(!m.CanChange)">

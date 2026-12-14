@@ -41,7 +41,7 @@ else
         <div class="alert alert-dark py-2 mb-3 pep-print-confidential" role="note">
             <strong>CONFIDENTIAL.</strong> For Missing Children Minnesota's Directors. Being a previously encountered person says nothing about guilt.
         </div>
-        <h1 class="h3 mb-1">PEP file: @file.Name</h1>
+        <h1 class="h3 mb-1">PEP file: @file.Name<PersonFlags PersonId="Id" ShowPep="false" /></h1>
         <p class="small text-muted">
             @(file.BirthDate is { } b ? $"Born {b.ToString("M/d/yyyy", CultureInfo.InvariantCulture)} · " : file.BirthYear is { } y ? $"Born about {y} · " : "")
             Printed @printedAt by @printedBy. Sections: @string.Join(", ", PepPrintSections.All.Where(s => sections.Contains(s.Key)).Select(s => s.Heading.ToLowerInvariant())).

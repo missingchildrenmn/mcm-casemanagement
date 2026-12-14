@@ -44,4 +44,5 @@ public sealed record TeamDirectoryCriteria(Guid? LanguageId, bool InterpretersOn
 
 /// <summary>One team member's directory details (TEAM-1); <c>Trainings</c> names their current trainings only (TEAM-14).</summary>
 public sealed record TeamMemberData(
-    Guid PersonId, string Name, string? Positions, string? Languages, string? Skills, string? Contacts, string? Trainings = null);
+    Guid PersonId, string Name, string? Positions, string? Languages, string? Skills, string? Contacts, string? Trainings = null,
+    bool DoNotDisclose = false);

@@ -128,6 +128,10 @@ else
                 <li class="d-flex flex-wrap align-items-center gap-2 mb-1" @key="l.RecordId">
                     <span>@RecordLinks.KindName(l.RecordKind)</span>
                     <RecordLink Kind="@l.RecordKind" Id="l.RecordId" Label="@l.Label" />
+                    @if (l.RecordKind == Mcm.CaseManager.Dal.RecordRef.Person)
+                    {
+                        <PersonFlags PersonId="l.RecordId" />
+                    }
                     @* Always offered: this user may not see every link, so the server decides
                        whether this is the file's last one. *@
                     @if (!onTeamRecord)

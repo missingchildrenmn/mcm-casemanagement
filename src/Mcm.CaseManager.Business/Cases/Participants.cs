@@ -57,6 +57,9 @@ public partial class CaseParticipantInfo : ReadOnlyBase<CaseParticipantInfo>
     public partial string? Notes { get; private set; }
     public partial bool IsTipContact { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     /// <summary>Adult, minor or null (not known), for a subject; null for anyone else.</summary>
     public partial string? AgeGroup { get; private set; }
 
@@ -79,6 +82,7 @@ public partial class CaseParticipantInfo : ReadOnlyBase<CaseParticipantInfo>
         LoadProperty(ToOnProperty, CaseDates.ToDateTime(data.ToOn));
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(IsTipContactProperty, data.IsTipContact);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
         var workedOut = data.Role == ParticipantRoles.Subject
             ? AgeGroupRules.WorkOut(data.BirthDate, data.BirthYear, data.AgeOnDate)
             : null;

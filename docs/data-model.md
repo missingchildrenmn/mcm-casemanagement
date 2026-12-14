@@ -77,7 +77,21 @@ Built in stage 2 (migration `0004_people.sql`) except where marked later.
 
 **person**: id, given name, family name (at least one of the two), date of birth or
 approximate birth year (never both), gender, interpreter needed, notes, merged-into (for merged
-duplicates, PER-6). Later: do-not-disclose and its reason (PER-8).
+duplicates, PER-6), do-not-disclose and its reason (PER-8, built in 0040). Do-not-disclose means the
+person's whereabouts and contact details must not be shared (for example an adult who doesn't want
+to be found); the reason is kept only while the flag is set. Whoever may change the person sets it
+on the person form. It is shown wherever the person is shown: the person page (with the reason),
+people search, the person picker, the duplicate warning, a case's participants, an inquiry's caller
+and subjects, relationships, the professional and team directories, possible connections, the merge
+page, files linked to the person, and the PEP list, file, records, notes and print. The flag is shown
+to everyone who may see the person (`mcm.shows_do_not_disclose`), a team member included, since
+whoever sees their contact details must know not to pass them on; the reason is client data, shown
+only with the rest of it (so a team member's reason is for Directors, TEAM-9). The case lookup also
+leaves out a flagged tip contact's work contacts ("ask the lead contact"), since it is where details
+are passed on to callers. Lists that show only names for counting (the compliance and screening
+reports) don't carry it. A merge keeps it: when the merged record was flagged, the kept
+record is too, with both reasons (refused when the two together are over 2000 characters). The
+case lookup marks a flagged subject or tip contact "(do not disclose)" after the name.
 
 **person_alias**: person, name, kind (alias, nickname, former name, other). Searched like the
 person's own name.
