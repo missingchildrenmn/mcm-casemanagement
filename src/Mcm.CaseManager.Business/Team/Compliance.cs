@@ -188,6 +188,9 @@ public partial class ExpiringTrainingInfo : ReadOnlyBase<ExpiringTrainingInfo>
     public partial DateTime ExpiresOn { get; private set; }
     public partial string Status { get; private set; }
 
+    /// <summary>certification, or screening (Directors only, TEAM-20).</summary>
+    public partial string Kind { get; private set; }
+
     [FetchChild]
     private void FetchChild(ExpiringTrainingData data)
     {
@@ -196,12 +199,14 @@ public partial class ExpiringTrainingInfo : ReadOnlyBase<ExpiringTrainingInfo>
         LoadProperty(TrainingNameProperty, data.TrainingName);
         LoadProperty(ExpiresOnProperty, data.ExpiresOn.ToDateTime(TimeOnly.MinValue));
         LoadProperty(StatusProperty, data.Status);
+        LoadProperty(KindProperty, data.Kind);
     }
 }
 
 /// <summary>
 /// Certifications expiring within the reminder period or expired (TEAM-15): everyone's still in
-/// a position for a Director, the user's own for anyone else. Access-logged when not empty.
+/// a position for a Director, the user's own for anyone else; for a Director, screenings too
+/// (TEAM-20). Access-logged when not empty.
 /// </summary>
 [DataPortalExtensions(Prefix = "Portal")]
 public partial class ExpiringTrainingList : ReadOnlyListBase<ExpiringTrainingList, ExpiringTrainingInfo>
@@ -213,12 +218,19 @@ public partial class ExpiringTrainingList : ReadOnlyListBase<ExpiringTrainingLis
     [Fetch]
     private async Task Fetch(
         [Inject] ITrainingDal dal,
+        [Inject] IScreeningDal screenings,
         [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<ExpiringTrainingInfo> childPortal)
     {
         await using var session = await sessions.BeginAsync();
-        var rows = await dal.ListExpiringAsync();
+        // Still renewable first, soonest first; then the expired, most recent first.
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        var rows = (await dal.ListExpiringAsync()).Concat(await screenings.ListExpiringAsync())
+            .OrderBy(r => r.Status == TrainingStatus.Expired)
+            .ThenBy(r => Math.Abs(r.ExpiresOn.DayNumber - today.DayNumber))
+            .ThenBy(r => r.PersonName, StringComparer.CurrentCulture)
+            .ToList();
         using (LoadListMode)
         {
             foreach (var row in rows)
@@ -228,7 +240,7 @@ public partial class ExpiringTrainingList : ReadOnlyListBase<ExpiringTrainingLis
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(
                 AccessAction.Report, RecordType: "person", RecordIds: [.. rows.Select(r => r.PersonId).Distinct()],
-                Detail: "expiring certifications"));
+                Detail: "expiring certifications and screenings"));
         await session.CommitAsync();
     }
 }

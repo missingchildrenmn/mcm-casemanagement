@@ -6,6 +6,13 @@ public static class DocumentValues
     public const string Standard = "standard";
     public const string Sensitive = "sensitive";
 
+    /// <summary>
+    /// Accepts the record kinds a file can be added on: those of a task, plus a team member's
+    /// training, screening or reference (certificate copies, results and letters).
+    /// </summary>
+    public static string CheckKind(string kind)
+        => Dal.RecordRef.IsTeamKind(kind) ? kind : Tasks.TaskValues.CheckKind(kind);
+
     public static readonly IReadOnlyList<(string Value, string Display)> Classifications =
     [
         (Standard, "Standard"),

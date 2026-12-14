@@ -21,12 +21,19 @@ public interface ITaskDal
     Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default);
 }
 
-/// <summary>A record a task or document is linked to.</summary>
+/// <summary>
+/// A record a task or document is linked to. Tasks hang only on a person, inquiry or case; a
+/// file can also hang on a team member's training, screening or reference (certificate copies,
+/// results and letters), which is then its only link.
+/// </summary>
 public sealed record RecordRef(string Kind, Guid Id)
 {
     public const string Person = "person";
     public const string Inquiry = "inquiry";
     public const string Case = "case";
+    public const string Training = "training";
+    public const string Screening = "screening";
+    public const string Reference = "reference";
 
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId)
         => personId is { } p ? new(Person, p)
@@ -34,9 +41,19 @@ public sealed record RecordRef(string Kind, Guid Id)
          : caseId is { } c ? new(Case, c)
          : null;
 
+    public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
+        => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
+
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference;
+
+    /// <summary>A training, screening or reference of a team member.</summary>
+    public bool IsTeam => IsTeamKind(Kind);
+
     public Guid? PersonId => Kind == Person ? Id : null;
     public Guid? InquiryId => Kind == Inquiry ? Id : null;
     public Guid? CaseId => Kind == Case ? Id : null;
+    public string? TeamKind => IsTeam ? Kind : null;
+    public Guid? TeamRecordId => IsTeam ? Id : null;
 }
 
 public sealed record TaskData(

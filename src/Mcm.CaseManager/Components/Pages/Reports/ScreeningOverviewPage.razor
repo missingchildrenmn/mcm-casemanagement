@@ -1,0 +1,122 @@
+@page "/reports/screenings"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<ScreeningOverview> ReportPortal
+
+<PageTitle>Screening overview · MCM Case Manager</PageTitle>
+
+<h1>Screening overview</h1>
+<p class="text-muted">
+    Everyone who holds a team position today, with the latest of each screening they have had and
+    their reference letters. Flagged: missing, pending, needing review, expiring soon or expired
+    screenings, and fewer references than expected. Your own isn't shown.
+</p>
+
+<form class="row g-2 align-items-end mb-3 screening-filters" @onsubmit="RunAsync">
+    <div class="col-md-3">
+        <label class="form-label" for="s-standing">Standing</label>
+        <select id="s-standing" class="form-select" @bind="standing">
+            <option value="">Any</option>
+            @foreach (var s in Mcm.CaseManager.Dal.ScreeningStanding.All)
+            {
+                <option value="@s">@ScreeningText.Standing(s)</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label" for="s-attention">Person</label>
+        <select id="s-attention" class="form-select" @bind="attention">
+            <option value="">Flagged or not</option>
+            <option value="flagged">Something flagged</option>
+            <option value="clear">Nothing flagged</option>
+        </select>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label" for="s-name">Name</label>
+        <input id="s-name" class="form-control" @bind="name" maxlength="100" />
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (report is null)
+{
+    <p>Loading…</p>
+}
+else if (report.Count == 0)
+{
+    <p class="text-muted">Nothing matches.</p>
+}
+else
+{
+    var people = report.Select(r => r.PersonId).Distinct().Count();
+    var flagged = report.Where(r => r.PersonNeedsAttention).Select(r => r.PersonId).Distinct().Count();
+    <p>@people @(people == 1 ? "person" : "people"), @flagged with something flagged.</p>
+    <table class="table table-sm align-middle screening-overview-table">
+        <thead>
+            <tr>
+                <th>Person</th>
+                <th>Screening</th>
+                <th>Standing</th>
+                <th>Completed</th>
+                <th>Expires</th>
+                <th>References</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var r in report)
+            {
+                <tr>
+                    <td>
+                        <a href="people/@r.PersonId/screenings">@r.PersonName</a>
+                        @if (r.PersonNeedsAttention)
+                        {
+                            <span class="badge text-bg-danger ms-1">Flagged</span>
+                        }
+                    </td>
+                    <td>@(r.TypeName ?? "No screening on record")</td>
+                    <td><span class="badge @ScreeningText.StandingClass(r.Standing)">@ScreeningText.Standing(r.Standing)</span></td>
+                    <td>@r.CompletedOn?.ToString("d")</td>
+                    <td>@r.ExpiresOn?.ToString("d")</td>
+                    <td class="@(r.TooFewReferences ? "text-danger" : "")">@r.ReferenceCount of @r.ExpectedReferences</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private ScreeningOverview? report;
+    private string standing = string.Empty;
+    private string attention = string.Empty;
+    private string? name;
+    private bool busy;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => RunAsync();
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            report = await ReportPortal.PortalFetchAsync(name?.Trim() ?? string.Empty, standing, attention);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The overview couldn't be made. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

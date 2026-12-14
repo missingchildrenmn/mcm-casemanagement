@@ -48,9 +48,10 @@
 
 @if (expiring is { Count: > 0 })
 {
-    @* TEAM-15: certifications expiring within the reminder period, or expired. *@
+    @* TEAM-15, TEAM-20: certifications (and, for Directors, screenings) expiring within the
+       reminder period, or expired. *@
     <section class="mb-4 expiring-trainings">
-        <h2 class="h5">Certifications to renew</h2>
+        <h2 class="h5">@(isDirector ? "Certifications and screenings to renew" : "Certifications to renew")</h2>
         <ul class="list-unstyled mb-1">
             @foreach (var e in expiring.Take(10))
             {
@@ -58,16 +59,16 @@
                     <span class="badge @TrainingText.StatusClass(e.Status) me-1">@TrainingText.Status(e.Status)</span>
                     @if (isDirector)
                     {
-                        <a href="people/@e.PersonId">@e.PersonName</a><span>: </span>
+                        <a href="@(e.Kind == "screening" ? $"people/{e.PersonId}/screenings" : $"people/{e.PersonId}")">@e.PersonName</a><span>: </span>
                     }
-                    @e.TrainingName, @(e.Status == Mcm.CaseManager.Dal.TrainingStatus.Expired ? "expired" : "expires") @e.ExpiresOn.ToString("d")
+                    @e.TrainingName@(e.Kind == "screening" ? " (screening)" : ""), @(e.Status == Mcm.CaseManager.Dal.TrainingStatus.Expired ? "expired" : "expires") @e.ExpiresOn.ToString("d")
                 </li>
             }
         </ul>
         <p class="small mb-0">
             @if (isDirector)
             {
-                <a href="reports/compliance">Training compliance</a>
+                <a href="reports/compliance">Training compliance</a><span> · </span><a href="reports/screenings">Screening overview</a>
             }
             else
             {

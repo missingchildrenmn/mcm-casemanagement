@@ -100,15 +100,24 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         BusinessRules.AddRule(typeof(DocumentEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.RecordRoles));
     }
 
-    /// <summary>A new document on a record the user may see (person, inquiry or case).</summary>
+    /// <summary>
+    /// A new document on a record the user may see (person, inquiry or case), or on a team
+    /// member's training, screening or reference the user may add files to (Directors, not on
+    /// their own record).
+    /// </summary>
     [Create]
     private async Task Create(string recordKind, Guid recordId, [Inject] ITaskDal records, [Inject] IDocumentDal documents,
         [Inject] IChildDataPortal<DocumentLinkList> linksPortal, [Inject] IAuditDal audit)
     {
         LoadProperty(MaxUploadBytesProperty, await documents.GetMaxUploadBytesAsync());
-        var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
-        var label = await records.GetRecordLabelAsync(record)
-            ?? throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
+        var record = new RecordRef(DocumentValues.CheckKind(recordKind), recordId);
+        string? label;
+        if (record.IsTeam)
+            label = await documents.GetTeamRecordAsync(record) is { CanAddFiles: true } team ? team.Label : null;
+        else
+            label = await records.GetRecordLabelAsync(record);
+        if (label is null)
+            throw new RecordNotFoundException("That record doesn't exist, or you can't add files to it.");
         // The upload screen shows the record's name or number.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
             CaseId: record.CaseId, Detail: "new file"));

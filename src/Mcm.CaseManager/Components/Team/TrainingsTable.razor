@@ -17,6 +17,7 @@ else
                 <th>Issued by</th>
                 <th>Certificate number</th>
                 <th>Notes</th>
+                <th>Certificate</th>
             </tr>
         </thead>
         <tbody>
@@ -30,6 +31,9 @@ else
                     <td>@t.Issuer</td>
                     <td>@t.CertificateNumber</td>
                     <td class="small">@t.Notes</td>
+                    <td class="small">
+                        <a href="team-records/training/@t.Id">@(t.FileCount == 0 ? "Files" : t.FileCount == 1 ? "1 file" : $"{t.FileCount} files")</a>
+                    </td>
                 </tr>
             }
         </tbody>

@@ -1,0 +1,86 @@
+@using Mcm.CaseManager.Business.Team
+
+@* A team member's screenings (TEAM-17) and reference letters (TEAM-22), for Directors. *@
+<h3 class="h6">Screenings</h3>
+@if (Records.Screenings.Count == 0)
+{
+    <p class="text-muted">None recorded.</p>
+}
+else
+{
+    <table class="table table-sm align-middle screenings-table">
+        <thead>
+            <tr>
+                <th>Screening</th>
+                <th>Run by</th>
+                <th>Requested</th>
+                <th>Completed</th>
+                <th>Expires</th>
+                <th>Standing</th>
+                <th>Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var x in Records.Screenings)
+            {
+                <tr>
+                    <td>@x.TypeName</td>
+                    <td>@x.Provider</td>
+                    <td>@x.RequestedOn?.ToString("d")</td>
+                    <td>@x.CompletedOn?.ToString("d")</td>
+                    <td>
+                        @(x.ExpiresOn?.ToString("d") ?? "—")
+                        @if (!string.IsNullOrEmpty(x.ExpiryReason))
+                        {
+                            <div class="small text-muted">@x.ExpiryReason</div>
+                        }
+                    </td>
+                    <td><span class="badge @ScreeningText.StandingClass(x.Standing)">@ScreeningText.Standing(x.Standing)</span></td>
+                    <td class="small"><a href="team-records/screening/@x.Id">@Files(x.FileCount)</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h3 class="h6">References</h3>
+@if (Records.References.Count < Records.ExpectedReferences)
+{
+    <p class="small text-danger">@Records.References.Count of the @Records.ExpectedReferences references expected.</p>
+}
+@if (Records.References.Count > 0)
+{
+    <table class="table table-sm align-middle references-table">
+        <thead>
+            <tr>
+                <th>Referee</th>
+                <th>Relationship</th>
+                <th>Received</th>
+                <th>Checked</th>
+                <th>Letter</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var r in Records.References)
+            {
+                <tr>
+                    <td>@r.RefereeName</td>
+                    <td>@r.Relationship</td>
+                    <td>@r.ReceivedOn?.ToString("d")</td>
+                    <td>@(r.CheckedOn is { } on ? $"{on:d} by {r.CheckedByName ?? "—"}" : "Not yet")</td>
+                    <td class="small"><a href="team-records/reference/@r.Id">@Files(r.FileCount)</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    <p class="text-muted">None recorded.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public ScreeningRecordsEdit Records { get; set; } = null!;
+
+    private static string Files(int count) => count == 0 ? "Files" : count == 1 ? "1 file" : $"{count} files";
+}

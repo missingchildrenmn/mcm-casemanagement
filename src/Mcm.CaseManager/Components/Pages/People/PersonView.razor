@@ -6,6 +6,7 @@
 @inject IDataPortal<PersonEdit> PersonPortal
 @inject IDataPortal<TeamDetailsEdit> TeamPortal
 @inject IDataPortal<TrainingRecordsEdit> TrainingPortal
+@inject IDataPortal<ScreeningRecordsEdit> ScreeningPortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<ActivityList> ActivityPortal
 
@@ -174,6 +175,22 @@ else
         </section>
     }
 
+    @if (screeningsError is not null)
+    {
+        <div class="alert alert-warning mt-4">@screeningsError</div>
+    }
+    else if (screenings is not null)
+    {
+        @* TEAM-18, TEAM-22: Directors only, never on their own record. *@
+        <section class="mt-4 screenings-section">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Screenings and references</h2>
+                <a class="btn btn-outline-primary btn-sm" href="people/@person.Id/screenings">Change</a>
+            </div>
+            <ScreeningsTable Records="screenings" />
+        </section>
+    }
+
     @if (person.ClientDataVisible)
     {
     @* HOME-1: what MCM already has with this person, as caller or as the subject of a help request. *@
@@ -222,6 +239,8 @@ else
     private TeamDetailsEdit? team;
     private TrainingRecordsEdit? trainings;
     private string? trainingsError;
+    private ScreeningRecordsEdit? screenings;
+    private string? screeningsError;
     private string? teamError;
     private bool isDirector;
     private InquiryList? inquiries;
@@ -235,6 +254,8 @@ else
         team = null;
         trainings = null;
         trainingsError = null;
+        screenings = null;
+        screeningsError = null;
         teamError = null;
         inquiries = null;
         activities = null;
@@ -281,6 +302,16 @@ else
         catch (DataPortalException ex)
         {
             trainingsError = UiMessages.For(ex, "Their trainings couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+        try
+        {
+            // Screenings and references are for Directors only, and not on their own record.
+            if (isDirector && person.CanEdit && team?.IsTeamMember == true)
+                screenings = await ScreeningPortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            screeningsError = UiMessages.For(ex, "Their screenings couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
         }
         if (!person.ClientDataVisible)
             return;

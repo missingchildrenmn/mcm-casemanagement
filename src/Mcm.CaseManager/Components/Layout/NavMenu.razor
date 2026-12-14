@@ -17,6 +17,7 @@
     </AuthorizeView>
     <AuthorizeView Roles="@McmRoles.Director">
         <NavLink class="app-nav-link" href="reports/compliance">Compliance</NavLink>
+        <NavLink class="app-nav-link" href="reports/screenings">Screenings</NavLink>
         <NavLink class="app-nav-link" href="reports/sign-ins">Sign-ins</NavLink>
     </AuthorizeView>
     <AuthorizeView Roles="@($"{McmRoles.Administrator},{McmRoles.Director}")">

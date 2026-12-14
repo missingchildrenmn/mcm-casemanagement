@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using Mcm.CaseManager.Business.Team
 @inject IDataPortal<TrainingRecordsEdit> TrainingPortal
+@inject IDataPortal<OwnScreeningList> ScreeningPortal
 
 <PageTitle>My trainings · MCM Case Manager</PageTitle>
 
@@ -21,8 +22,25 @@ else
     <TrainingsTable Trainings="records.Trainings" />
 }
 
+@if (screenings is { Count: > 0 })
+{
+    @* TEAM-18: whether each of their own screenings is current or due; no details. *@
+    <h2 class="h5 mt-4">My screenings</h2>
+    <ul class="list-unstyled own-screenings">
+        @foreach (var x in screenings)
+        {
+            <li>
+                <span class="badge @(x.IsCurrent ? "text-bg-success" : "text-bg-warning") me-1">@(x.IsCurrent ? "Current" : "Due")</span>
+                @x.TypeName
+            </li>
+        }
+    </ul>
+    <p class="small text-muted">A Director can tell you more about a screening that is due.</p>
+}
+
 @code {
     private TrainingRecordsEdit? records;
+    private OwnScreeningList? screenings;
     private string? error;
 
     protected override async Task OnInitializedAsync()
@@ -38,6 +56,14 @@ else
         catch (Csla.Security.SecurityException)
         {
             error = UiMessages.NotAllowed;
+        }
+        try
+        {
+            screenings = await ScreeningPortal.PortalFetchAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            screenings = null;
         }
     }
 }

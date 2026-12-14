@@ -105,6 +105,8 @@ else
         </div>
     </form>
 
+    @* A file on a team member's training, screening or reference stays only there (TEAM-18, TEAM-22). *@
+    var onTeamRecord = d.Links.Any(l => Mcm.CaseManager.Dal.RecordRef.IsTeamKind(l.RecordKind));
     <section class="mt-4">
         <h2 class="h5">Linked to</h2>
         <ul class="list-unstyled">
@@ -115,11 +117,17 @@ else
                     <RecordLink Kind="@l.RecordKind" Id="l.RecordId" Label="@l.Label" />
                     @* Always offered: this user may not see every link, so the server decides
                        whether this is the file's last one. *@
-                    <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => LinkAsync(l.RecordKind, l.RecordId, add: false)">Unlink</button>
+                    @if (!onTeamRecord)
+                    {
+                        <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => LinkAsync(l.RecordKind, l.RecordId, add: false)">Unlink</button>
+                    }
                 </li>
             }
         </ul>
-        <PersonPicker Label="Also link to a person" OnChosen="c => LinkPersonAsync(c.Id)" />
+        @if (!onTeamRecord)
+        {
+            <PersonPicker Label="Also link to a person" OnChosen="c => LinkPersonAsync(c.Id)" />
+        }
         @if (linkError is not null)
         {
             <div class="alert alert-danger">@linkError</div>

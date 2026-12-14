@@ -55,11 +55,19 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
     [Display(Name = "Kind")]
     public partial string? TrainingKind { get; set; }
 
-    /// <summary>Trainings only: how long it stays valid, which sets the expiry date by default.</summary>
+    /// <summary>Trainings and screenings: how long it stays valid, which sets the expiry date by default.</summary>
     [Display(Name = "Standard validity (months)")]
     public partial int? ValidityMonths { get; set; }
 
+    /// <summary>Screenings only: every team member is expected to have it (TEAM-20).</summary>
+    [Display(Name = "Every team member needs it (flagged as missing otherwise)")]
+    public partial bool Required { get; set; }
+
     public bool HasTrainingFields => List == LookupLists.TrainingTypes;
+
+    public bool HasValidity => LookupLists.HasValidity(List);
+
+    public bool HasRequiredFlag => List == LookupLists.ScreeningTypes;
 
     public static readonly IReadOnlyList<(string Value, string Label)> TrainingKinds =
         [("training", "Training"), ("certification", "Certification")];
@@ -106,6 +114,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(IsTeamProperty, data.IsTeam);
         LoadProperty(TrainingKindProperty, data.TrainingKind);
         LoadProperty(ValidityMonthsProperty, data.ValidityMonths);
+        LoadProperty(RequiredProperty, data.Required);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -127,7 +136,8 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         ReadProperty(SortOrderProperty), ReadProperty(RetiredProperty), null, ReadProperty(VersionProperty),
         HasTeamFlag && ReadProperty(IsTeamProperty),
         HasTrainingFields ? (ReadProperty(TrainingKindProperty) == "certification" ? "certification" : "training") : null,
-        HasTrainingFields ? ReadProperty(ValidityMonthsProperty) : null);
+        HasValidity ? ReadProperty(ValidityMonthsProperty) : null,
+        HasRequiredFlag && ReadProperty(RequiredProperty));
 
     /// <summary>A validity period, when given, is 1 to 240 months.</summary>
     private sealed class ValidityRule : BusinessRule
@@ -158,6 +168,7 @@ public static class ListText
         LookupLists.AffiliationTypes => "Positions (affiliation types)",
         LookupLists.Skills => "Skills",
         LookupLists.TrainingTypes => "Trainings and certifications",
+        LookupLists.ScreeningTypes => "Screening types",
         _ => list,
     };
 

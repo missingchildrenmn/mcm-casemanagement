@@ -60,7 +60,8 @@ public static class TrainingStatus
 
 public sealed record PersonTrainingData(
     Guid Id, Guid TrainingTypeId, string TypeName, string Kind, DateOnly CompletedOn, DateOnly? ExpiresOn,
-    string? Issuer, string? CertificateNumber, string? Notes, string Status = TrainingStatus.Current, long Version = 0);
+    string? Issuer, string? CertificateNumber, string? Notes, string Status = TrainingStatus.Current, long Version = 0,
+    int FileCount = 0);
 
 public sealed record TrainingTypeData(Guid Id, string Name, string? Definition, string Kind, int? ValidityMonths);
 
@@ -75,4 +76,6 @@ public sealed record ComplianceRowData(
     Guid PersonId, string PersonName, Guid AffiliationTypeId, string PositionName, Guid TrainingTypeId, string TrainingName,
     string Status, DateOnly? CompletedOn, DateOnly? ExpiresOn, bool PersonInCompliance);
 
-public sealed record ExpiringTrainingData(Guid PersonId, string PersonName, string TrainingName, DateOnly ExpiresOn, string Status);
+/// <param name="Kind">certification, or screening (TEAM-20).</param>
+public sealed record ExpiringTrainingData(Guid PersonId, string PersonName, string TrainingName, DateOnly ExpiresOn, string Status,
+    string Kind = "certification");

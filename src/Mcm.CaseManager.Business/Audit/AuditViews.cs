@@ -341,6 +341,9 @@ public static class AuditText
         ["mcm.person_training"] = "training",
         ["mcm.training_type"] = "training (list entry)",
         ["mcm.position_requirement"] = "position minimum",
+        ["mcm.person_screening"] = "screening",
+        ["mcm.screening_type"] = "screening (list entry)",
+        ["mcm.person_reference"] = "reference",
         ["mcm.setting"] = "setting",
     };
 
@@ -383,6 +386,16 @@ public static class AuditText
         ["certificate_number"] = "Certificate number",
         ["issuer"] = "Issued by",
         ["validity_months"] = "Standard validity (months)",
+        ["screening_type_id"] = "Screening",
+        ["provider"] = "Run by",
+        ["requested_on"] = "Requested",
+        ["expiry_reason"] = "Why the expiry differs",
+        ["referee_name"] = "Referee",
+        ["received_on"] = "Received",
+        ["checked_by"] = "Checked by",
+        ["checked_on"] = "Checked",
+        ["team_kind"] = "Team record kind",
+        ["team_record_id"] = "Team record",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>

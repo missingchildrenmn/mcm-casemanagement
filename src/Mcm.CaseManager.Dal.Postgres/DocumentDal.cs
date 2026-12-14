@@ -12,6 +12,12 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
 {
     private const long DefaultMaxMegabytes = 100;
 
+    /// <summary>Whether the user may see the record a link (alias l) points to.</summary>
+    private const string LinkVisibleSql = """
+        CASE WHEN l.team_record_id IS NOT NULL THEN mcm.can_see_team_record(@userId, l.team_kind, l.team_record_id)
+             ELSE mcm.can_see_link(@userId, l.person_id, l.inquiry_id, l.case_id) END
+        """;
+
     public async Task<DocumentData?> GetAsync(Guid documentId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
@@ -32,15 +38,17 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         // Only the links to records this user may see are shown.
         var links = await s.Connection.QueryAsync<LinkRow>(s.Command($"""
             SELECT l.person_id AS "PersonId", l.inquiry_id AS "InquiryId", l.case_id AS "CaseId",
-                   {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} AS "Label"
+                   l.team_kind AS "TeamKind", l.team_record_id AS "TeamRecordId",
+                   CASE WHEN l.team_record_id IS NOT NULL THEN mcm.team_record_label(l.team_kind, l.team_record_id)
+                        ELSE {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} END AS "Label"
               FROM mcm.document_link l
-             WHERE l.document_id = @documentId AND mcm.can_see_link(@userId, l.person_id, l.inquiry_id, l.case_id)
+             WHERE l.document_id = @documentId AND {LinkVisibleSql}
              ORDER BY l.created_at
             """, new { userId = s.UserId, documentId }, ct));
         await s.CommitAsync(ct);
         return new DocumentData(row.Id, row.FileName, row.ContentType, row.SizeBytes, row.Sha256, row.Description,
             row.Source, TaskDal.Date(row.DocumentDate), row.Classification, row.UploadedByName, InquiryDal.Utc(row.UploadedAt),
-            [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId)!, l.Label ?? "—"))],
+            [.. links.Select(l => new DocumentLinkData(RecordRef.From(l.PersonId, l.InquiryId, l.CaseId, l.TeamKind, l.TeamRecordId)!, l.Label ?? "—"))],
             row.Version);
     }
 
@@ -59,7 +67,10 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         var source = buffered ?? content;
 
         await using var s = await sessions.BeginAsync(ct);
-        await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
+        if (link.IsTeam)
+            await EnsureCanAddTeamFileAsync(s, link, ct);
+        else
+            await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
 
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.document (file_name, content_type, size_bytes, description, source, document_date,
@@ -73,9 +84,9 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
             RETURNING xmin::text::bigint
             """, new { id = row.Id, sha256, size }, ct));
         await s.Connection.ExecuteAsync(s.Command("""
-            INSERT INTO mcm.document_link (document_id, person_id, inquiry_id, case_id, linked_by)
-            VALUES (@id, @PersonId, @InquiryId, @CaseId, @userId)
-            """, new { id = row.Id, link.PersonId, link.InquiryId, link.CaseId, userId = s.UserId }, ct));
+            INSERT INTO mcm.document_link (document_id, person_id, inquiry_id, case_id, team_kind, team_record_id, linked_by)
+            VALUES (@id, @PersonId, @InquiryId, @CaseId, @TeamKind, @TeamRecordId, @userId)
+            """, new { id = row.Id, link.PersonId, link.InquiryId, link.CaseId, link.TeamKind, link.TeamRecordId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return new DocumentInsertResult(row.Id, sha256, size, InquiryDal.Utc(row.UploadedAt), version);
     }
@@ -108,6 +119,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         ArgumentNullException.ThrowIfNull(record);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureEditableAsync(s, documentId, ct);
+        await EnsureNotTeamFileAsync(s, documentId, record, ct);
         await TaskDal.EnsureRecordVisibleAsync(s, record, ct);
         // A new link shows the file to everyone who can see that record. For a sensitive file, or
         // one from a case or a source-protected tip, that may be many more people, so only a
@@ -137,6 +149,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         ArgumentNullException.ThrowIfNull(record);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureEditableAsync(s, documentId, ct);
+        await EnsureNotTeamFileAsync(s, documentId, record, ct);
         await TaskDal.EnsureRecordVisibleAsync(s, record, ct);
         // Lock the document's links so two removals can't leave it with none.
         var links = await s.Connection.ExecuteScalarAsync<long>(s.Command(
@@ -157,7 +170,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
     {
         ArgumentNullException.ThrowIfNull(record);
         await using var s = await sessions.BeginAsync(ct);
-        var rows = await s.Connection.QueryAsync<DocumentRow>(s.Command("""
+        var rows = await s.Connection.QueryAsync<DocumentRow>(s.Command($"""
             SELECT d.id AS "Id", d.file_name AS "FileName", d.content_type AS "ContentType", d.size_bytes AS "SizeBytes",
                    d.description AS "Description", d.document_date AS "DocumentDate", d.classification AS "Classification",
                    d.uploaded_at AS "UploadedAt", u.display_name AS "UploadedByName"
@@ -166,12 +179,28 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
               LEFT JOIN mcm.app_user u ON u.id = d.uploaded_by
              WHERE l.person_id IS NOT DISTINCT FROM @PersonId AND l.inquiry_id IS NOT DISTINCT FROM @InquiryId
                AND l.case_id IS NOT DISTINCT FROM @CaseId
-               AND mcm.can_see_link(@userId, @PersonId, @InquiryId, @CaseId)
+               AND l.team_kind IS NOT DISTINCT FROM @TeamKind AND l.team_record_id IS NOT DISTINCT FROM @TeamRecordId
+               AND {LinkVisibleSql}
              ORDER BY d.uploaded_at DESC, d.id DESC
-            """, new { userId = s.UserId, record.PersonId, record.InquiryId, record.CaseId }, ct));
+            """, new { userId = s.UserId, record.PersonId, record.InquiryId, record.CaseId, record.TeamKind, record.TeamRecordId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new DocumentListItemData(r.Id, r.FileName, r.ContentType, r.SizeBytes, r.Description,
             TaskDal.Date(r.DocumentDate), r.Classification, InquiryDal.Utc(r.UploadedAt), r.UploadedByName))];
+    }
+
+    public async Task<TeamRecordData?> GetTeamRecordAsync(RecordRef record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (!record.IsTeam)
+            throw new ArgumentException("A training, screening or reference is needed.", nameof(record));
+        await using var s = await sessions.BeginAsync(ct);
+        var row = await s.Connection.QuerySingleOrDefaultAsync<TeamRow>(s.Command("""
+            SELECT mcm.team_record_label(@kind, @id) AS "Label", mcm.team_record_person(@kind, @id) AS "PersonId",
+                   mcm.can_edit_team_record(@userId, @kind, @id) AS "CanEdit"
+             WHERE mcm.can_see_team_record(@userId, @kind, @id)
+            """, new { userId = s.UserId, kind = record.Kind, id = record.Id }, ct));
+        await s.CommitAsync(ct);
+        return row is null ? null : new TeamRecordData(record, row.Label ?? "—", row.PersonId, row.CanEdit);
     }
 
     public async Task<bool> CopyContentToAsync(Guid documentId, Stream destination, CancellationToken ct = default)
@@ -224,6 +253,25 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         }
     }
 
+    private static async Task EnsureCanAddTeamFileAsync(DbSession s, RecordRef record, CancellationToken ct)
+    {
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_edit_team_record(@userId, @kind, @id)", new { userId = s.UserId, kind = record.Kind, id = record.Id }, ct)))
+            throw new RecordNotFoundException("That record doesn't exist, or you can't add files to it.");
+    }
+
+    /// <summary>
+    /// A file on a team record stays only there: linking it elsewhere would show a screening
+    /// result or a reference letter to whoever sees the other record (TEAM-18, TEAM-22).
+    /// </summary>
+    private static async Task EnsureNotTeamFileAsync(DbSession s, Guid documentId, RecordRef record, CancellationToken ct)
+    {
+        if (record.IsTeam || await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT EXISTS (SELECT 1 FROM mcm.document_link WHERE document_id = @documentId AND team_record_id IS NOT NULL)",
+                new { documentId }, ct)))
+            throw new ChangeRefusedException("A file on a training, screening or reference stays only there.");
+    }
+
     private static async Task EnsureEditableAsync(DbSession s, Guid documentId, CancellationToken ct)
     {
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
@@ -255,11 +303,20 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         public DateTime UploadedAt { get; set; }
     }
 
+    private sealed class TeamRow
+    {
+        public string? Label { get; set; }
+        public Guid PersonId { get; set; }
+        public bool CanEdit { get; set; }
+    }
+
     private sealed class LinkRow
     {
         public Guid? PersonId { get; set; }
         public Guid? InquiryId { get; set; }
         public Guid? CaseId { get; set; }
+        public string? TeamKind { get; set; }
+        public Guid? TeamRecordId { get; set; }
         public string? Label { get; set; }
     }
 
