@@ -1,0 +1,115 @@
+@page "/cases/{CaseId:guid}/profile/{PersonId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<MissingPersonProfileEdit> ProfilePortal
+@inject Csla.Blazor.ViewModel<MissingPersonProfileEdit> vm
+
+@* CASE-5: the missing-person profile of a case's subject. *@
+
+<PageTitle>Missing-person profile · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Missing-person profile</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="cases/@CaseId">Back to the case</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@m.PersonName</h1>
+    <p class="text-muted small">
+        Missing-person profile. It belongs to the person, so another case about them shows the same profile.
+        Photos are files on <a href="people/@m.PersonId">their person record</a>.
+    </p>
+    <form class="profile-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanEdit)">
+            <h2 class="h5">Description</h2>
+            <div class="row g-3">
+                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Height)" /></div>
+                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Weight)" /></div>
+                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Build)" /></div>
+                <div class="col-sm-6"><TextField Property="vm.GetPropertyInfo(() => m.Hair)" /></div>
+                <div class="col-sm-6"><TextField Property="vm.GetPropertyInfo(() => m.Eyes)" /></div>
+            </div>
+            <TextField Property="vm.GetPropertyInfo(() => m.DistinguishingFeatures)" Rows="3" Hint="Scars, tattoos, piercings, glasses, ..." />
+            <TextField Property="vm.GetPropertyInfo(() => m.RiskNotes)" Rows="3" Hint="Medication, conditions, other risks." />
+
+            <h2 class="h5 mt-3">Last seen</h2>
+            <DateTimeField Property="vm.GetPropertyInfo(() => m.LastSeenAt)" Label="When" Nullable="true" />
+            <TextField Property="vm.GetPropertyInfo(() => m.LastSeenLocation)" />
+            <TextField Property="vm.GetPropertyInfo(() => m.Circumstances)" Rows="4" />
+        </fieldset>
+
+        @if (saved)
+        {
+            <div class="alert alert-success" role="status">Saved.</div>
+        }
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            @if (m.CanEdit)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="cases/@CaseId">Back to the case</a>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid CaseId { get; set; }
+    [Parameter] public Guid PersonId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool saved;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnModelChanged;
+        vm.ModelPropertyChanged += OnModelChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = null;
+        saved = false;
+        await vm.RefreshAsync(async () => await ProfilePortal.PortalFetchAsync(CaseId, PersonId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        saved = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                saved = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

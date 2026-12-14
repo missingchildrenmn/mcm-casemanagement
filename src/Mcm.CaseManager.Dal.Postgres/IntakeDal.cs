@@ -63,6 +63,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
                     "SELECT EXISTS (SELECT 1 FROM mcm.case_category WHERE id = @category AND NOT retired)", new { category }, ct)))
                 throw new ChangeRefusedException("Choose the case's category (CASE-12).");
             (caseId, caseNumber) = await OpenCaseAsync(s, category, intake.MissingSince, intake.ReportedOn, ct);
+            await CarryOverAsync(s, intake.InquiryId, caseId.Value, ct);
         }
 
         var intakeId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
@@ -109,6 +110,36 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             VALUES (@id, NULL, 'open', 'Accepted at intake', @userId)
             """, new { id, userId = s.UserId }, ct));
         return (id, number);
+    }
+
+    /// <summary>
+    /// What the help request already knows goes on the new case: its subject as the subject, the
+    /// caller (when linked to a person) as the reporting party (CASE-4), and the police case number
+    /// as the law-enforcement reference (INQ-6, CASE-6).
+    /// </summary>
+    private static async Task CarryOverAsync(DbSession s, Guid inquiryId, Guid caseId, CancellationToken ct)
+    {
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.case_participant (case_id, person_id, role)
+            SELECT @caseId, h.subject_person_id, 'subject'
+              FROM mcm.inquiry_help_request h
+              JOIN mcm.person p ON p.id = h.subject_person_id AND p.merged_into IS NULL
+             WHERE h.inquiry_id = @inquiryId
+            """, new { caseId, inquiryId }, ct));
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.case_participant (case_id, person_id, role)
+            SELECT @caseId, i.caller_person_id, 'reporting_party'
+              FROM mcm.inquiry i
+              JOIN mcm.person p ON p.id = i.caller_person_id AND p.merged_into IS NULL
+             WHERE i.id = @inquiryId
+            ON CONFLICT (case_id, person_id, role) DO NOTHING
+            """, new { caseId, inquiryId }, ct));
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.external_reference (case_id, kind, agency, reference_number)
+            SELECT @caseId, 'law_enforcement', nullif(btrim(i.police_agency), ''), btrim(i.police_case_number)
+              FROM mcm.inquiry i
+             WHERE i.id = @inquiryId AND btrim(coalesce(i.police_case_number, '')) <> ''
+            """, new { caseId, inquiryId }, ct));
     }
 
     public async Task<IReadOnlyList<IntakeSummaryData>> ListForInquiryAsync(Guid inquiryId, CancellationToken ct = default)

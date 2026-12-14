@@ -42,6 +42,14 @@ else
         }
     </p>
 
+    @if (m.HasAdultSubject)
+    {
+        @* CASE-21. Consent forms come with publicity (8d), which will lift this once a current form is on file. *@
+        <div class="alert alert-warning adult-notice" role="note">
+            <strong>Adult:</strong> no search assistance, posters, alerts or social media without a consent form signed by someone with legal authority.
+        </div>
+    }
+
     <dl class="person-details">
         <dt>Category</dt>
         <dd>
@@ -95,6 +103,103 @@ else
         }
     </section>
 
+    <section class="mt-4 case-participants">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">People on the case</h2>
+            @if (m.CanEdit)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/participants/new">Add someone…</a>
+            }
+        </div>
+        @if (m.Participants.Count == 0)
+        {
+            <p class="text-muted mt-2">Nobody yet@(m.CanEdit ? ": add the missing person as the subject." : ".")</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle mt-2 participant-table">
+                <thead><tr><th>Name</th><th>Role</th><th>Details</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var p in m.Participants)
+                    {
+                        <tr @key="p.Id">
+                            <td><a href="people/@p.PersonId">@p.PersonName</a></td>
+                            <td>
+                                @p.RoleName
+                                @if (p.IsTipContact)
+                                {
+                                    <span class="badge text-bg-info ms-1">Tip contact</span>
+                                }
+                            </td>
+                            <td class="small">
+                                @if (p.IsSubject)
+                                {
+                                    <span class="@(p.AgeGroup == AgeGroups.Adult ? "fw-semibold" : "")">@AgeGroupRules.DisplayName(p.AgeGroup)</span>
+                                    @if (p.AgeGroupSetByHand)
+                                    {
+                                        <span class="text-muted"> (set by hand: @p.AgeGroupReason)</span>
+                                    }
+                                    <span> · <a href="cases/@m.Id/profile/@p.PersonId">Missing-person profile</a></span>
+                                }
+                                @if (p.FromOn is not null || p.ToOn is not null)
+                                {
+                                    <div class="text-muted">@DateText(p.FromOn) to @DateText(p.ToOn)</div>
+                                }
+                                @if (p.Notes is not null)
+                                {
+                                    <div class="text-muted">@p.Notes</div>
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (m.CanEdit)
+                                {
+                                    <a class="btn btn-outline-secondary btn-sm" href="cases/@m.Id/participants/@p.Id">Edit</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="mt-4 case-references">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">External references</h2>
+            @if (m.CanEdit)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/references/new">Add a reference…</a>
+            }
+        </div>
+        @if (m.References.Count == 0)
+        {
+            <p class="text-muted mt-2">None yet: police report, NCIC, NCMEC or NamUs numbers go here.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled mt-2 reference-list">
+                @foreach (var r in m.References)
+                {
+                    <li @key="r.Id" class="mb-1">
+                        <span class="fw-semibold">@r.KindName:</span> @r.ReferenceNumber
+                        @if (r.Agency is not null)
+                        {
+                            <span class="text-muted">&nbsp;(@r.Agency)</span>
+                        }
+                        @if (r.Notes is not null)
+                        {
+                            <span class="text-muted small"> · @r.Notes</span>
+                        }
+                        @if (m.CanEdit)
+                        {
+                            <a class="ms-2 small" href="cases/@m.Id/references/@r.Id">Edit</a>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="mt-4 case-assignments">
         <h2 class="h5">Assigned</h2>
         @{
@@ -125,12 +230,12 @@ else
                                     }
                                     @if (!a.IsLead)
                                     {
-                                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
+                                        <button type="button" class="btn btn-outline-secondary btn-sm ms-1" disabled="@busy"
                                                 @onclick="() => SetAccessAsync(a.Id, a.CanEdit ? CaseAccess.Read : CaseAccess.Edit)">
                                             @(a.CanEdit ? "Make read only" : "Allow edit")
                                         </button>
                                     }
-                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@busy" @onclick="() => StartEnd(a)">Remove</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm ms-1" disabled="@busy" @onclick="() => StartEnd(a)">Remove</button>
                                 </td>
                             }
                         </tr>

@@ -10,9 +10,8 @@ namespace Mcm.CaseManager.Business.Cases;
 
 /// <summary>
 /// A case worker a Director can assign, with their skills and languages (TEAM-6) and warnings
-/// that don't block the assignment: their screening isn't current (TEAM-21) or they're out of
-/// compliance for a position they hold (TEAM-25). The conflict-of-interest warning (TEAM-7) comes
-/// with case participants.
+/// that don't block the assignment: they take part in the case themselves (TEAM-7), their screening
+/// isn't current (TEAM-21) or they're out of compliance for a position they hold (TEAM-25).
 /// </summary>
 [CslaImplementProperties]
 public partial class AssignmentCandidateInfo : ReadOnlyBase<AssignmentCandidateInfo>
@@ -59,7 +58,7 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
         using (LoadListMode)
         {
             foreach (var row in rows)
-                Add(await childPortal.FetchChildAsync(row, WarningsFor(row.PersonId, standing, compliance)));
+                Add(await childPortal.FetchChildAsync(row, WarningsFor(row.PersonId, standing, compliance, row.CaseRoles)));
         }
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
@@ -73,13 +72,20 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
     }
 
     /// <summary>TEAM-21 and TEAM-25 warnings for one person.</summary>
-    public static string WarningsFor(Guid? personId, IReadOnlyList<ScreeningOverviewRowData> standing, IReadOnlyList<ComplianceRowData> compliance)
+    public static string WarningsFor(Guid? personId, IReadOnlyList<ScreeningOverviewRowData> standing, IReadOnlyList<ComplianceRowData> compliance,
+        IReadOnlyList<string>? caseRoles = null)
     {
         ArgumentNullException.ThrowIfNull(standing);
         ArgumentNullException.ThrowIfNull(compliance);
-        if (personId is not { } id)
-            return "No team record linked to this user: screening and compliance can't be checked.";
         var warnings = new List<string>();
+        // TEAM-7: a possible conflict of interest. Relationships with participants (PER-7) come in stage 11.
+        if (caseRoles is { Count: > 0 })
+            warnings.Add("Takes part in this case: " + string.Join(", ", caseRoles.Select(ParticipantRoles.DisplayName)).ToLowerInvariant() + ".");
+        if (personId is not { } id)
+        {
+            warnings.Add("No team record linked to this user: screening and compliance can't be checked.");
+            return string.Join('\n', warnings);
+        }
         var screenings = standing.Where(r => r.PersonId == id).ToList();
         if (screenings.Count == 0 || screenings.Any(r => r.ScreeningTypeId is null))
             warnings.Add("No screening on record.");
