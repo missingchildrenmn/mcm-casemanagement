@@ -75,6 +75,17 @@ public sealed class PersonSearchTests
     }
 
     [TestMethod]
+    public async Task ANameMatchOutranksPartOfSomeoneElsesEmail()
+    {
+        var named = await TestData.CreatePersonAsync("Quorra", "Belvedere");
+        var other = await TestData.CreatePersonAsync("Lionel", "Ashdown", emails: ["quorra.fan.club@example.org"]);
+        var hits = await SearchAsync("quorra");
+        Assert.AreEqual(named, hits[0].Id);
+        Assert.AreEqual("name", hits[0].MatchedOn);
+        Assert.IsTrue(hits.Any(h => h.Id == other), "the email match still shows, lower down");
+    }
+
+    [TestMethod]
     public async Task UnrelatedNamesDontMatch()
     {
         var id = await TestData.CreatePersonAsync("Wilhelmina", "Fairweather");

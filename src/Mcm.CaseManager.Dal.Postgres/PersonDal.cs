@@ -195,8 +195,10 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         // Each way of matching gives a score from 0 to 1; a person's best match wins.
         //  - names: similar (misspellings, word order) or partial (start of a word);
         //  - other names (aliases, nicknames, former names): the same;
-        //  - phone: the digits typed appear in the number, whatever the formatting;
-        //  - email: the text typed appears in the address.
+        //  - phone: the digits typed appear in the number, whatever the formatting (a whole
+        //    number scores 1, part of one less, by how much of it was typed);
+        //  - email: the text typed appears in the address (scored the same way).
+        // On a tie the person's own name is shown as the match, then other names.
         var rows = await s.Connection.QueryAsync<SearchRow>(s.Command("""
             WITH q AS (
                 SELECT mcm.search_text(@query) AS t, mcm.phone_digits(@query) AS d
@@ -220,11 +222,15 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                   FROM mcm.person_alias a, q
                  WHERE q.t <> ''
                 UNION ALL
-                SELECT c.person_id, 'phone', c.value, 1.0
+                SELECT c.person_id, 'phone', c.value,
+                       CASE WHEN c.match_value = q.d THEN 1.0
+                            ELSE 0.5 + 0.45 * length(q.d)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'phone' AND length(q.d) >= 4 AND strpos(c.match_value, q.d) > 0
                 UNION ALL
-                SELECT c.person_id, 'email', c.value, 1.0
+                SELECT c.person_id, 'email', c.value,
+                       CASE WHEN c.match_value = q.t THEN 1.0
+                            ELSE 0.4 + 0.5 * length(q.t)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'email' AND length(q.t) >= 3 AND strpos(c.match_value, q.t) > 0
             ),
@@ -232,7 +238,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 SELECT DISTINCT ON (id) id, matched_on, matched_text, score
                   FROM hits
                  WHERE score >= @threshold
-                 ORDER BY id, score DESC, matched_on
+                 ORDER BY id, score DESC,
+                          CASE matched_on WHEN 'name' THEN 0 WHEN 'other name' THEN 1 ELSE 2 END
             )
             SELECT p.id AS "Id", p.given_name AS "GivenName", p.family_name AS "FamilyName",
                    p.birth_date AS "BirthDate", p.birth_year AS "BirthYear",

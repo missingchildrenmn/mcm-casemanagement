@@ -79,12 +79,14 @@ internal sealed class OneOfRule : BusinessRule
 {
     private readonly IReadOnlyList<(string Value, string Display)> _values;
     private readonly bool _allowEmpty;
+    private readonly string _message;
 
-    public OneOfRule(IPropertyInfo primary, IReadOnlyList<(string Value, string Display)> values, bool allowEmpty)
+    public OneOfRule(IPropertyInfo primary, IReadOnlyList<(string Value, string Display)> values, bool allowEmpty, string message)
         : base(primary)
     {
         _values = values;
         _allowEmpty = allowEmpty;
+        _message = message;
         InputProperties.Add(primary);
     }
 
@@ -92,7 +94,7 @@ internal sealed class OneOfRule : BusinessRule
     {
         var value = context.InputPropertyValues[PrimaryProperty!] as string;
         if (string.IsNullOrEmpty(value) ? !_allowEmpty : !PersonValues.IsOneOf(_values, value))
-            context.AddErrorResult($"Choose a {PrimaryProperty!.FriendlyName.ToLowerInvariant()} from the list.");
+            context.AddErrorResult(_message);
     }
 }
 

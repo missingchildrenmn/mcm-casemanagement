@@ -21,7 +21,7 @@ public partial class PersonAliasEdit : BusinessBase<PersonAliasEdit>
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
-        BusinessRules.AddRule(new OneOfRule(KindProperty, PersonValues.AliasKinds, allowEmpty: false));
+        BusinessRules.AddRule(new OneOfRule(KindProperty, PersonValues.AliasKinds, allowEmpty: false, "Choose what kind of name this is."));
     }
 
     [CreateChild]

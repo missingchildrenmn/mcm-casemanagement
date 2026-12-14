@@ -86,8 +86,9 @@ CREATE TABLE mcm.person (
     CHECK (btrim(given_name) <> '' OR btrim(family_name) <> ''),
     CHECK (birth_date IS NULL OR birth_year IS NULL)
 );
-CREATE INDEX person_name_trgm_idx ON mcm.person
-    USING gin (mcm.search_text(given_name || ' ' || family_name) public.gin_trgm_ops);
+-- No trigram indexes: at MCM's size (a few hundred people a year) search and duplicate checks
+-- scan the table, which is fast. If that changes, add GIN trigram indexes on
+-- mcm.search_text(...) and a trigram-operator prefilter to the queries in PersonDal.
 SELECT mcm.enable_standard_triggers('mcm.person');
 
 -- Other names: aliases, nicknames, former names (PER-1).
@@ -102,8 +103,7 @@ CREATE TABLE mcm.person_alias (
     updated_by  uuid
 );
 CREATE INDEX person_alias_person_idx ON mcm.person_alias (person_id);
-CREATE INDEX person_alias_trgm_idx ON mcm.person_alias
-    USING gin (mcm.search_text(name) public.gin_trgm_ops);
+
 SELECT mcm.enable_standard_triggers('mcm.person_alias');
 
 -- Languages a person speaks (PER-11, TEAM-2): at most one primary language; whether they can

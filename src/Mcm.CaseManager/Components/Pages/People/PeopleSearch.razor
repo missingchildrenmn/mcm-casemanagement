@@ -86,7 +86,9 @@ else if (results is not null)
         }
         catch (DataPortalException ex)
         {
-            error = ex.BusinessException?.Message ?? "The search didn't work. Try again.";
+            error = ex.BusinessException is Csla.Security.SecurityException
+                ? "Your role doesn't include searching people."
+                : "The search didn't work. Try again; if it keeps failing, tell the administrator.";
             results = null;
         }
         finally

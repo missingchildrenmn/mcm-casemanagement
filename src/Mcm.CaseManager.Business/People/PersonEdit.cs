@@ -62,7 +62,7 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         BusinessRules.AddRule(new BirthDateRule(BirthDateProperty));
         BusinessRules.AddRule(new BirthYearRule(BirthYearProperty, BirthDateProperty));
         BusinessRules.AddRule(new Dependency(BirthDateProperty, BirthYearProperty));
-        BusinessRules.AddRule(new OneOfRule(GenderProperty, PersonValues.Genders, allowEmpty: true));
+        BusinessRules.AddRule(new OneOfRule(GenderProperty, PersonValues.Genders, allowEmpty: true, "Choose a gender from the list, or leave it empty."));
         BusinessRules.AddRule(new LanguagesRule(LanguagesProperty));
     }
 

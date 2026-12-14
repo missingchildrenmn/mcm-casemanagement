@@ -45,10 +45,7 @@ public static class PersonValues
     public static bool IsOneOf(IReadOnlyList<(string Value, string Display)> list, string? value)
         => list.Any(x => x.Value == value);
 
-    /// <summary>
-    /// "Jane Doe", or "(no given name) Doe" style text when one part is missing, so a name never
-    /// shows as blank.
-    /// </summary>
+    /// <summary>Given and family name, trimmed; just one of them when the other is missing.</summary>
     public static string FullName(string givenName, string familyName)
         => $"{givenName.Trim()} {familyName.Trim()}".Trim();
 

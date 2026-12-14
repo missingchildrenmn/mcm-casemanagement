@@ -80,7 +80,7 @@ else
                         <select id="@($"lang-{Key(l)}")" class="form-select" value="@l.LanguageId"
                                 @onchange="e => ChooseLanguage(l, e.Value as string)">
                             <option value="@Guid.Empty">Choose…</option>
-                            @foreach (var choice in languages)
+                            @foreach (var choice in LanguageChoices(l))
                             {
                                 <option value="@choice.Id">@choice.Name</option>
                             }
@@ -172,6 +172,7 @@ else
     [Parameter]
     public Guid? Id { get; set; }
 
+    private const string OpenFailed = "This couldn't be opened. Try again; if it keeps failing, tell the administrator.";
     private LanguageList? languages;
     private List<PersonDuplicateInfo>? duplicates;
     private string? loadError;
@@ -190,18 +191,40 @@ else
     {
         loadError = null;
         duplicates = null;
-        languages = await LanguagePortal.PortalFetchAsync();
+        try
+        {
+            languages = await LanguagePortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = Message(ex, OpenFailed);
+            return;
+        }
         if (Id is { } id)
             await vm.RefreshAsync(async () => await PersonPortal.PortalFetchAsync(id));
         else
             await vm.RefreshAsync(async () => await PersonPortal.PortalCreateAsync());
 
         if (vm.Model is null)
-            loadError = Message(vm.Exception) ?? "This person couldn't be opened.";
+            loadError = Message(vm.Exception, OpenFailed) ?? OpenFailed;
     }
 
-    /// <summary>A key per child row for the view model's property cache; rows have no id until saved.</summary>
-    private static string Key(object row) => RuntimeHelpers.GetHashCode(row).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>
+    /// A unique key per child row for the view model's property cache (rows have no id until
+    /// saved), kept for as long as the row object lives.
+    /// </summary>
+    private readonly ConditionalWeakTable<object, string> rowKeys = [];
+
+    private string Key(object row) => rowKeys.GetValue(row, _ => Guid.NewGuid().ToString("N"));
+
+    /// <summary>The language choices, plus the row's own language if it has since been retired.</summary>
+    private IEnumerable<(Guid Id, string Name)> LanguageChoices(PersonLanguageEdit row)
+    {
+        var choices = languages!.Select(l => (l.Id, l.Name)).ToList();
+        if (row.LanguageId != Guid.Empty && choices.All(c => c.Id != row.LanguageId))
+            choices.Insert(0, (row.LanguageId, row.LanguageName + " (no longer on the list)"));
+        return choices;
+    }
 
     private static string ValueLabel(string kind) => kind switch
     {
@@ -225,8 +248,9 @@ else
 
     private void ChooseLanguage(PersonLanguageEdit row, string? value)
     {
-        var chosen = Guid.TryParse(value, out var id) ? languages!.FirstOrDefault(l => l.Id == id) : null;
-        row.SetLanguage(chosen);
+        if (!Guid.TryParse(value, out var id) || id == row.LanguageId)
+            return;
+        row.SetLanguage(languages!.FirstOrDefault(l => l.Id == id));
     }
 
     private async Task SaveAsync(bool confirmed)
@@ -262,12 +286,13 @@ else
         }
     }
 
-    private static string? Message(Exception? ex) => ex switch
+    private static string? Message(Exception? ex, string fallback = "Saving didn't work. Try again; if it keeps failing, tell the administrator.") => ex switch
     {
         null => null,
         DataPortalException { BusinessException: ConcurrencyException or RecordNotFoundException } dp => dp.BusinessException!.Message,
         DataPortalException { BusinessException: Csla.Security.SecurityException } => "Your role doesn't allow this.",
+
         Csla.Security.SecurityException => "Your role doesn't allow this.",
-        _ => "Saving didn't work. Try again; if it keeps failing, tell the administrator.",
+        _ => fallback,
     };
 }

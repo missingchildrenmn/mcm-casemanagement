@@ -41,8 +41,8 @@ public partial class ContactMethodEdit : BusinessBase<ContactMethodEdit>
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
-        BusinessRules.AddRule(new OneOfRule(KindProperty, PersonValues.ContactKinds, allowEmpty: false));
-        BusinessRules.AddRule(new OneOfRule(SafetyProperty, PersonValues.Safety, allowEmpty: false));
+        BusinessRules.AddRule(new OneOfRule(KindProperty, PersonValues.ContactKinds, allowEmpty: false, "Choose phone, email, address, social media or other."));
+        BusinessRules.AddRule(new OneOfRule(SafetyProperty, PersonValues.Safety, allowEmpty: false, "Say whether this is safe to use."));
         BusinessRules.AddRule(new ContactValueRule(ValueProperty, KindProperty));
         BusinessRules.AddRule(new Csla.Rules.CommonRules.Dependency(KindProperty, ValueProperty));
     }

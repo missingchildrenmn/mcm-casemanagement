@@ -83,9 +83,14 @@ else
         {
             person = await PersonPortal.PortalFetchAsync(Id);
         }
-        catch (DataPortalException ex) when (ex.BusinessException is RecordNotFoundException notFound)
+        catch (DataPortalException ex)
         {
-            error = notFound.Message;
+            error = ex.BusinessException switch
+            {
+                RecordNotFoundException notFound => notFound.Message,
+                Csla.Security.SecurityException => "Your role doesn't include seeing people.",
+                _ => "This person couldn't be opened. Try again; if it keeps failing, tell the administrator.",
+            };
         }
     }
 }
