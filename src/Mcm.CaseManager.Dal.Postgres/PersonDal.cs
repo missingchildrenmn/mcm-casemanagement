@@ -49,7 +49,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             """, args, ct));
         var contacts = await s.Connection.QueryAsync<ContactMethodData>(s.Command("""
             SELECT id AS "Id", kind AS "Kind", value AS "Value", safety AS "Safety",
-                   instructions AS "Instructions", is_preferred AS "IsPreferred", is_current AS "IsCurrent"
+                   instructions AS "Instructions", is_preferred AS "IsPreferred", is_current AS "IsCurrent",
+                   person_organization_id AS "PersonOrganizationId"
               FROM mcm.contact_method
              WHERE person_id = @personId
              ORDER BY is_current DESC, is_preferred DESC, created_at, id
@@ -183,11 +184,11 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
     {
         ArgumentNullException.ThrowIfNull(contact);
         return InsertChildAsync("""
-            INSERT INTO mcm.contact_method (person_id, kind, value, safety, instructions, is_preferred, is_current)
-            SELECT @personId, @Kind, @Value, @Safety, @Instructions, @IsPreferred, @IsCurrent
+            INSERT INTO mcm.contact_method (person_id, kind, value, safety, instructions, is_preferred, is_current, person_organization_id)
+            SELECT @personId, @Kind, @Value, @Safety, @Instructions, @IsPreferred, @IsCurrent, @PersonOrganizationId
              WHERE mcm.can_edit_person(@userId, @personId)
             RETURNING id
-            """, personId, new { contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent }, ct);
+            """, personId, new { contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent, contact.PersonOrganizationId }, ct);
     }
 
     public Task UpdateContactMethodAsync(Guid personId, ContactMethodData contact, CancellationToken ct = default)
@@ -196,9 +197,9 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         return ChangeChildAsync("""
             UPDATE mcm.contact_method
                SET kind = @Kind, value = @Value, safety = @Safety, instructions = @Instructions,
-                   is_preferred = @IsPreferred, is_current = @IsCurrent
+                   is_preferred = @IsPreferred, is_current = @IsCurrent, person_organization_id = @PersonOrganizationId
              WHERE id = @Id AND person_id = @personId AND mcm.can_edit_person(@userId, @personId)
-            """, personId, new { contact.Id, contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent }, ct);
+            """, personId, new { contact.Id, contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent, contact.PersonOrganizationId }, ct);
     }
 
     public Task DeleteContactMethodAsync(Guid personId, Guid contactMethodId, CancellationToken ct = default)

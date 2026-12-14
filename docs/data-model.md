@@ -535,6 +535,8 @@ Carries no text of its own; the screen builds the message from the linked record
 that the user may still see it (HOME-4, TIP-6). `mcm.raise_alert(role, kind, record type, record id)`
 raises one for every active user holding the role.
 
+Built in stage 9a: `organization`, `professional_type`, `person_organization` and `professional_note`, with `contact_method.person_organization_id` marking a work contact (a trigger keeps it to the same person's connections). Organizations are the Administrator's (retired, never deleted); connections change with the person (`can_edit_person`); a note changes by its author or a Director. Reading needs the intake role.
+
 **organization**: name, kind (law enforcement agency, county CPS, social services, law firm,
 legal aid organization, news outlet, advocacy organization, partner nonprofit, school, other),
 contact details, notes, retired.

@@ -1,0 +1,69 @@
+@page "/admin/organizations"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<OrganizationList> ListPortal
+
+@* REF-3: agencies and other organizations, with their contact details. *@
+
+<PageTitle>Organizations · MCM Case Manager</PageTitle>
+
+<h1>Organizations</h1>
+<p class="text-muted">
+    Agencies, police departments, news outlets and other organizations that referrals go to and
+    professionals work for. An organization that is no longer used is retired, never deleted.
+</p>
+<p><a href="admin/lists">Back to the lists</a></p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (items is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <a class="btn btn-primary btn-sm mb-2" href="admin/organizations/new">Add an organization</a>
+    @if (items.Count == 0)
+    {
+        <p class="text-muted">There are no organizations yet.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle organization-table">
+            <thead>
+                <tr><th>Name</th><th>Kind</th><th>Phone</th><th>Email</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in items)
+                {
+                    <tr class="@(item.Retired ? "text-muted" : null)" @key="item.Id">
+                        <td><a href="admin/organizations/@item.Id">@item.Name</a></td>
+                        <td>@item.KindName</td>
+                        <td>@item.Phone</td>
+                        <td>@item.Email</td>
+                        <td>@(item.Retired ? "Retired" : null)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private OrganizationList? items;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            items = await ListPortal.PortalFetchAsync(true);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

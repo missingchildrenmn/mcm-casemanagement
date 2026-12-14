@@ -1,0 +1,147 @@
+@page "/people/{PersonId:guid}/organizations/new"
+@page "/organizations/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonOrganizationEdit> ConnectionPortal
+@inject IDataPortal<DeletePersonOrganizationCommand> DeletePortal
+@inject Csla.Blazor.ViewModel<PersonOrganizationEdit> vm
+@inject NavigationManager Navigation
+
+@* PRO-1: a person's connection to an organization, which makes them a professional. *@
+
+<PageTitle>Organization connection · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Organization connection</h1>
+    <div class="alert alert-warning">@loadError</div>
+    @if (PersonId is { } back)
+    {
+        <a href="people/@back">Back to the person</a>
+    }
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Add an organization connection" : "Organization connection")</h1>
+    <p class="text-muted"><a href="people/@m.PersonId">Back to the person</a></p>
+    <form class="connection-form" @onsubmit="SaveAsync">
+        <div class="row g-3">
+            <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.OrganizationId)" Items="m.Organizations.Choices" EmptyText="Choose…" />
+            <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.ProfessionalTypeId)" Items="m.Types.Choices" EmptyText="Not given" />
+        </div>
+        @if (m.Organizations.Count == 0)
+        {
+            <p class="text-muted small">There are no organizations yet: ask the Administrator to add one.</p>
+        }
+        <TextField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Title)" Hint="Their job title there, such as “Detective, missing persons unit”." />
+        <div class="row g-3">
+            <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.FromOn)" />
+            <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.ToOn)" />
+        </div>
+        <p class="form-text">
+            To mark a phone or email as their work contact for this organization, edit the person's
+            contact methods after saving. Work contact details show in the professional directory.
+        </p>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="people/@m.PersonId">Cancel</a>
+            @if (!m.IsNew)
+            {
+                @if (confirmingDelete)
+                {
+                    <span class="ms-3">Remove this connection? Use this only if it was entered by mistake; if it has ended, give the end date instead.</span>
+                    <button type="button" class="btn btn-danger btn-sm ms-2" disabled="@busy" @onclick="DeleteAsync">Remove</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => confirmingDelete = false">Keep</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-danger ms-auto" @onclick="() => confirmingDelete = true">Remove…</button>
+                }
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid? PersonId { get; set; }
+    [Parameter] public Guid? Id { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool confirmingDelete;
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = saveError = null;
+        confirmingDelete = false;
+        await vm.RefreshAsync(async () => Id is { } id
+            ? await ConnectionPortal.PortalFetchAsync(id)
+            : await ConnectionPortal.PortalCreateAsync(PersonId ?? Guid.Empty));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var personId = vm.Model.PersonId;
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"people/{personId}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var personId = vm.Model.PersonId;
+            await DeletePortal.PortalExecuteAsync(vm.Model.Id);
+            Navigation.NavigateTo($"people/{personId}");
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
