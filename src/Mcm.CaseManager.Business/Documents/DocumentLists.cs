@@ -11,7 +11,7 @@ namespace Mcm.CaseManager.Business.Documents;
 [CslaImplementProperties]
 public partial class DocumentLinkInfo : ReadOnlyBase<DocumentLinkInfo>
 {
-    /// <summary>person, inquiry or case.</summary>
+    /// <summary>person, inquiry or case; or training, screening or reference.</summary>
     public partial string RecordKind { get; private set; }
     public partial Guid RecordId { get; private set; }
     public partial string Label { get; private set; }
@@ -87,7 +87,7 @@ public partial class DocumentList : ReadOnlyListBase<DocumentList, DocumentInfo>
         [Inject] IAuditDal audit,
         [Inject] IChildDataPortal<DocumentInfo> childPortal)
     {
-        var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
+        var record = new RecordRef(DocumentValues.CheckKind(recordKind), recordId);
         var rows = await dal.ListForRecordAsync(record);
         using (LoadListMode)
         {

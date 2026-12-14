@@ -23,7 +23,9 @@ else
         <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.MaxUploadMegabytes)" InvalidValue="-1"
                      Hint="Larger files are refused when uploaded." />
         <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.TrainingReminderDays)" InvalidValue="-1"
-                     Hint="A certification counts as expiring soon this many days before it expires." />
+                     Hint="A certification or screening counts as expiring soon this many days before it expires." />
+        <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.ExpectedReferences)" InvalidValue="-1"
+                     Hint="The screening overview flags team members with fewer reference letters." />
         @if (saved)
         {
             <div class="alert alert-success" role="status">Saved.</div>

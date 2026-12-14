@@ -50,9 +50,12 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
 
     private static string IsTeam(string list) => list == LookupLists.AffiliationTypes ? "is_team" : "false";
 
-    private static string TrainingColumns(string list) => list == LookupLists.TrainingTypes
-        ? "kind AS \"TrainingKind\", validity_months AS \"ValidityMonths\""
-        : "NULL::text AS \"TrainingKind\", NULL::integer AS \"ValidityMonths\"";
+    private static string TrainingColumns(string list) => list switch
+    {
+        LookupLists.TrainingTypes => "kind AS \"TrainingKind\", validity_months AS \"ValidityMonths\", false AS \"Required\"",
+        LookupLists.ScreeningTypes => "NULL::text AS \"TrainingKind\", validity_months AS \"ValidityMonths\", required AS \"Required\"",
+        _ => "NULL::text AS \"TrainingKind\", NULL::integer AS \"ValidityMonths\", false AS \"Required\"",
+    };
 
     private static string Columns(string list) => $"""
         id AS "Id", name AS "Name", {Definition(list)} AS "Definition", sort_order AS "SortOrder", retired AS "Retired",
@@ -99,6 +102,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definitionColumn += ", kind, validity_months";
             definitionValue += ", coalesce(@TrainingKind, 'training'), @ValidityMonths";
         }
+        if (list == LookupLists.ScreeningTypes)
+        {
+            definitionColumn += ", validity_months, required";
+            definitionValue += ", @ValidityMonths, @Required";
+        }
         var row = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleAsync<(Guid, long)>(s.Command($"""
             INSERT INTO mcm.{list} (name, sort_order, retired{definitionColumn})
             VALUES (@Name, @SortOrder, @Retired{definitionValue})
@@ -131,6 +139,8 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definition += ", is_team = @IsTeam";
         if (list == LookupLists.TrainingTypes)
             definition += ", kind = coalesce(@TrainingKind, 'training'), validity_months = @ValidityMonths";
+        if (list == LookupLists.ScreeningTypes)
+            definition += ", validity_months = @ValidityMonths, required = @Required";
         var version = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
             UPDATE mcm.{list}
                SET name = @Name, sort_order = @SortOrder, retired = @Retired{definition}
@@ -192,8 +202,9 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         public bool IsTeam { get; set; }
         public string? TrainingKind { get; set; }
         public int? ValidityMonths { get; set; }
+        public bool Required { get; set; }
 
-        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths);
+        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths, Required);
     }
 }
 

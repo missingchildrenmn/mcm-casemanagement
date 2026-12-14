@@ -29,6 +29,12 @@ public interface IDocumentDal
     Task<IReadOnlyList<DocumentListItemData>> ListForRecordAsync(RecordRef record, CancellationToken ct = default);
 
     /// <summary>
+    /// A team member's training, screening or reference that files hang on, or null if it doesn't
+    /// exist or the user can't see it (training: Directors and the person; the rest: Directors).
+    /// </summary>
+    Task<TeamRecordData?> GetTeamRecordAsync(RecordRef record, CancellationToken ct = default);
+
+    /// <summary>
     /// Copies a visible document's bytes to <paramref name="destination"/>. Returns false, writing
     /// nothing, if the document doesn't exist or the user can't see it.
     /// </summary>
@@ -64,10 +70,14 @@ public sealed record DocumentData(
     string? UploadedByName,
     DateTimeOffset UploadedAt,
     IReadOnlyList<DocumentLinkData> Links,
-    long Version);
+    long Version,
+    bool CanEdit = true);
 
 /// <summary>A link from a document to a record the user may see, with the record's name or number.</summary>
 public sealed record DocumentLinkData(RecordRef Record, string Label);
+
+/// <param name="CanAddFiles">A Director, and not the person themselves.</param>
+public sealed record TeamRecordData(RecordRef Record, string Label, Guid PersonId, bool CanAddFiles);
 
 public sealed record DocumentInsertResult(Guid Id, byte[] Sha256, long SizeBytes, DateTimeOffset UploadedAt, long Version);
 

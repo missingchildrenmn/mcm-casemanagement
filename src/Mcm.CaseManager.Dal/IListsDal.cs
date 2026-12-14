@@ -32,8 +32,12 @@ public static class LookupLists
     public const string AffiliationTypes = "affiliation_type";
     public const string Skills = "skill";
     public const string TrainingTypes = "training_type";
+    public const string ScreeningTypes = "screening_type";
 
-    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages, AffiliationTypes, Skills, TrainingTypes];
+    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages, AffiliationTypes, Skills, TrainingTypes, ScreeningTypes];
+
+    /// <summary>Lists whose entries carry a standard validity period (TEAM-13, TEAM-19).</summary>
+    public static bool HasValidity(string list) => list is TrainingTypes or ScreeningTypes;
 
     /// <summary>Lists whose entries carry a definition shown to users (CASE-22).</summary>
     public static bool HasDefinition(string list) => list != Languages;
@@ -43,11 +47,12 @@ public static class LookupLists
 }
 
 /// <param name="TrainingKind">For trainings only: training or certification (TEAM-13).</param>
-/// <param name="ValidityMonths">For trainings only: the standard validity period, if any (TEAM-13).</param>
+/// <param name="ValidityMonths">For trainings and screenings: the standard validity period, if any (TEAM-13, TEAM-19).</param>
+/// <param name="Required">For screenings only: every team member is expected to have it (TEAM-20).</param>
 /// <param name="IsTeam">For positions only: whether holding it puts a person in the team directory and protects their client history (TEAM-8).</param>
 public sealed record LookupItemData(
     Guid Id, string Name, string? Definition, int SortOrder, bool Retired, string? Code, long Version, bool IsTeam = false,
-    string? TrainingKind = null, int? ValidityMonths = null);
+    string? TrainingKind = null, int? ValidityMonths = null, bool Required = false);
 
 /// <summary>Something that looks like the name being entered (ADM-4).</summary>
 /// <param name="Kind">same_name, similar_name, retired, parent, child, name_is_keyword or keyword_is_name.</param>

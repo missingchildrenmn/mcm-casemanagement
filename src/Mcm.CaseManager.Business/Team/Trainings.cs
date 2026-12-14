@@ -101,6 +101,9 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
     /// <summary>Row version, so a stale copy can't overwrite another Director's change.</summary>
     public partial long Version { get; private set; }
 
+    /// <summary>How many files (certificate copies) are attached (TEAM-13).</summary>
+    public partial int FileCount { get; private set; }
+
     /// <summary>The expiry date last filled in from the standard validity, while nobody has changed it by hand.</summary>
     [NonSerialized]
     private DateTime? _autoExpiry;
@@ -171,6 +174,7 @@ public partial class PersonTrainingEdit : BusinessBase<PersonTrainingEdit>
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(StatusProperty, data.Status);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(FileCountProperty, data.FileCount);
         await BusinessRules.CheckRulesAsync();
     }
 

@@ -41,6 +41,12 @@ else
                              Hint="Sets the expiry date when a completion is recorded. Leave empty if it doesn't expire." />
             </div>
         }
+        @if (m.HasRequiredFlag)
+        {
+            <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => m.ValidityMonths)"
+                         Hint="Sets the expiry date when a screening is cleared. Leave empty until MCM's policy sets one: then nothing expires automatically." />
+            <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Required)" />
+        }
         @if (m.HasTeamFlag)
         {
             <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.IsTeam)" />

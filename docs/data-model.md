@@ -207,8 +207,26 @@ the directory shows only the names of current ones. Changes are made by Director
 their own record (`TrainingDal`). The report and its CSV export (Export permission, ADM-3) are
 access-logged. Until alerts and content-free emails arrive (stages 9 and 10), expiring and
 expired certifications are listed on My work: everyone's still in a position for Directors, the
-user's own for anyone else. Certificate copies (documents linked to a `person_training`) come
-with the other team documents (screening results, reference letters).
+user's own for anyone else. Certificate copies are documents linked to a `person_training`
+(see "Files on team records" below).
+
+In SQL (0012): `screening_type` also has `required` (every team member is expected to have it;
+none is marked until MCM decides). The screening of each type that counts is the latest by
+completion date (or, while not done, request date), so a redo in progress counts over an
+older one and the older one stays as history. `mcm.screening_standing(status, expires_on)`
+gives pending, needs review or expired from the status, and otherwise current, expiring or
+expired from the expiry date as for trainings. A Director's expiry other than the type's
+standard (completion date plus validity; any expiry on a type without one) needs a reason
+(TEAM-19), checked in the business layer. Screenings and references are read and changed only
+by Directors, never on their own record, and only for team members (`ScreeningDal`); the person's own view is "current" or
+"due" per screening type, nothing more (TEAM-18). The screening overview (TEAM-20) lists
+everyone holding a team position today (the reading Director excluded), with their latest
+screening of each type, a "missing" row for each required type they lack (or one row if they
+have no screening at all), and their reference count against the `expected_references`
+setting (2 by default, TEAM-23); it is access-logged. Expiring and expired screenings appear
+on Directors' My work with the certifications. `reference.checked_by` is whoever first
+recorded the check date. Warnings when assigning someone to a case (TEAM-21, TEAM-25) come with
+case assignment.
 
 **Protected people** (TEAM-8 to TEAM-12): a person is protected if they have any
 `person_affiliation` of a "team" type, current or past. This is computed from affiliations, not
@@ -507,7 +525,7 @@ entitled to see them.
 ### Documents
 
 Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_chunk` and
-`document_link` (to a person, inquiry or case for now), plus the `max_upload_mb` setting
+`document_link` (to a person, inquiry or case; from 0012 also to a team record, below), plus the `max_upload_mb` setting
 (DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
 are decided from the file name; program and script files are refused (DOC-5 in part).
 
@@ -541,6 +559,17 @@ links, access rules, audit) stays in the database whatever the store is.
 **document_link**: document, linked record (person, inquiry, case, background finding,
 publicity, consent form, training record, screening, reference, incident or PEP record). A document is
 visible to someone who can see at least one record it is linked to.
+
+**Files on team records** (0012): a link to a training, screening or reference is
+`team_kind` (training, screening or reference) plus `team_record_id`, checked by a trigger.
+`mcm.can_see_team_record` decides who sees it: a training's, Directors and the person
+(TEAM-14); a screening's or reference's, Directors only, never their own (TEAM-18, TEAM-22,
+TEAM-11).
+`mcm.can_edit_team_record` (Directors, never on their own record) decides who adds files and
+changes their details. Such a link is the file's only one: it can't be linked elsewhere or
+unlinked, so a result or letter is never shown through another record. A training, screening
+or reference with files is kept (a delete trigger refuses), since files are never deleted
+(DOC-4). Each has a page of its files at `/team-records/{kind}/{id}`.
 
 Destroying records (RET-3, RET-5): a document linked only to records being destroyed is
 destroyed with them (metadata, links and bytes); a document still linked to a record that is

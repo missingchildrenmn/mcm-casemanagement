@@ -41,7 +41,8 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
                    CASE WHEN row_number() OVER (PARTITION BY pt.training_type_id
                                                 ORDER BY pt.completed_on DESC, pt.created_at DESC, pt.id DESC) > 1
                         THEN 'replaced' ELSE mcm.training_status(pt.expires_on) END AS "Status",
-                   pt.xmin::text::bigint AS "Version"
+                   pt.xmin::text::bigint AS "Version",
+                   (SELECT count(*) FROM mcm.document_link l WHERE l.team_kind = 'training' AND l.team_record_id = pt.id)::int AS "FileCount"
               FROM mcm.person_training pt
               JOIN mcm.training_type t ON t.id = pt.training_type_id
              WHERE pt.person_id = @personId
@@ -99,8 +100,16 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
         var args = new { userId = s.UserId, personId, id, version };
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {CanEditSql}", args, ct)))
             throw new ChangeRefusedException(Refusal);
-        var count = await s.Connection.ExecuteAsync(s.Command(
-            "DELETE FROM mcm.person_training WHERE id = @id AND person_id = @personId AND xmin::text::bigint = @version", args, ct));
+        int count;
+        try
+        {
+            count = await s.Connection.ExecuteAsync(s.Command(
+                "DELETE FROM mcm.person_training WHERE id = @id AND person_id = @personId AND xmin::text::bigint = @version", args, ct));
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.RestrictViolation)
+        {
+            throw new ChangeRefusedException("This training has a certificate copy attached, so it is kept. Correct it instead.");
+        }
         if (count != 1)
             throw new ConcurrencyException("Someone else changed these trainings after you opened them. Reload to see their change, then make yours again.");
         await s.CommitAsync(ct);
@@ -311,9 +320,10 @@ public sealed class TrainingDal(DbSessionFactory sessions) : ITrainingDal
         public string? Notes { get; set; }
         public string Status { get; set; } = TrainingStatus.Current;
         public long Version { get; set; }
+        public int FileCount { get; set; }
 
         public PersonTrainingData ToData() => new(Id, TrainingTypeId, TypeName, Kind, DateOnly.FromDateTime(CompletedOn),
-            TaskDal.Date(ExpiresOn), Issuer, CertificateNumber, Notes, Status, Version);
+            TaskDal.Date(ExpiresOn), Issuer, CertificateNumber, Notes, Status, Version, FileCount);
     }
 
     private sealed class ComplianceRow

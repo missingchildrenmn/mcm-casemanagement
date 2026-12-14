@@ -1,0 +1,217 @@
+@page "/people/{Id:guid}/screenings"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using System.Runtime.CompilerServices
+@using Mcm.CaseManager.Business.Team
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<ScreeningRecordsEdit> ScreeningPortal
+@inject IDataPortal<PersonEdit> PersonPortal
+@inject IDataPortal<ScreeningTypeList> TypePortal
+@inject Csla.Blazor.ViewModel<ScreeningRecordsEdit> vm
+@inject IChildDataPortal<PersonScreeningEdit> ScreeningRowPortal
+@inject IChildDataPortal<PersonReferenceEdit> ReferenceRowPortal
+@inject NavigationManager Navigation
+
+<PageTitle>Screenings · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Screenings and references</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="people/@Id">Back to the person</a>
+}
+else if (vm.Model is null || types is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>Screenings and references: @personName</h1>
+    <p class="text-muted">Only Directors see these. The person sees only whether each screening is current or due.</p>
+    <form class="screenings-form" @onsubmit="SaveAsync">
+        <h2 class="h5">Screenings</h2>
+        @if (m.Screenings.Count == 0)
+        {
+            <p class="text-muted">None recorded.</p>
+        }
+        @foreach (var x in m.Screenings)
+        {
+            <div class="child-card" @key="x">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label" for="@($"st-{Key(x)}")">Screening</label>
+                        <select id="@($"st-{Key(x)}")" class="form-select" value="@x.ScreeningTypeId"
+                                @onchange="e => ChooseType(x, e.Value as string)">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var c in Choices(x))
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        </select>
+                        <FieldMessages Property="vm.GetPropertyInfo(() => x.ScreeningTypeId, Key(x))" />
+                    </div>
+                    <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => x.Provider, Key(x))" />
+                    <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => x.Status, Key(x))" Items="ScreeningText.Statuses" />
+                </div>
+                <div class="row g-2">
+                    <DateField Class="col-6 col-md-3" Property="vm.GetPropertyInfo(() => x.RequestedOn, Key(x))" Max="@today" />
+                    <DateField Class="col-6 col-md-3" Property="vm.GetPropertyInfo(() => x.CompletedOn, Key(x))" Max="@today"
+                               Changed="() => x.ApplyStandardExpiry()" />
+                    <DateField Class="col-6 col-md-3" Property="vm.GetPropertyInfo(() => x.ExpiresOn, Key(x))" />
+                    <div class="col-6 col-md-3 form-text align-self-center">
+                        @(x.ValidityMonths is { } months ? $"Standard: {months} months from completion." : "No standard expiry yet.")
+                    </div>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => x.ExpiryReason, Key(x))" />
+                    <TextField Class="col-8 col-md-6" Property="vm.GetPropertyInfo(() => x.Notes, Key(x))" />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => m.Screenings.Remove(x)">Remove</button>
+                    </div>
+                </div>
+                @if (!x.IsNew)
+                {
+                    <a class="small" href="team-records/screening/@x.Id">Result files (@x.FileCount)</a>
+                }
+            </div>
+        }
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddScreeningAsync">Add a screening</button>
+        <div class="form-text">When a screening is redone, add the new one: the earlier record stays as history.</div>
+
+        <h2 class="h5 mt-4">References</h2>
+        <p class="form-text">@m.ExpectedReferences expected for each team member.</p>
+        @if (m.References.Count == 0)
+        {
+            <p class="text-muted">None recorded.</p>
+        }
+        @foreach (var r in m.References)
+        {
+            <div class="child-card" @key="r">
+                <div class="row g-2">
+                    <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => r.RefereeName, Key(r))" />
+                    <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => r.Relationship, Key(r))" />
+                    <TextField Class="col-md-4" Property="vm.GetPropertyInfo(() => r.Contact, Key(r))" />
+                </div>
+                <div class="row g-2 align-items-end">
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => r.ReceivedOn, Key(r))" Max="@today" />
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => r.CheckedOn, Key(r))" Max="@today" />
+                    <TextField Class="col-8 col-md-6" Property="vm.GetPropertyInfo(() => r.Notes, Key(r))" />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => m.References.Remove(r)">Remove</button>
+                    </div>
+                </div>
+                @if (!r.IsNew)
+                {
+                    <span class="small">
+                        @(r.CheckedOn is not null ? $"Checked by {r.CheckedByName ?? "—"}. " : "")
+                        <a href="team-records/reference/@r.Id">Letter files (@r.FileCount)</a>
+                    </span>
+                }
+            </div>
+        }
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddReferenceAsync">Add a reference</button>
+        <div class="form-text">Save first, then attach result documents and letters from each entry's files link.</div>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger mt-3" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="people/@Id">Cancel</a>
+            @if (!m.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ScreeningTypeList? types;
+    private string personName = string.Empty;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private readonly string today = Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private readonly ConditionalWeakTable<object, string> rowKeys = [];
+
+    private string Key(object row) => rowKeys.GetValue(row, _ => Guid.NewGuid().ToString("N"));
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        try
+        {
+            types = await TypePortal.PortalFetchAsync();
+            var person = await PersonPortal.PortalFetchAsync(Id);
+            personName = person.FullName;
+            if (!person.CanEdit)
+            {
+                loadError = "Nobody can see or change their own screenings; ask another Director.";
+                return;
+            }
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await ScreeningPortal.PortalFetchAsync(Id));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private IEnumerable<(Guid Id, string Name)> Choices(PersonScreeningEdit row)
+    {
+        var choices = types!.Select(t => (t.Id, t.Name)).ToList();
+        if (row.ScreeningTypeId != Guid.Empty && choices.All(c => c.Id != row.ScreeningTypeId))
+            choices.Insert(0, (row.ScreeningTypeId, row.TypeName + " (no longer on the list)"));
+        return choices;
+    }
+
+    private async Task AddScreeningAsync() => vm.Model!.Screenings.Add(await ScreeningRowPortal.CreateChildAsync());
+
+    private async Task AddReferenceAsync() => vm.Model!.References.Add(await ReferenceRowPortal.CreateChildAsync());
+
+    private void ChooseType(PersonScreeningEdit row, string? value)
+    {
+        if (!Guid.TryParse(value, out var id) || id == row.ScreeningTypeId)
+            return;
+        var type = types!.Find(id);
+        row.SetType(id, type?.Name ?? string.Empty, type?.ValidityMonths);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"people/{Id}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

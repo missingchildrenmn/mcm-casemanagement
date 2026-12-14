@@ -1,0 +1,94 @@
+@page "/team-records/{Kind}/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Documents
+@inject IDataPortal<TeamRecordInfo> RecordPortal
+@inject IDataPortal<DocumentList> DocumentPortal
+
+<PageTitle>Files · MCM Case Manager</PageTitle>
+
+@* The files on a team member's training (certificate copies), screening (results) or reference
+   (letters): TEAM-13, TEAM-17, TEAM-22. Who sees them is decided in SQL. *@
+@if (loadError is not null)
+{
+    <h1>Files</h1>
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (record is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <h1>@record.Label</h1>
+    <p class="text-muted">
+        Files on this @RecordLinks.KindName(record.Kind). They stay only here, and are seen only by
+        @(record.Kind == Mcm.CaseManager.Dal.RecordRef.Training ? "Directors and the person" : "Directors").
+        <a href="@BackHref">Back</a>
+    </p>
+    <section>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Files</h2>
+            @if (record.CanAddFiles)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@record.Kind&record=@record.Id">Add a file or photo</a>
+            }
+        </div>
+        @if (documentError is not null)
+        {
+            <div class="alert alert-warning">@documentError</div>
+        }
+        else if (documents is { Count: > 0 })
+        {
+            <DocumentTable Documents="documents" />
+        }
+        else if (documents is not null)
+        {
+            <p class="text-muted">None.</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = string.Empty;
+
+    [Parameter] public Guid Id { get; set; }
+
+    private TeamRecordInfo? record;
+    private DocumentList? documents;
+    private string? loadError;
+    private string? documentError;
+
+    /// <summary>A screening's or reference's own page is for Directors; a training's, the person's page or their own list.</summary>
+    private string BackHref => record is null ? string.Empty
+        : record.Kind == Mcm.CaseManager.Dal.RecordRef.Training ? (record.CanAddFiles ? $"people/{record.PersonId}" : "me/trainings")
+        : $"people/{record.PersonId}/screenings";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        record = null;
+        documents = null;
+        loadError = documentError = null;
+        if (!Mcm.CaseManager.Dal.RecordRef.IsTeamKind(Kind))
+        {
+            loadError = "There is no such page.";
+            return;
+        }
+        try
+        {
+            record = await RecordPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        try
+        {
+            documents = await DocumentPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+        }
+    }
+}

@@ -52,6 +52,12 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
 
     public partial long Version { get; private set; }
 
+    /// <summary>
+    /// Whether the user may change the details: false for a file on someone's training seen by
+    /// the person themselves, or on a Director's own record (checked again in SQL).
+    /// </summary>
+    public partial bool CanEditDetails { get; private set; }
+
     /// <summary>The records this document is linked to that the user may see.</summary>
     public partial DocumentLinkList Links { get; private set; }
 
@@ -100,15 +106,24 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         BusinessRules.AddRule(typeof(DocumentEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.RecordRoles));
     }
 
-    /// <summary>A new document on a record the user may see (person, inquiry or case).</summary>
+    /// <summary>
+    /// A new document on a record the user may see (person, inquiry or case), or on a team
+    /// member's training, screening or reference the user may add files to (Directors, not on
+    /// their own record).
+    /// </summary>
     [Create]
     private async Task Create(string recordKind, Guid recordId, [Inject] ITaskDal records, [Inject] IDocumentDal documents,
         [Inject] IChildDataPortal<DocumentLinkList> linksPortal, [Inject] IAuditDal audit)
     {
         LoadProperty(MaxUploadBytesProperty, await documents.GetMaxUploadBytesAsync());
-        var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
-        var label = await records.GetRecordLabelAsync(record)
-            ?? throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
+        var record = new RecordRef(DocumentValues.CheckKind(recordKind), recordId);
+        string? label;
+        if (record.IsTeam)
+            label = await documents.GetTeamRecordAsync(record) is { CanAddFiles: true } team ? team.Label : null;
+        else
+            label = await records.GetRecordLabelAsync(record);
+        if (label is null)
+            throw new RecordNotFoundException("That record doesn't exist, or you can't add files to it.");
         // The upload screen shows the record's name or number.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
             CaseId: record.CaseId, Detail: "new file"));
@@ -116,6 +131,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(NewLinkIdProperty, record.Id);
         LoadProperty(NewLinkLabelProperty, label);
         LoadProperty(ClassificationProperty, DocumentValues.Standard);
+        LoadProperty(CanEditDetailsProperty, true);
         LoadProperty(LinksProperty, await linksPortal.FetchChildAsync(Array.Empty<DocumentLinkData>()));
         await BusinessRules.CheckRulesAsync();
     }
@@ -151,6 +167,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(UploadedByNameProperty, data.UploadedByName);
         LoadProperty(UploadedAtProperty, data.UploadedAt);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(CanEditDetailsProperty, data.CanEdit);
     }
 
     [Insert]
