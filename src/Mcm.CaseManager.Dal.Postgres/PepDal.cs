@@ -139,14 +139,15 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
                      WHERE r.person_id = p.id AND mcm.can_see_pep_record(@userId, r.id))::int AS "Records",
                    (SELECT count(DISTINCT l.inquiry_id) FROM mcm.person_links(p.id) l
                      WHERE l.inquiry_id IS NOT NULL
-                       AND (me.full OR (NOT l.protected AND mcm.can_see_inquiry(@userId, l.inquiry_id))))::int AS "Inquiries"
+                       AND (me.full OR (NOT l.protected AND mcm.can_see_inquiry(@userId, l.inquiry_id))))::int AS "Inquiries",
+                   mcm.shows_do_not_disclose(@userId, p.id) AS "DoNotDisclose"
               FROM mcm.person p CROSS JOIN me
              WHERE EXISTS (SELECT 1 FROM mcm.pep d WHERE d.person_id = p.id)
                AND mcm.can_see_pep_file(@userId, p.id)
              ORDER BY mcm.is_pep(p.id) DESC, p.family_name, p.given_name, p.id
             """, new { userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new PepListData(r.PersonId, r.Name, r.IsOpen, Utc(r.DesignatedAt), r.Cases, r.Records, r.Inquiries))];
+        return [.. rows.Select(r => new PepListData(r.PersonId, r.Name, r.IsOpen, Utc(r.DesignatedAt), r.Cases, r.Records, r.Inquiries, r.DoNotDisclose))];
     }
 
     public async Task DesignateAsync(Guid personId, string reason, CancellationToken ct = default)
@@ -274,6 +275,7 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
 
     private sealed class ListRow
     {
+        public bool DoNotDisclose { get; set; }
         public Guid PersonId { get; set; }
         public string Name { get; set; } = string.Empty;
         public bool IsOpen { get; set; }

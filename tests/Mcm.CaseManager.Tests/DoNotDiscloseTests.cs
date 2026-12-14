@@ -2,6 +2,7 @@ using Csla;
 using Dapper;
 using Mcm.CaseManager.Business.Cases;
 using Mcm.CaseManager.Business.People;
+using Mcm.CaseManager.Business.Team;
 using Mcm.CaseManager.Dal;
 using static Mcm.CaseManager.Tests.PeopleTests;
 
@@ -74,7 +75,7 @@ public sealed class DoNotDiscloseTests
     }
 
     [TestMethod]
-    public async Task ATeamMembersFlagIsForDirectorsAndAMergeKeepsIt()
+    public async Task ATeamMembersFlagIsShownToAllButTheReasonIsForDirectorsAndAMergeKeepsIt()
     {
         var director = await TestData.CreateUserAsync("director");
         var worker = await TestData.CreateUserAsync("case_worker");
@@ -85,18 +86,23 @@ public sealed class DoNotDiscloseTests
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.person_affiliation (person_id, affiliation_type_id, started_on)
                 SELECT @member, id, DATE '2025-03-01' FROM mcm.affiliation_type WHERE name = 'Volunteer';
-                UPDATE mcm.person SET do_not_disclose = true WHERE id = @member;
+                UPDATE mcm.person SET do_not_disclose = true, do_not_disclose_reason = 'Synthetic: moved away' WHERE id = @member;
                 """, new { member }));
             await s.CommitAsync();
         }
-        // TEAM-9: the flag belongs to the client side of a team member's record.
+        // Everyone who sees a team member's directory contacts sees the flag; the reason belongs to
+        // the client side of the record (TEAM-9).
         await using (var host = HostFor(await SignInAsync(worker)))
         {
-            Assert.IsFalse((await host.GetDataPortal<PersonSearchList>().PortalFetchAsync(family)).Single().DoNotDisclose);
-            Assert.IsFalse((await host.GetDataPortal<PersonEdit>().PortalFetchAsync(member)).DoNotDisclose);
+            Assert.IsTrue((await host.GetDataPortal<PersonSearchList>().PortalFetchAsync(family)).Single().DoNotDisclose);
+            var seen = await host.GetDataPortal<PersonEdit>().PortalFetchAsync(member);
+            Assert.IsTrue(seen.DoNotDisclose);
+            Assert.IsTrue(string.IsNullOrEmpty(seen.DoNotDiscloseReason));
+            Assert.IsTrue((await host.GetDataPortal<TeamDirectory>()
+                .PortalFetchAsync(Guid.Empty, false, Guid.Empty, family, Guid.Empty)).Single().DoNotDisclose);
         }
         await using (var host = HostFor(await SignInAsync(director)))
-            Assert.IsTrue((await host.GetDataPortal<PersonSearchList>().PortalFetchAsync(family)).Single().DoNotDisclose);
+            Assert.AreEqual("Synthetic: moved away", (await host.GetDataPortal<PersonEdit>().PortalFetchAsync(member)).DoNotDiscloseReason);
 
         // PER-6: merging a flagged record into another keeps the protection and both reasons.
         var kept = await TestData.CreatePersonAsync("Sample", Unique("Kept"));

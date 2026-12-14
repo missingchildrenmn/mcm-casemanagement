@@ -23,18 +23,23 @@
     {
         if (loadedFor == PersonId)
             return;
-        loadedFor = PersonId;
+        var requested = PersonId;
+        loadedFor = requested;
+        isPep = false;
+        doNotDisclose = false;
         try
         {
-            var status = await StatusPortal.PortalFetchAsync(PersonId);
-            isPep = status.IsPep;
-            doNotDisclose = status.DoNotDisclose;
+            var status = await StatusPortal.PortalFetchAsync(requested);
+            // The person may have changed while this was loading: only the latest request counts.
+            if (loadedFor == requested)
+            {
+                isPep = status.IsPep;
+                doNotDisclose = status.DoNotDisclose;
+            }
         }
         catch (DataPortalException)
         {
             // A flag the user can't be shown is simply not shown.
-            isPep = false;
-            doNotDisclose = false;
         }
     }
 }

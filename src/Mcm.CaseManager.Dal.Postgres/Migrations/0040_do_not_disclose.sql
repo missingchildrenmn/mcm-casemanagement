@@ -1,22 +1,23 @@
 -- Stage 11a: the do-not-disclose flag (PER-8). data-model.md "person".
 
 -- The person's location and contact details must not be shared (for example an estranged adult who
--- doesn't want to be found), with the reason. Shown wherever the person is shown, to those who may
--- see the person's client data. The reason goes with the flag.
+-- doesn't want to be found), with the reason. The flag is shown wherever the person is shown, to
+-- everyone who sees them, since whoever sees their contact details must know not to pass them on;
+-- the reason is client data. The reason goes with the flag.
 ALTER TABLE mcm.person
     ADD COLUMN do_not_disclose boolean NOT NULL DEFAULT false,
     ADD COLUMN do_not_disclose_reason text CHECK (char_length(do_not_disclose_reason) <= 2000),
     ADD CONSTRAINT person_do_not_disclose_reason CHECK (do_not_disclose OR do_not_disclose_reason IS NULL);
 
--- Whether p_user is shown the flag on p_person: the flag is client data, like the rest of a
--- team member's time as a client (TEAM-9, TEAM-11).
+-- Whether p_user is shown the flag on p_person: everyone who may see the person, a team member
+-- included (their directory contacts are shown to everyone). The reason isn't part of it.
 CREATE FUNCTION mcm.shows_do_not_disclose(p_user uuid, p_person uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = pg_catalog
 AS $$
     SELECT EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = p_person AND p.do_not_disclose)
-       AND mcm.can_see_client_data(p_user, p_person)
+       AND mcm.can_see_person(p_user, p_person)
 $$;
 
 -- PER-6: a merge keeps the protection. When the merged record was flagged, the kept one is too,

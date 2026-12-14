@@ -52,7 +52,7 @@ else if (list is not null)
                             <div>
                                 @if (p.CanSee)
                                 {
-                                    <a class="fw-semibold" href="people/@p.Id">@p.Name</a><PersonFlags PersonId="p.Id" />
+                                    <a class="fw-semibold" href="people/@p.Id">@p.Name</a><DoNotDiscloseBadge DoNotDisclose="p.DoNotDisclose" />
                                 }
                                 else
                                 {

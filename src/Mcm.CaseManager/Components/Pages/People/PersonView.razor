@@ -29,7 +29,7 @@ else if (person is null)
 else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h1 class="mb-0 me-auto">@person.FullName<DoNotDiscloseBadge DoNotDisclose="person.DoNotDisclose && person.ClientDataVisible" /></h1>
+        <h1 class="mb-0 me-auto">@person.FullName<DoNotDiscloseBadge DoNotDisclose="person.DoNotDisclose" /></h1>
         @if (person.CanEdit)
         {
             <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
@@ -51,7 +51,7 @@ else
         </div>
     }
 
-    @if (person.DoNotDisclose && person.ClientDataVisible)
+    @if (person.DoNotDisclose)
     {
         @* PER-8 *@
         <div class="alert alert-danger dnd-notice" role="note">

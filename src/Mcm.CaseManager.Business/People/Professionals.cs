@@ -428,6 +428,9 @@ public partial class DirectoryEntryInfo : ReadOnlyBase<DirectoryEntryInfo>
     public partial WorkContactList WorkContacts { get; private set; }
     public partial ProfessionalNoteList Notes { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     /// <summary>No current connection: shown as a past professional.</summary>
     public bool IsPast => !Connections.Any(c => c.IsCurrent);
 
@@ -442,6 +445,7 @@ public partial class DirectoryEntryInfo : ReadOnlyBase<DirectoryEntryInfo>
         LoadProperty(ConnectionsProperty, await connectionPortal.FetchChildAsync(data.Connections));
         LoadProperty(WorkContactsProperty, await contactPortal.FetchChildAsync(data.WorkContacts));
         LoadProperty(NotesProperty, await notePortal.FetchChildAsync(data.Notes));
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

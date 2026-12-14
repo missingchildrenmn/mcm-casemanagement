@@ -300,6 +300,9 @@ public partial class PepListInfo : ReadOnlyBase<PepListInfo>
     public partial int Records { get; private set; }
     public partial int Inquiries { get; private set; }
 
+    /// <summary>PER-8: the person's whereabouts and contact details aren't shared.</summary>
+    public partial bool DoNotDisclose { get; private set; }
+
     [FetchChild]
     private void FetchChild(PepListData data)
     {
@@ -310,6 +313,7 @@ public partial class PepListInfo : ReadOnlyBase<PepListInfo>
         LoadProperty(CasesProperty, data.Cases);
         LoadProperty(RecordsProperty, data.Records);
         LoadProperty(InquiriesProperty, data.Inquiries);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
     }
 }
 

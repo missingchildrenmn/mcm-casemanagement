@@ -67,6 +67,6 @@ public sealed record PepCaseData(Guid CaseId, string Number, string? Category, b
 /// <param name="Cases">Linked cases, as the file shows them to this user.</param>
 /// <param name="Records">Outside records this user may see.</param>
 /// <param name="Inquiries">Inquiries and tips, as the file shows them to this user.</param>
-public sealed record PepListData(Guid PersonId, string Name, bool IsOpen, DateTimeOffset DesignatedAt, int Cases, int Records, int Inquiries);
+public sealed record PepListData(Guid PersonId, string Name, bool IsOpen, DateTimeOffset DesignatedAt, int Cases, int Records, int Inquiries, bool DoNotDisclose = false);
 
 public sealed record PepInquiryData(Guid InquiryId, string Number, string Type, DateTimeOffset ReceivedAt, string Role);

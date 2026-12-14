@@ -36,7 +36,7 @@ else
             @foreach (var p in list)
             {
                 <tr @key="p.PersonId">
-                    <td><a href="people/@p.PersonId/pep">@p.Name</a></td>
+                    <td><a href="people/@p.PersonId/pep">@p.Name</a><DoNotDiscloseBadge DoNotDisclose="p.DoNotDisclose" /></td>
                     <td>@(p.IsOpen ? "Designated" : "Closed")</td>
                     <td>@PepTimeline.Date(McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(p.DesignatedAt, DateTimeKind.Utc))))</td>
                     <td class="text-end">@p.Cases</td>

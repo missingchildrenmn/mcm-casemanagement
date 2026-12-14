@@ -66,7 +66,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 row.Version, [],
                 [.. languages.Select(l => l with { Notes = null })],
                 [.. contacts.Where(DirectoryContact).Select(c => c with { Instructions = null })],
-                ClientDataVisible: false, CanEdit: row.CanEdit);
+                ClientDataVisible: false, CanEdit: row.CanEdit, DoNotDisclose: row.DoNotDisclose);
         return new PersonData(row.Id, row.GivenName, row.FamilyName, AsDate(row.BirthDate), row.BirthYear,
             row.Gender, row.InterpreterNeeded, row.Notes, row.Version,
             [.. aliases], [.. languages], [.. contacts], CanEdit: row.CanEdit,

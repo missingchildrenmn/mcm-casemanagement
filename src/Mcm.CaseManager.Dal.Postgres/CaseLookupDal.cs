@@ -94,6 +94,8 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
                    (SELECT array_agg(m.value ORDER BY m.kind DESC, m.value) FROM mcm.contact_method m
                      JOIN mcm.person_organization w ON w.id = m.person_organization_id
                      WHERE m.person_id = cp.person_id AND m.is_current AND m.safety <> 'unsafe' AND m.kind IN ('phone', 'email')
+                       -- PER-8: not for a flagged contact; the lookup is where details are passed on to callers.
+                       AND NOT mcm.shows_do_not_disclose(@userId, cp.person_id)
                        AND (w.from_on IS NULL OR w.from_on <= mcm.local_today()) AND (w.to_on IS NULL OR w.to_on >= mcm.local_today())) AS "WorkContacts"
               FROM mcm.case_participant cp
               JOIN mcm.person p ON p.id = cp.person_id
