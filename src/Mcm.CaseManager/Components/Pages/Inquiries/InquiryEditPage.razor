@@ -2,7 +2,9 @@
 @page "/inquiries/{Id:guid}/edit"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<InquiryEdit> InquiryPortal
+@inject IDataPortal<CaseLookup> CaseLookupPortal
 @inject Csla.Blazor.ViewModel<InquiryEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
 @inject NavigationManager Navigation
@@ -78,6 +80,22 @@ else
                                    Hint="If the caller has it: it identifies a case reliably." />
                         <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.PoliceAgency)" />
                     </div>
+                    @* INQ-11: existing cases that match the name or the police case number. *@
+                    @if (matchError is not null)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0">@matchError</div>
+                    }
+                    else if (matches is { Count: > 0 })
+                    {
+                        <aside class="case-match alert alert-info mt-3 mb-0" aria-live="polite">
+                            <div class="fw-semibold mb-1">
+                                @(q.TypeCode == InquiryValues.TypeTip
+                                    ? "This tip may be about an existing case. Pass it to the case's tip contact shown here."
+                                    : "This person may already have a case. Contact its lead contact before starting a new intake.")
+                            </div>
+                            <CaseLookupResults Results="matches" />
+                        </aside>
+                    }
                 </fieldset>
 
                 <TextField Property="vm.GetPropertyInfo(() => q.Description)" Rows="6"
@@ -173,6 +191,9 @@ else
 
     private LookupList? types;
     private LookupList? users;
+    private CaseLookup? matches;
+    private string? matchError;
+    private (string Name, string Reference) matchedFor = (string.Empty, string.Empty);
     private string activeTab = "main";
     private string? loadError;
     private string? saveError;
@@ -180,8 +201,18 @@ else
 
     protected override void OnInitialized()
     {
-        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
-        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelPropertyChanged += async (_, e) =>
+        {
+            if (e.PropertyName is nameof(InquiryEdit.AboutName) or nameof(InquiryEdit.PoliceCaseNumber))
+                await MatchCasesAsync();
+            await InvokeAsync(StateHasChanged);
+        };
+        vm.ModelChildChanged += async (_, e) =>
+        {
+            if (e.PropertyChangedArgs?.PropertyName == nameof(HelpRequestEdit.SubjectPersonName))
+                await MatchCasesAsync();
+            await InvokeAsync(StateHasChanged);
+        };
         vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
     }
 
@@ -189,6 +220,9 @@ else
     {
         loadError = null;
         activeTab = "main";
+        matches = null;
+        matchError = null;
+        matchedFor = (string.Empty, string.Empty);
         try
         {
             types = await LookupPortal.PortalFetchAsync(LookupKind.InquiryTypes);
@@ -209,6 +243,40 @@ else
 
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    /// <summary>
+    /// INQ-11: looks up existing cases as soon as a name (who it is about, or the help request's
+    /// subject) or a police case number is entered; each lookup is recorded (CASE-11).
+    /// </summary>
+    private async Task MatchCasesAsync()
+    {
+        var model = vm.Model;
+        if (model is null)
+            return;
+        var name = !string.IsNullOrWhiteSpace(model.AboutName) ? model.AboutName.Trim() : model.HelpRequest.SubjectPersonName?.Trim() ?? string.Empty;
+        var reference = model.PoliceCaseNumber?.Trim() ?? string.Empty;
+        if ((name, reference) == matchedFor)
+            return;
+        matchedFor = (name, reference);
+        matchError = null;
+        if (name.Length == 0 && reference.Length == 0)
+        {
+            matches = null;
+            return;
+        }
+        try
+        {
+            var found = await CaseLookupPortal.PortalFetchAsync(name, reference, true);
+            // Typed on while this ran: the later lookup shows instead.
+            if (matchedFor == (name, reference))
+                matches = found;
+        }
+        catch (DataPortalException ex)
+        {
+            matches = null;
+            matchError = UiMessages.For(ex, "Existing cases couldn't be checked. Use Case lookup by hand.");
+        }
     }
 
     /// <summary>The tab that belongs to the inquiry's type.</summary>

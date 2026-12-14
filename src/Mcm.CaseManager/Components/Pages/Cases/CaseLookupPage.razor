@@ -1,0 +1,67 @@
+@page "/cases/lookup"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<CaseLookup> LookupPortal
+
+@* CASE-11: the limited case lookup, run by hand. *@
+
+<PageTitle>Case lookup · MCM Case Manager</PageTitle>
+
+<h1>Case lookup</h1>
+<p class="text-muted">
+    Find whether a case exists, and who to contact about it, by case number, police case number or the
+    missing person's name. You see only the case number, the names, whether it is open, who works it
+    and where tips go: nothing else from the case. Each lookup is recorded.
+</p>
+
+<form class="case-lookup-form d-flex flex-wrap gap-2 mb-3" @onsubmit="LookupAsync">
+    <label class="visually-hidden" for="lookup-query">Case number, police case number or name</label>
+    <input id="lookup-query" class="form-control" style="max-width: 28rem" type="search" maxlength="200"
+           placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput" />
+    <button type="submit" class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(query))">Look up</button>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (results is not null)
+{
+    @if (results.Count == 0)
+    {
+        <p class="text-muted">No matching case.</p>
+    }
+    else
+    {
+        <CaseLookupResults Results="results" />
+    }
+}
+
+@code {
+    private string query = string.Empty;
+    private CaseLookup? results;
+    private string? error;
+    private bool busy;
+
+    private async Task LookupAsync()
+    {
+        if (busy || string.IsNullOrWhiteSpace(query))
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            // One box: it is matched as a name and as a case or police case number.
+            results = await LookupPortal.PortalFetchAsync(query.Trim(), query.Trim(), false);
+        }
+        catch (DataPortalException ex)
+        {
+            results = null;
+            error = UiMessages.For(ex, "The lookup didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
