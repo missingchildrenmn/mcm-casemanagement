@@ -1,0 +1,151 @@
+@page "/admin/users/{UserId:guid}"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Access
+@using Mcm.CaseManager.Components.Access
+@inject IDataPortal<UserEdit> UserPortal
+@inject IDataPortal<UnlinkedPeopleList> PeoplePortal
+@inject Csla.Blazor.ViewModel<UserEdit> vm
+
+<PageTitle>User · MCM Case Manager</PageTitle>
+
+<p><a href="admin/users">Back to users</a></p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null || people is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@m.DisplayName</h1>
+    <p class="text-muted small">Last sign-in: @AccessText.When(m.LastSignIn)</p>
+
+    <form class="user-form" @onsubmit="SaveAsync">
+        <TextField Property="vm.GetPropertyInfo(() => m.DisplayName)" />
+        <TextField Property="vm.GetPropertyInfo(() => m.NoticeEmail)" Type="email"
+                   Hint="Where content-free notices go." />
+        <div class="mb-3">
+            <label class="form-label" for="person">Their person record</label>
+            <select id="person" class="form-select" value="@(m.PersonId ?? Guid.Empty)"
+                    @onchange="e => m.PersonId = Guid.Parse((string)e.Value!) is var g && g != Guid.Empty ? g : null">
+                <option value="@Guid.Empty">None</option>
+                @foreach (var p in people)
+                {
+                    <option value="@p.Id">@p.Name</option>
+                }
+            </select>
+        </div>
+        <CheckField Property="vm.GetPropertyInfo(() => m.IsActive)" Class="mb-3"
+                    Label="Can sign in (unticking ends their sessions at once)" />
+
+        <fieldset class="mb-3">
+            <legend class="h6">Roles and permissions</legend>
+            @foreach (var (value, display, hint) in RoleChoices.All)
+            {
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="role-@value" checked="@m.HasRole(value)"
+                           @onchange="e => m.SetRole(value, e.Value is true)" />
+                    <label class="form-check-label" for="role-@value">@display<span class="text-muted small">: @hint</span></label>
+                </div>
+            }
+        </fieldset>
+
+        <h2 class="h5">Sign-in accounts</h2>
+        @if (m.Logins.Count == 0)
+        {
+            <p class="text-muted">No accounts: this user can't sign in until a new request is approved for them.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle login-table">
+                <thead><tr><th>Account</th><th>Added</th><th>Last used</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var l in m.Logins)
+                    {
+                        var removed = m.IsRemoved(l.Id);
+                        <tr class="@(removed ? "text-decoration-line-through text-muted" : null)" @key="l.Id">
+                            <td>@l.ProviderName@(l.Email is null ? "" : $": {l.Email}")</td>
+                            <td class="small">@AccessText.When(l.AddedAt)</td>
+                            <td class="small">@AccessText.When(l.LastUsed)</td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => m.ToggleRemoveLogin(l.Id)">
+                                    @(removed ? "Keep" : "Remove")
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        <p class="small text-muted">Changes to roles, permissions, accounts or whether they can sign in alert the Directors.</p>
+        @if (saved)
+        {
+            <div class="alert alert-success" role="status">Saved.</div>
+        }
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public Guid UserId { get; set; }
+
+    private UnlinkedPeopleList? people;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.ModelPropertyChanged += async (_, _) => { saved = false; await InvokeAsync(StateHasChanged); };
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        await vm.RefreshAsync(async () => await UserPortal.PortalFetchAsync(UserId));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        try
+        {
+            people = await PeoplePortal.PortalFetchAsync(vm.Model.PersonId ?? Guid.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saved = true;
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

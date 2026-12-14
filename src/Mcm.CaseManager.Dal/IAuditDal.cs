@@ -28,6 +28,15 @@ public static class AccessAction
     public const string SignOut = "sign-out";
     public const string SessionTimeout = "session-timeout";
     public const string AccessDenied = "access-denied";
+
+    /// <summary>A sign-in by an account without access, or of a disabled user (AUD-10).</summary>
+    public const string SignInRefused = "sign-in-refused";
+
+    /// <summary>A request for access was made (ADM-5).</summary>
+    public const string AccessRequest = "access-request";
+
+    /// <summary>A wrong access code (ADM-6).</summary>
+    public const string AccessCodeWrong = "access-code-wrong";
 }
 
 /// <summary>

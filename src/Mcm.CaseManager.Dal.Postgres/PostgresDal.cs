@@ -14,6 +14,8 @@ public sealed class PostgresDal(NpgsqlDataSource dataSource, IUserContext userCo
 
     public IUserDal Users => new UserDal(_sessions);
 
+    public IAccessDal Access => new AccessDal(_sessions);
+
     public IAuditDal Audit => new AuditDal(_sessions, userContext, auditDataSource ?? dataSource);
 
     public static PostgresDal ForSystem(NpgsqlDataSource dataSource) => new(dataSource, FixedUserContext.System);

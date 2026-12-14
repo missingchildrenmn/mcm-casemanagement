@@ -1,0 +1,140 @@
+@page "/admin/access-codes"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Access
+@using Mcm.CaseManager.Components.Access
+@inject IDataPortal<AccessCodeList> ListPortal
+@inject IDataPortal<CreateAccessCodeCommand> CreatePortal
+@inject IDataPortal<RevokeAccessCodeCommand> RevokePortal
+
+<PageTitle>Access codes · MCM Case Manager</PageTitle>
+
+<h1>Access codes</h1>
+<p class="text-muted">
+    Make a code for a named person and give it to them yourself: in person, by phone or by text.
+    They sign in with their Microsoft, Google or Apple account and enter it to request access;
+    you then approve the request on <a href="admin/access-requests">Access requests</a>. A code
+    works once and expires after the days set in <a href="admin/settings">Settings</a>. It is
+    shown only now: the app keeps only a scrambled copy.
+</p>
+
+<form class="access-code-form mb-3" @onsubmit="CreateAsync">
+    <label class="form-label" for="code-for">Who the code is for</label>
+    <div class="d-flex gap-2 flex-wrap">
+        <input id="code-for" class="form-control code-for" @bind="madeFor" @bind:event="oninput" maxlength="200" />
+        <button type="submit" class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(madeFor) || busy)">Make a code</button>
+    </div>
+</form>
+
+@if (newCode is not null)
+{
+    <div class="alert alert-success new-access-code" role="status">
+        Code for <strong>@newCodeFor</strong>: <code class="fs-4 access-code-value">@newCode</code><br />
+        It expires @AccessText.When(newCodeExpires). Write it down or give it now: it won't be shown again.
+    </div>
+}
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+
+@if (codes is null)
+{
+    <p>Loading…</p>
+}
+else if (codes.Count == 0)
+{
+    <p class="text-muted">No codes yet.</p>
+}
+else
+{
+    <table class="table table-sm align-middle access-code-table">
+        <thead>
+            <tr><th>For</th><th>Made</th><th>Expires</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var c in codes)
+            {
+                <tr @key="c.Id">
+                    <td>@c.MadeFor</td>
+                    <td class="small">@AccessText.When(c.CreatedAt)@(c.CreatedBy is null ? "" : $" by {c.CreatedBy}")</td>
+                    <td class="small">@AccessText.When(c.ExpiresAt)</td>
+                    <td>@c.Status</td>
+                    <td class="text-end">
+                        @if (c.CanRevoke)
+                        {
+                            <button type="button" class="btn btn-outline-danger btn-sm" disabled="@busy" @onclick="() => RevokeAsync(c.Id)">Withdraw</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private AccessCodeList? codes;
+    private string? madeFor;
+    private string? newCode;
+    private string? newCodeFor;
+    private DateTime newCodeExpires;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            codes = await ListPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(madeFor) || busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var result = await CreatePortal.PortalExecuteAsync(madeFor.Trim());
+            newCode = result.Code;
+            newCodeFor = madeFor.Trim();
+            newCodeExpires = result.ExpiresAt;
+            madeFor = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RevokeAsync(Guid id)
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            await RevokePortal.PortalExecuteAsync(id);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

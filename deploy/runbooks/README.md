@@ -7,10 +7,14 @@ runs:
   restore every quarter, rotate secrets, certificates, move to another host.
 - [Kubernetes (Helm)](kubernetes.md): the same, for a cluster with CloudNativePG (lhotkalake
   for the POC).
+- [Sign-in providers](sign-in-providers.md): registering the app with Microsoft, Google and
+  Apple, the settings, and rotating their secrets.
+- Users and access: the Administrator makes an access code (Access codes), gives it to the
+  person, and approves their request (Access requests); roles, permissions and accounts are on
+  each user's page (Users). Every access change alerts the Directors.
 
 Still to come, with the stages that build what they describe:
 
-- Add or remove a user, and assign roles (stage 7, with real sign-in).
 - Respond to a suspected breach.
 - Azure deployment.
 

@@ -13,6 +13,7 @@
   <ItemGroup>
     <PackageReference Include="Csla.AspNetCore" />
     <PackageReference Include="Csla.Blazor" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
   </ItemGroup>
 
 </Project>

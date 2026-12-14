@@ -450,9 +450,12 @@ to the possible-connections review (TIP-13, LINK-3).
 referral or publicity), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 
-**alert**: user, kind (for example new tip), linked record, created at, read at, emailed at.
+**alert** (built in stage 7 with the kinds `access_change`, for Directors, ADM-10, and
+`access_lockout`, for Administrators, ADM-6; later stages add kinds and the emails): user, kind
+(for example new tip), linked record, raised at, read at, emailed at.
 Carries no text of its own; the screen builds the message from the linked record, checking
-that the user may still see it (HOME-4, TIP-6).
+that the user may still see it (HOME-4, TIP-6). `mcm.raise_alert(role, kind, record type, record id)`
+raises one for every active user holding the role.
 
 **organization**: name, kind (law enforcement agency, county CPS, social services, law firm,
 legal aid organization, news outlet, advocacy organization, partner nonprofit, school, other),
@@ -606,19 +609,27 @@ permission (Download, Export), granted by, granted at. Read on every request (AD
 server builds the user's claims from these rows, not from the sign-in provider. The change log
 records every grant and removal; ADM-10 alerts come from them.
 
-**user_login**: user, provider (microsoft, google, apple), provider subject (the provider's
-permanent account id; unique with provider), tenant id (Microsoft only: the organization the
+**user_login** (built in stage 7): user, provider (microsoft, google, apple; `development` for the
+development sign-in page's stand-in account, which works only on development and test
+databases), provider subject (the provider's
+permanent account id; unique with provider: Microsoft's is the tenant id and object id together,
+which stay the same across app registrations; Google's and Apple's is `sub`), tenant id (Microsoft only: the organization the
 account belongs to; MCM's own tenant id skips the app's second factor, SEC-1), email and name as
 the provider reported them,
 added at, added by, last used (ADM-2, ADM-9). Sign-in looks up provider + subject only.
 
-**access_code**: code hash, made for (name), created by, created at, expires at, used at, used
-by request (ADM-6). The code itself is never stored.
+**access_code**: code hash (SHA-256 of the code without dashes or spaces, upper case; left out of
+the change log), made for (name), created by, created at, expires at (the `access_code_days`
+setting, default 7), used at, withdrawn at (ADM-6). The code itself is never stored; the request
+that used it points to it.
 
 **access_request**: provider, provider subject, email and name as reported, name entered,
 access code, requested at, status (pending, approved, declined), decided by, decided at,
-resulting user (ADM-5, ADM-7). Failed code attempts are counted per provider subject for the
-lockout (ADM-6) and written to the access log.
+resulting user (ADM-5, ADM-7); at most one pending request per account. Failed code attempts are
+rows of **access_code_failure** (provider, subject, at), counted per account over the last hour for
+the lockout (ADM-6; the fifth alerts the Administrators), and are written to the access log
+(`access-code-wrong`), as are requests (`access-request`) and sign-ins by accounts without access
+or of disabled users (`sign-in-refused`), for the sign-in history (AUD-10).
 
 **user_credential**: user, kind (passkey, authenticator app), credential id and public key (for
 a passkey) or protected secret (for an authenticator app), name ("phone", "laptop"), created

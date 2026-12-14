@@ -1,0 +1,158 @@
+@page "/admin/access-requests/{RequestId:guid}/approve"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Access
+@inject IDataPortal<AccessApprovalEdit> ApprovalPortal
+@inject IDataPortal<AccessRequestList> RequestPortal
+@inject IDataPortal<UserList> UserPortal
+@inject IDataPortal<UnlinkedPeopleList> PeoplePortal
+@inject Csla.Blazor.ViewModel<AccessApprovalEdit> vm
+@inject NavigationManager Navigation
+
+<PageTitle>Approve a request · MCM Case Manager</PageTitle>
+
+<h1>Approve a request</h1>
+<p><a href="admin/access-requests">Back to access requests</a></p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null || request is null || users is null || people is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <p>
+        <strong>@request.NameEntered</strong> signed in with a @request.ProviderName account
+        @(request.ReportedEmail is null ? "" : $"({request.ReportedEmail})") and a code made for
+        <strong>@request.CodeMadeFor</strong>.
+    </p>
+
+    <form class="approve-form" @onsubmit="SaveAsync">
+        <fieldset class="mb-3">
+            <legend class="h6">This account is for</legend>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" id="who-new" name="who" checked="@(!m.AddsToExistingUser)" @onchange="() => m.ExistingUserId = null" />
+                <label class="form-check-label" for="who-new">A new user</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" id="who-existing" name="who" checked="@m.AddsToExistingUser"
+                       @onchange="() => m.ExistingUserId = users.FirstOrDefault()?.Id" disabled="@(users.Count == 0)" />
+                <label class="form-check-label" for="who-existing">Someone who already has a user (another account for them)</label>
+            </div>
+        </fieldset>
+
+        @if (m.AddsToExistingUser)
+        {
+            <div class="mb-3">
+                <label class="form-label" for="existing-user">User</label>
+                <select id="existing-user" class="form-select" value="@m.ExistingUserId" @onchange="e => m.ExistingUserId = Guid.Parse((string)e.Value!)">
+                    @foreach (var u in users)
+                    {
+                        <option value="@u.Id">@u.DisplayName@(u.IsActive ? "" : " (can't sign in)")</option>
+                    }
+                </select>
+                <div class="form-text">The account is added to this user; their roles don't change (ADM-9).</div>
+            </div>
+        }
+        else
+        {
+            <TextField Property="vm.GetPropertyInfo(() => m.DisplayName)" />
+            <TextField Property="vm.GetPropertyInfo(() => m.NoticeEmail)" Type="email"
+                       Hint="Where content-free notices go. Not necessarily the account's email." />
+            <div class="mb-3">
+                <label class="form-label" for="person">Their person record</label>
+                <select id="person" class="form-select" value="@(m.PersonId ?? Guid.Empty)"
+                        @onchange="e => m.PersonId = Guid.Parse((string)e.Value!) is var g && g != Guid.Empty ? g : null">
+                    <option value="@Guid.Empty">None yet</option>
+                    @foreach (var p in people)
+                    {
+                        <option value="@p.Id">@p.Name</option>
+                    }
+                </select>
+                <div class="form-text">Team members without a user. Links their languages, skills and positions to them.</div>
+            </div>
+            <fieldset class="mb-3">
+                <legend class="h6">Roles and permissions</legend>
+                @foreach (var (value, display, hint) in RoleChoices.All)
+                {
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="role-@value" checked="@m.HasRole(value)"
+                               @onchange="e => m.SetRole(value, e.Value is true)" />
+                        <label class="form-check-label" for="role-@value">@display<span class="text-muted small">: @hint</span></label>
+                    </div>
+                }
+            </fieldset>
+        }
+
+        <p class="small text-muted">Approving alerts the Directors.</p>
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Approving…" : "Approve")</button>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public Guid RequestId { get; set; }
+
+    private AccessRequestInfo? request;
+    private UserList? users;
+    private UnlinkedPeopleList? people;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        try
+        {
+            request = (await RequestPortal.PortalFetchAsync()).Find(RequestId);
+            if (request is not { IsPending: true })
+            {
+                loadError = "That request was already decided, or doesn't exist.";
+                return;
+            }
+            users = await UserPortal.PortalFetchAsync();
+            people = await PeoplePortal.PortalFetchAsync(Guid.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await ApprovalPortal.PortalCreateAsync(RequestId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText) && vm.Model?.UserId is { } userId)
+                Navigation.NavigateTo($"admin/users/{userId}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

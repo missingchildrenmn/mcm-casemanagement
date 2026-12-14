@@ -15,6 +15,12 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// One-off command for a new deployment: prints the code for its first Administrator
+// (deploy/runbooks: "First Administrator"), then exits.
+//   dotnet Mcm.CaseManager.dll first-administrator-code "Their name"
+if (args is ["first-administrator-code", var firstAdministratorName, ..])
+    return await FirstAdministrator.PrintCodeAsync(builder.Configuration, firstAdministratorName);
+
 var appConnectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App is not set.");
 var migrationConnectionString = builder.Configuration.GetConnectionString("Migrations");
@@ -33,7 +39,8 @@ builder.Services.AddOptions<KeyManagementOptions>()
         options.XmlRepository = new DataProtectionKeyRepository(dataSource));
 
 // Sign-in. The cookie carries only the user id and session id; roles are read from the
-// database on every request (ADM-8). Real sign-in providers arrive in stage 7.
+// database on every request (ADM-8). Microsoft, Google and Apple accounts only identify the
+// person (ADM-2): see Security/ExternalSignIn.cs.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -50,7 +57,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
         options.SlidingExpiration = true;
         options.Events.OnValidatePrincipal = McmCookieEvents.ValidatePrincipalAsync;
-    });
+    })
+    .AddMcmExternalSignIn(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
@@ -98,12 +106,14 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapHealthChecks("/healthz", new() { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
 app.MapSignInEndpoints();
+app.MapExternalSignInEndpoints();
 app.MapDocumentEndpoints();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 await app.RunAsync();
+return 0;
 
 /// <summary>Entry point, visible to tests.</summary>
 public partial class Program;
