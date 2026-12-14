@@ -4,7 +4,7 @@
 {
     <div class="@Class">
         <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
-        <input id="@id" type="date" class="@(HasError ? "form-control is-invalid" : "form-control")" value="@Text" @onchange="e => Text = e.Value as string ?? string.Empty"
+        <input id="@id" type="date" class="@(HasError ? "form-control is-invalid" : "form-control")" value="@Text" @onchange="OnChangeAsync"
                max="@Max" disabled="@(!Property.CanWrite)" aria-invalid="@HasError" />
         <FieldMessages Property="Property" />
     </div>
@@ -19,6 +19,15 @@
     [Parameter] public string? Label { get; set; }
     [Parameter] public string? Max { get; set; }
     [Parameter] public string Class { get; set; } = "mb-3";
+
+    /// <summary>Called after the value is set from the picker.</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private async Task OnChangeAsync(ChangeEventArgs e)
+    {
+        Text = e.Value as string ?? string.Empty;
+        await Changed.InvokeAsync();
+    }
 
     private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
 

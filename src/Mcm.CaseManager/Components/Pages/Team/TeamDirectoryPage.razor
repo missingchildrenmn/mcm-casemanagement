@@ -3,20 +3,22 @@
 @using Mcm.CaseManager.Business.Team
 @inject IDataPortal<TeamDirectory> DirectoryPortal
 @inject IDataPortal<TeamChoiceList> ChoicePortal
+@inject IDataPortal<TrainingTypeList> TrainingPortal
 
 <PageTitle>Team directory · MCM Case Manager</PageTitle>
 
 <h1>Team directory</h1>
 <p class="text-muted">
     Everyone with a current team position, whether or not they use this system. Find someone who
-    speaks a language, can interpret, or has a skill.
+    speaks a language, can interpret, or has a skill. <a href="me/trainings">My trainings</a>
+    <AuthorizeView Roles="@McmRoles.Director"> · <a href="team/requirements">Position minimums</a></AuthorizeView>
 </p>
 
 @if (loadError is not null)
 {
     <div class="alert alert-warning">@loadError</div>
 }
-else if (languages is null || skills is null)
+else if (languages is null || skills is null || trainings is null)
 {
     <p>Loading…</p>
 }
@@ -49,6 +51,16 @@ else
                 }
             </select>
         </div>
+        <div class="col-md-3">
+            <label class="form-label" for="team-training">Training or certification</label>
+            <select id="team-training" class="form-select" @bind="trainingId">
+                <option value="@Guid.Empty">Any</option>
+                @foreach (var t in trainings)
+                {
+                    <option value="@t.Id">@t.Name</option>
+                }
+            </select>
+        </div>
         <div class="col-md-2">
             <label class="form-label" for="team-name">Name</label>
             <input id="team-name" class="form-control" @bind="name" maxlength="100" />
@@ -77,6 +89,7 @@ else
                         <th>Positions</th>
                         <th>Languages</th>
                         <th>Skills</th>
+                        <th>Current trainings</th>
                         <th>How to reach them</th>
                     </tr>
                 </thead>
@@ -97,6 +110,7 @@ else
                             <td>@m.Positions</td>
                             <td>@(m.Languages ?? "—")</td>
                             <td>@(m.Skills ?? "—")</td>
+                            <td>@(m.Trainings ?? "—")</td>
                             <td class="small">@(m.Contacts ?? "—")</td>
                         </tr>
                     }
@@ -111,6 +125,8 @@ else
 
     private TeamChoiceList? languages;
     private TeamChoiceList? skills;
+    private TrainingTypeList? trainings;
+    private Guid trainingId;
     private TeamDirectory? members;
     private Guid languageId;
     private bool interpretersOnly;
@@ -132,6 +148,7 @@ else
         {
             languages = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Languages);
             skills = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Skills);
+            trainings = await TrainingPortal.PortalFetchAsync();
         }
         catch (DataPortalException ex)
         {
@@ -150,7 +167,7 @@ else
         try
         {
             members = await DirectoryPortal.PortalFetchAsync(
-                languageId, interpretersOnly && languageId != Guid.Empty, skillId, name?.Trim() ?? string.Empty);
+                languageId, interpretersOnly && languageId != Guid.Empty, skillId, name?.Trim() ?? string.Empty, trainingId);
         }
         catch (DataPortalException ex)
         {

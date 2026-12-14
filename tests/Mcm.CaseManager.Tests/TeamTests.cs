@@ -231,7 +231,7 @@ public sealed class TeamTests
         var socialWork = skills.Single(s => s.Name == "Social work background").Id;
         var portal = reporterHost.GetDataPortal<TeamDirectory>();
 
-        var all = await portal.PortalFetchAsync(Guid.Empty, false, Guid.Empty, family);
+        var all = await portal.PortalFetchAsync(Guid.Empty, false, Guid.Empty, family, Guid.Empty);
         CollectionAssert.AreEquivalent(new[] { interpreter, speaker }, all.Select(m => m.PersonId).ToArray(),
             "current team members only: not a non-member, not a former member");
         var gwen = all.Single(m => m.PersonId == interpreter);
@@ -239,9 +239,9 @@ public sealed class TeamTests
         Assert.AreEqual("gwen@example.org", gwen.Contacts);
         Assert.AreEqual("Volunteer", gwen.Positions);
 
-        Assert.HasCount(2, await portal.PortalFetchAsync(somali, false, Guid.Empty, family));
-        Assert.AreEqual(interpreter, (await portal.PortalFetchAsync(somali, true, Guid.Empty, family)).Single().PersonId);
-        Assert.AreEqual(interpreter, (await portal.PortalFetchAsync(Guid.Empty, false, socialWork, family)).Single().PersonId);
+        Assert.HasCount(2, await portal.PortalFetchAsync(somali, false, Guid.Empty, family, Guid.Empty));
+        Assert.AreEqual(interpreter, (await portal.PortalFetchAsync(somali, true, Guid.Empty, family, Guid.Empty)).Single().PersonId);
+        Assert.AreEqual(interpreter, (await portal.PortalFetchAsync(Guid.Empty, false, socialWork, family, Guid.Empty)).Single().PersonId);
 
         await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
         Assert.IsTrue(await connection.ExecuteScalarAsync<bool>(

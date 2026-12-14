@@ -40,8 +40,8 @@ public sealed record AffiliationData(
 
 public sealed record PersonSkillData(Guid Id, Guid SkillId, string SkillName, string? SkillDefinition, string? Note);
 
-public sealed record TeamDirectoryCriteria(Guid? LanguageId, bool InterpretersOnly, Guid? SkillId, string? Name);
+public sealed record TeamDirectoryCriteria(Guid? LanguageId, bool InterpretersOnly, Guid? SkillId, string? Name, Guid? TrainingTypeId = null);
 
-/// <summary>One team member's directory details (TEAM-1).</summary>
+/// <summary>One team member's directory details (TEAM-1); <c>Trainings</c> names their current trainings only (TEAM-14).</summary>
 public sealed record TeamMemberData(
-    Guid PersonId, string Name, string? Positions, string? Languages, string? Skills, string? Contacts);
+    Guid PersonId, string Name, string? Positions, string? Languages, string? Skills, string? Contacts, string? Trainings = null);

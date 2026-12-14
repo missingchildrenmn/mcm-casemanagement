@@ -181,7 +181,12 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                       FROM mcm.person_skill ps JOIN mcm.skill k ON k.id = ps.skill_id WHERE ps.person_id = p.id) AS "Skills",
                    (SELECT string_agg(cm.value, ', ' ORDER BY cm.is_preferred DESC, cm.created_at)
                       FROM mcm.contact_method cm
-                     WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email')) AS "Contacts"
+                     WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email')) AS "Contacts",
+                   (SELECT string_agg(t.name, ', ' ORDER BY t.sort_order, t.name)
+                      FROM mcm.training_type t
+                     WHERE EXISTS (SELECT 1 FROM mcm.person_training pt
+                                    WHERE pt.person_id = p.id AND pt.training_type_id = t.id
+                                      AND (pt.expires_on IS NULL OR pt.expires_on >= @today))) AS "Trainings"
               FROM mcm.person p
              WHERE p.merged_into IS NULL
                AND EXISTS (SELECT 1 FROM current_team c WHERE c.person_id = p.id)
@@ -189,6 +194,10 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                         SELECT 1 FROM mcm.person_language pl
                          WHERE pl.person_id = p.id AND pl.language_id = @language AND (NOT @interpreters OR pl.can_interpret)))
                AND (@skill::uuid IS NULL OR EXISTS (SELECT 1 FROM mcm.person_skill ps WHERE ps.person_id = p.id AND ps.skill_id = @skill))
+               AND (@training::uuid IS NULL OR EXISTS (
+                        SELECT 1 FROM mcm.person_training pt
+                         WHERE pt.person_id = p.id AND pt.training_type_id = @training
+                           AND (pt.expires_on IS NULL OR pt.expires_on >= @today)))
                AND (@name::text IS NULL OR mcm.search_text(p.given_name || ' ' || p.family_name) LIKE '%' || replace(replace(replace(mcm.search_text(@name), '\', '\\'), '%', '\%'), '_', '\_') || '%')
              ORDER BY p.family_name, p.given_name
             """, new
@@ -196,6 +205,7 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
             language = criteria.LanguageId,
             interpreters = criteria.InterpretersOnly,
             skill = criteria.SkillId,
+            training = criteria.TrainingTypeId,
             name = string.IsNullOrWhiteSpace(criteria.Name) ? null : criteria.Name.Trim(),
             // "Current" is judged by the date in Minnesota, as everywhere else.
             today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue),

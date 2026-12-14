@@ -1,0 +1,41 @@
+@using Mcm.CaseManager.Business.Team
+
+@* A person's trainings and certifications in full (TEAM-13, TEAM-14). *@
+@if (Trainings.Count == 0)
+{
+    <p class="text-muted">None recorded.</p>
+}
+else
+{
+    <table class="table table-sm align-middle trainings-table">
+        <thead>
+            <tr>
+                <th>Training or certification</th>
+                <th>Completed</th>
+                <th>Expires</th>
+                <th>Status</th>
+                <th>Issued by</th>
+                <th>Certificate number</th>
+                <th>Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var t in Trainings)
+            {
+                <tr>
+                    <td>@t.TypeName</td>
+                    <td>@t.CompletedOn?.ToString("d")</td>
+                    <td>@(t.ExpiresOn?.ToString("d") ?? "Doesn't expire")</td>
+                    <td><span class="badge @TrainingText.StatusClass(t.Status)">@TrainingText.Status(t.Status)</span></td>
+                    <td>@t.Issuer</td>
+                    <td>@t.CertificateNumber</td>
+                    <td class="small">@t.Notes</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public PersonTrainingList Trainings { get; set; } = null!;
+}

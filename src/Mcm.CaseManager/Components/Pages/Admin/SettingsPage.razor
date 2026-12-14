@@ -1,0 +1,79 @@
+@page "/admin/settings"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<SettingsEdit> SettingsPortal
+@inject Csla.Blazor.ViewModel<SettingsEdit> vm
+
+<PageTitle>Settings · MCM Case Manager</PageTitle>
+
+<h1>Settings</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <form class="settings-form" @onsubmit="SaveAsync">
+        <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.MaxUploadMegabytes)" InvalidValue="-1"
+                     Hint="Larger files are refused when uploaded." />
+        <NumberField Class="mb-3 settings-number" Property="vm.GetPropertyInfo(() => m.TrainingReminderDays)" InvalidValue="-1"
+                     Hint="A certification counts as expiring soon this many days before it expires." />
+        @if (saved)
+        {
+            <div class="alert alert-success" role="status">Saved.</div>
+        }
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+        </div>
+    </form>
+}
+
+@code {
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private bool saved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.ModelPropertyChanged += async (_, _) => { saved = false; await InvokeAsync(StateHasChanged); };
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        await vm.RefreshAsync(async () => await SettingsPortal.PortalFetchAsync());
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saved = true;
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

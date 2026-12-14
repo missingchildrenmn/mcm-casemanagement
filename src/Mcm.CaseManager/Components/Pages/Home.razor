@@ -3,10 +3,12 @@
 @using Mcm.CaseManager.Business.Cases
 @using Mcm.CaseManager.Business.Inquiries
 @using Mcm.CaseManager.Business.Tasks
+@using Mcm.CaseManager.Business.Team
 @inject IDataPortal<TaskList> TaskPortal
 @inject IDataPortal<CaseSummaryList> CasePortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<RecentViewList> RecentPortal
+@inject IDataPortal<ExpiringTrainingList> ExpiringPortal
 @inject ApplicationContext ApplicationContext
 
 <PageTitle>My work · MCM Case Manager</PageTitle>
@@ -41,6 +43,37 @@
                 <p class="small"><a href="tasks">All @tasks.Count open tasks</a></p>
             }
         }
+    </section>
+}
+
+@if (expiring is { Count: > 0 })
+{
+    @* TEAM-15: certifications expiring within the reminder period, or expired. *@
+    <section class="mb-4 expiring-trainings">
+        <h2 class="h5">Certifications to renew</h2>
+        <ul class="list-unstyled mb-1">
+            @foreach (var e in expiring.Take(10))
+            {
+                <li>
+                    <span class="badge @TrainingText.StatusClass(e.Status) me-1">@TrainingText.Status(e.Status)</span>
+                    @if (isDirector)
+                    {
+                        <a href="people/@e.PersonId">@e.PersonName</a><span>: </span>
+                    }
+                    @e.TrainingName, @(e.Status == Mcm.CaseManager.Dal.TrainingStatus.Expired ? "expired" : "expires") @e.ExpiresOn.ToString("d")
+                </li>
+            }
+        </ul>
+        <p class="small mb-0">
+            @if (isDirector)
+            {
+                <a href="reports/compliance">Training compliance</a>
+            }
+            else
+            {
+                <a href="me/trainings">My trainings</a>
+            }
+        </p>
     </section>
 }
 
@@ -138,6 +171,8 @@
     private CaseSummaryList? cases;
     private InquiryList? inquiries;
     private RecentViewList? recent;
+    private ExpiringTrainingList? expiring;
+    private bool isDirector;
     private TaskList? tasks;
     private string? taskError;
     private string? inquiryError;
@@ -148,6 +183,16 @@
     {
         canSeeCases = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(CaseSummaryList));
         canSeeInquiries = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(InquiryList));
+        isDirector = ApplicationContext.User.IsInRole(McmRoles.Director);
+        try
+        {
+            expiring = await ExpiringPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException)
+        {
+            // A reminder list; the rest of the page still works without it.
+            expiring = null;
+        }
         if (canSeeInquiries)
         {
             try

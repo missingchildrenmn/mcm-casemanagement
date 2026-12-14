@@ -14,7 +14,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         // A person's history is client data: a team member's is for Directors only (TEAM-8, TEAM-11).
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
-             "mcm.person_affiliation", "mcm.person_skill"]),
+             "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.document_link"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -263,6 +263,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, mcm.tag_path(id) FROM mcm.tag WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.affiliation_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.skill WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.training_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) FROM mcm.person
                        WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)
             UNION ALL SELECT id, number FROM mcm.inquiry WHERE id = ANY(@ids) AND mcm.can_see_inquiry(@userId, id)

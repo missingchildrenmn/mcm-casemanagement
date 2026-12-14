@@ -1,0 +1,49 @@
+using Dapper;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+public sealed class SettingsDal(DbSessionFactory sessions) : ISettingsDal
+{
+    public const int MaxUploadLimit = 2048;
+    public const int MaxReminderDays = 365;
+
+    public async Task<SettingsData> GetAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
+        var values = (await s.Connection.QueryAsync<(string Name, string Value)>(s.Command(
+                "SELECT name, value FROM mcm.setting WHERE name IN ('max_upload_mb', 'training_reminder_days')", null, ct)))
+            .ToDictionary(v => v.Name, v => v.Value);
+        await s.CommitAsync(ct);
+        return new SettingsData(
+            Parse(values.GetValueOrDefault("max_upload_mb"), 100),
+            Parse(values.GetValueOrDefault("training_reminder_days"), 30));
+    }
+
+    public async Task UpdateAsync(SettingsData settings, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.MaxUploadMegabytes is < 1 or > MaxUploadLimit)
+            throw new ChangeRefusedException($"The upload limit must be 1 to {MaxUploadLimit} MB.");
+        if (settings.TrainingReminderDays is < 0 or > MaxReminderDays)
+            throw new ChangeRefusedException($"The reminder period must be 0 to {MaxReminderDays} days.");
+        await using var s = await sessions.BeginAsync(ct);
+        await ListAdmin.EnsureAdministratorAsync(s, ct);
+        // Only a changed value is written, so the change log shows what actually changed.
+        await s.Connection.ExecuteAsync(s.Command("""
+            INSERT INTO mcm.setting (name, value)
+            VALUES ('max_upload_mb', @upload), ('training_reminder_days', @reminder)
+            ON CONFLICT (name) DO UPDATE SET value = excluded.value
+             WHERE mcm.setting.value IS DISTINCT FROM excluded.value
+            """, new
+        {
+            upload = settings.MaxUploadMegabytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            reminder = settings.TrainingReminderDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        }, ct));
+        await s.CommitAsync(ct);
+    }
+
+    private static int Parse(string? value, int fallback)
+        => int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
+}

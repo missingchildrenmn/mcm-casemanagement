@@ -196,6 +196,20 @@ certifications a position requires, maintained by Directors (TEAM-16). The compl
 (TEAM-24) joins each person's current affiliations to these requirements and to their
 `person_training` rows; "expiring soon" uses the reminder period of TEAM-15.
 
+In SQL (0011): the newest record of each training a person holds is the one that counts, so a
+renewal is a new row and the earlier one stays as history. `mcm.training_status(expires_on)`
+gives current, expiring (within `mcm.training_reminder_days()`, the Administrator's
+`training_reminder_days` setting, 30 by default) or expired, judged by `mcm.local_today()` (the
+date in Minnesota); a required training with no record is missing. A person is in compliance
+when every requirement of every position they hold today is current or expiring.
+`mcm.can_see_training_details(user, person)` (Directors and the person) guards the details;
+the directory shows only the names of current ones. Changes are made by Directors, never on
+their own record (`TrainingDal`). The report and its CSV export (Export permission, ADM-3) are
+access-logged. Until alerts and content-free emails arrive (stages 9 and 10), expiring and
+expired certifications are listed on My work: everyone's still in a position for Directors, the
+user's own for anyone else. Certificate copies (documents linked to a `person_training`) come
+with the other team documents (screening results, reference letters).
+
 **Protected people** (TEAM-8 to TEAM-12): a person is protected if they have any
 `person_affiliation` of a "team" type, current or past. This is computed from affiliations, not
 stored as a flag, so it can't be forgotten. The access filter used by every query that returns
