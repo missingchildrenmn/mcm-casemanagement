@@ -11,6 +11,7 @@ public static class RecordLinks
         RecordRef.Inquiry => $"inquiries/{id}",
         RecordRef.Case => $"cases/{id}",
         RecordRef.Training or RecordRef.Screening or RecordRef.Reference or RecordRef.Incident => $"team-records/{kind}/{id}",
+        RecordRef.Consent => $"consents/{id}",
         _ => string.Empty,
     };
 
@@ -23,6 +24,7 @@ public static class RecordLinks
         RecordRef.Screening => "screening",
         RecordRef.Reference => "reference",
         RecordRef.Incident => "incident or reprimand",
+        RecordRef.Consent => "consent form",
         _ => "record",
     };
 }

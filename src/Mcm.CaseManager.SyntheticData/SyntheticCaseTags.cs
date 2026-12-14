@@ -5,7 +5,9 @@ namespace Mcm.CaseManager.SyntheticData;
 
 /// <summary>
 /// Synthetic tags on cases (CASE-15), so the tag picker's most-used order and the tag history
-/// have something to show, and an approved closure request for each closed case (CASE-7).
+/// have something to show, an approved closure request for each closed case (CASE-7), and a
+/// signed consent form on every other open case (PER-9): a parent's for a minor, which counts at
+/// once, and a conservator's for an adult, which waits for its documents (CASE-20).
 /// </summary>
 internal static class SyntheticCaseTags
 {
@@ -28,6 +30,26 @@ internal static class SyntheticCaseTags
                         "INSERT INTO mcm.case_tag (case_id, tag_id) VALUES (@caseId, @tag) ON CONFLICT DO NOTHING",
                         new { caseId, tag }, tx, cancellationToken: ct));
                 }
+            }
+            if (status == "open" && i % 2 == 0)
+            {
+                await connection.ExecuteAsync(new CommandDefinition("""
+                    WITH s AS (SELECT cp.person_id FROM mcm.case_participant cp
+                                WHERE cp.case_id = @caseId AND cp.role = 'subject' ORDER BY cp.id LIMIT 1),
+                         g AS (SELECT cp.person_id FROM mcm.case_participant cp
+                                WHERE cp.case_id = @caseId AND cp.role <> 'subject'
+                                  AND cp.person_id NOT IN (SELECT person_id FROM s) ORDER BY cp.id LIMIT 1),
+                         k AS (INSERT INTO mcm.consent (case_id, subject_person_id, signed_by_person_id, authority, signed_on, notes)
+                               SELECT @caseId, s.person_id, g.person_id,
+                                      CASE WHEN mcm.subject_is_adult(@caseId, s.person_id) THEN 'conservatorship' ELSE 'parent' END,
+                                      (SELECT (opened_at AT TIME ZONE 'America/Chicago')::date FROM mcm.case_file WHERE id = @caseId),
+                                      'Synthetic consent form.'
+                                 FROM s, g
+                                WHERE NOT EXISTS (SELECT 1 FROM mcm.consent WHERE case_id = @caseId)
+                               RETURNING id)
+                    INSERT INTO mcm.consent_covered_service (consent_id, service_id)
+                    SELECT k.id, cs.id FROM k, mcm.consent_service cs WHERE cs.name IN ('Flyers and posters', 'Social media')
+                    """, new { caseId }, tx, cancellationToken: ct));
             }
             if (status == "closed")
             {

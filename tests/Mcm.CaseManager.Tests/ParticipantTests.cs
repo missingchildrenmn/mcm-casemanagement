@@ -89,7 +89,7 @@ public sealed class ParticipantTests
             var s = c.Participants.Subjects.Single();
             Assert.AreEqual(subject, s.PersonId);
             Assert.AreEqual(AgeGroups.Adult, s.AgeGroup);
-            Assert.IsTrue(c.HasAdultSubject);
+            Assert.IsTrue(c.AdultNeedsConsent, "The adult notice shows until a form is on file (CASE-21).");
             Assert.IsTrue(c.Participants.Single(p => p.PersonId == detective).IsTipContact);
         }
 

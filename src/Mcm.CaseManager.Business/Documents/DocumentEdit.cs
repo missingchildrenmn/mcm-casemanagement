@@ -126,7 +126,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
             throw new RecordNotFoundException("That record doesn't exist, or you can't add files to it.");
         // The upload screen shows the record's name or number.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
-            CaseId: record.CaseId, Detail: "new file"));
+            CaseId: await documents.GetCaseOfAsync(record), Detail: "new file"));
         LoadProperty(NewLinkKindProperty, record.Kind);
         LoadProperty(NewLinkIdProperty, record.Id);
         LoadProperty(NewLinkLabelProperty, label);
@@ -149,7 +149,7 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         Load(data);
         LoadProperty(LinksProperty, await linksPortal.FetchChildAsync(data.Links));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "document", RecordIds: [id],
-            CaseId: data.Links.Select(l => l.Record.CaseId).FirstOrDefault(c => c is not null)));
+            CaseId: data.Links.Select(l => l.CaseId ?? l.Record.CaseId).FirstOrDefault(c => c is not null)));
         await BusinessRules.CheckRulesAsync();
     }
 

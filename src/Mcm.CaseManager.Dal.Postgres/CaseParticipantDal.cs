@@ -93,6 +93,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
             "SELECT person_id FROM mcm.case_participant WHERE id = @Id AND case_id = @CaseId", participant, ct))
             ?? throw new RecordNotFoundException("That participant isn't on this case any more.");
         await CheckRoleAndAgeAsync(s, participant with { PersonId = personId }, ct);
+        await EnsureKeepsConsentPeopleAsync(s, participant.CaseId, participant.Id, participant.Role, ct);
         // The person and the case stay as they are: a different person is a new participant.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.case_participant
@@ -122,6 +123,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     {
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, caseId, ct);
+        await EnsureKeepsConsentPeopleAsync(s, caseId, participantId, null, ct);
         var removed = await s.Connection.ExecuteAsync(s.Command(
             "DELETE FROM mcm.case_participant WHERE id = @participantId AND case_id = @caseId", new { participantId, caseId }, ct));
         if (removed == 0)
@@ -331,6 +333,42 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     }
 
     // --- Helpers ---
+
+    /// <summary>
+    /// A consent form (PER-9) names a subject of the case and someone else on it who signed: while
+    /// the form stands, neither leaves that place (removed, or the role changed), so a form never
+    /// comes to count for, or be signed by, someone the case no longer shows in that role.
+    /// </summary>
+    /// <param name="newRole">The role being saved, or null when the participant is being removed.</param>
+    private static async Task EnsureKeepsConsentPeopleAsync(DbSession s, Guid caseId, Guid participantId, string? newRole, CancellationToken ct)
+    {
+        // Waits for a form being saved with this person, then sees it.
+        await s.Connection.ExecuteAsync(s.Command(
+            "SELECT 1 FROM mcm.case_participant WHERE id = @participantId AND case_id = @caseId FOR UPDATE", new { participantId, caseId }, ct));
+        var row = await s.Connection.QuerySingleOrDefaultAsync<ConsentPeopleRow>(s.Command("""
+            SELECT cp.role AS "Role",
+                   EXISTS (SELECT 1 FROM mcm.consent k WHERE k.case_id = cp.case_id AND k.subject_person_id = cp.person_id
+                              AND k.withdrawn_at IS NULL) AS "IsConsentSubject",
+                   EXISTS (SELECT 1 FROM mcm.consent k WHERE k.case_id = cp.case_id AND k.signed_by_person_id = cp.person_id
+                              AND k.withdrawn_at IS NULL)
+                   AND NOT EXISTS (SELECT 1 FROM mcm.case_participant o WHERE o.case_id = cp.case_id AND o.person_id = cp.person_id
+                                      AND o.id <> cp.id AND o.role <> 'subject') AS "IsOnlySignerRow"
+              FROM mcm.case_participant cp WHERE cp.id = @participantId AND cp.case_id = @caseId
+            """, new { participantId, caseId }, ct));
+        if (row is null)
+            return;
+        if (row.Role == ParticipantRoles.Subject && newRole != ParticipantRoles.Subject && row.IsConsentSubject)
+            throw new ChangeRefusedException("A consent form on the case is for this person. Record its withdrawal first, or keep them as a subject.");
+        if (row.Role != ParticipantRoles.Subject && (newRole is null || newRole == ParticipantRoles.Subject) && row.IsOnlySignerRow)
+            throw new ChangeRefusedException("This person signed a consent form on the case. Record its withdrawal first, or keep them on the case.");
+    }
+
+    private sealed class ConsentPeopleRow
+    {
+        public string Role { get; set; } = string.Empty;
+        public bool IsConsentSubject { get; set; }
+        public bool IsOnlySignerRow { get; set; }
+    }
 
     private static async Task EnsureCanEditAsync(DbSession s, Guid caseId, CancellationToken ct)
     {

@@ -1,0 +1,296 @@
+@page "/cases/{CaseId:guid}/consents/new"
+@page "/consents/{ConsentId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<ConsentEdit> ConsentPortal
+@inject IDataPortal<VerifyConsentCommand> VerifyPortal
+@inject IDataPortal<WithdrawConsentCommand> WithdrawPortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@inject Csla.Blazor.ViewModel<ConsentEdit> vm
+@inject NavigationManager Navigation
+
+@* PER-9: a signed consent form. CASE-20: for an adult, the signer's legal authority, with the
+   documents behind it attached and checked. CASE-27, CASE-28: the services it covers. *@
+
+<PageTitle>Consent form · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Consent form</h1>
+    <div class="alert alert-warning">@loadError</div>
+    @if (CaseId is { } back)
+    {
+        <a href="cases/@back">Back to the case</a>
+    }
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    var subjects = m.Choices.InGroup(ConsentChoiceList.SubjectGroup).ToList();
+    var signers = m.Choices.InGroup(ConsentChoiceList.SignerGroup).ToList();
+    <h1>@(m.IsNew ? "Record a consent form" : "Consent form")</h1>
+    <p class="text-muted">Case <a href="cases/@m.CaseId">@m.CaseNumber</a></p>
+
+    @if (!m.IsNew)
+    {
+        <p class="consent-standing">
+            @if (m.IsCurrent)
+            {
+                <span class="badge text-bg-success">Current</span>
+                <span class="text-muted">&nbsp;It counts for the services it covers until it is withdrawn.</span>
+            }
+            else if (m.IsWithdrawn)
+            {
+                <span class="badge text-bg-secondary">Withdrawn</span>
+                <span class="text-muted">&nbsp;@AccessText.When(m.WithdrawnAt!.Value) by @(m.WithdrawnBy ?? "—"): @m.WithdrawalNote</span>
+            }
+            else
+            {
+                <span class="badge text-bg-warning">Not yet current</span>
+                <span class="text-muted">&nbsp;@m.Missing</span>
+            }
+        </p>
+    }
+
+    @if (subjects.Count == 0)
+    {
+        <div class="alert alert-info">Add the missing person to the case's people as a subject first.</div>
+    }
+    else if (signers.Count == 0 && m.IsNew)
+    {
+        <div class="alert alert-info">Add the person who signed the form to the case's people first (for example as parent or guardian).</div>
+    }
+
+    <form class="consent-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.SubjectPersonId)" EmptyText="Choose…"
+                             Items="@([.. subjects.Select(s => (s.Id.ToString(), s.Flag ? $"{s.Name} (adult)" : s.Name))])" />
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.SignedByPersonId)" EmptyText="Choose…"
+                             Items="@([.. signers.Select(s => (s.Id.ToString(), s.Name))])" />
+            </div>
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Authority)" EmptyText="Choose…"
+                             Items="ConsentRules.Authorities" />
+                <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.SignedOn)" />
+            </div>
+            @if (m.Authority == ConsentAuthorities.Other)
+            {
+                <TextField Property="vm.GetPropertyInfo(() => m.AuthorityNote)" />
+            }
+            @if (m.ForAdult)
+            {
+                <p class="small text-muted">For an adult, the signer needs legal authority (conservatorship, power of attorney, guardianship, a court order or other). Attach the legal documents behind it and have them checked before the form counts (CASE-20).</p>
+            }
+
+            <fieldset class="mb-3 consent-services">
+                <legend class="form-label fs-6">Services it covers</legend>
+                @foreach (var s in m.Choices.InGroup(ConsentChoiceList.ServiceGroup).Where(s => !s.Flag || m.Covers(s.Id)))
+                {
+                    var id = "svc" + s.Id.ToString("N")[..8];
+                    <div class="form-check" @key="s.Id">
+                        <input class="form-check-input" type="checkbox" id="@id" checked="@m.Covers(s.Id)"
+                               @onchange="e => m.SetCovers(s.Id, e.Value is true)" />
+                        <label class="form-check-label" for="@id">@s.Name@(s.Flag ? " (retired)" : "")</label>
+                    </div>
+                }
+                <FieldMessages Property="vm.GetPropertyInfo(() => m.ServiceIds)" />
+            </fieldset>
+
+            <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="cases/@m.CaseId">@(m.CanChange ? "Cancel" : "Back to the case")</a>
+        </div>
+    </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 consent-files">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">The signed form and legal documents</h2>
+                @if (m.CanChange)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@RecordRef.Consent&record=@m.Id">Add a file or photo</a>
+                }
+            </div>
+            @if (documentError is not null)
+            {
+                <div class="alert alert-warning mt-2">@documentError</div>
+            }
+            else if (documents is { Count: > 0 })
+            {
+                <DocumentTable Documents="documents" />
+            }
+            else if (documents is not null)
+            {
+                <p class="text-muted mt-2">None yet.</p>
+            }
+        </section>
+
+        <section class="mt-4 consent-check">
+            <h2 class="h5">Checked</h2>
+            @if (m.VerifiedAt is { } verified)
+            {
+                <p>Checked by @(m.VerifiedBy ?? "—") @AccessText.When(verified).</p>
+            }
+            else
+            {
+                <p class="text-muted">Not checked yet.@(m.SubjectIsAdult ? " For an adult, the form counts only once the legal documents are attached and checked." : "")</p>
+                @if (m.CanChange)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || m.IsDirty)" @onclick="VerifyAsync">I've checked the form and its documents</button>
+                }
+            }
+            <p class="small text-muted mb-0">Recorded by @(m.RecordedBy ?? "—")@(m.RecordedAt is { } at ? " " + AccessText.When(at) : "").</p>
+        </section>
+
+        @if (m.CanChange)
+        {
+            <section class="mt-4 consent-withdraw">
+                <h2 class="h5">Withdrawn?</h2>
+                @if (!withdrawing)
+                {
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@busy" @onclick="() => withdrawing = true">Record a withdrawal…</button>
+                }
+                else
+                {
+                    <div class="alert alert-warning">
+                        <p class="mb-2">The form stops counting at once (CASE-28).</p>
+                        <label class="form-label" for="withdraw-note">How and when it was withdrawn</label>
+                        <textarea id="withdraw-note" class="form-control mb-2" rows="2" @bind="withdrawNote" @bind:event="oninput"></textarea>
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(withdrawNote))" @onclick="WithdrawAsync">Withdraw</button>
+                        <button type="button" class="btn btn-link btn-sm" @onclick="() => withdrawing = false">Cancel</button>
+                    </div>
+                }
+            </section>
+        }
+    }
+}
+
+@code {
+    [Parameter] public Guid? CaseId { get; set; }
+    [Parameter] public Guid? ConsentId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private string? documentError;
+    private DocumentList? documents;
+    private bool busy;
+    private bool withdrawing;
+    private string? withdrawNote;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = saveError = documentError = null;
+        documents = null;
+        withdrawing = false;
+        withdrawNote = null;
+        await vm.RefreshAsync(async () => ConsentId is { } id
+            ? await ConsentPortal.PortalFetchAsync(id)
+            : await ConsentPortal.PortalCreateAsync(CaseId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (!vm.Model.IsNew)
+        {
+            try
+            {
+                documents = await DocumentPortal.PortalFetchAsync(RecordRef.Consent, vm.Model.Id);
+            }
+            catch (DataPortalException ex)
+            {
+                documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+            }
+        }
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var wasNew = vm.Model.IsNew;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (wasNew)
+                // On to the form's own page, to attach the signed copy.
+                Navigation.NavigateTo($"consents/{vm.Model.Id}");
+            else
+                await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        await RunAsync(() => VerifyPortal.PortalExecuteAsync(vm.Model.CaseId, vm.Model.Id));
+    }
+
+    private async Task WithdrawAsync()
+    {
+        if (vm.Model is null || busy || string.IsNullOrWhiteSpace(withdrawNote))
+            return;
+        await RunAsync(() => WithdrawPortal.PortalExecuteAsync(vm.Model.CaseId, vm.Model.Id, withdrawNote));
+    }
+
+    private async Task RunAsync<T>(Func<Task<T>> action)
+    {
+        busy = true;
+        saveError = null;
+        try
+        {
+            await action();
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        catch (Csla.Security.SecurityException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

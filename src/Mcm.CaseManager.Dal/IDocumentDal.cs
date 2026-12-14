@@ -40,6 +40,9 @@ public interface IDocumentDal
     /// </summary>
     Task<bool> CopyContentToAsync(Guid documentId, Stream destination, CancellationToken ct = default);
 
+    /// <summary>The case a record is or belongs to (a case, or a consent form on one), for the access log; else null.</summary>
+    Task<Guid?> GetCaseOfAsync(RecordRef record, CancellationToken ct = default);
+
     /// <summary>The largest file accepted, in bytes (setting <c>max_upload_mb</c>).</summary>
     Task<long> GetMaxUploadBytesAsync(CancellationToken ct = default);
 }
@@ -74,7 +77,8 @@ public sealed record DocumentData(
     bool CanEdit = true);
 
 /// <summary>A link from a document to a record the user may see, with the record's name or number.</summary>
-public sealed record DocumentLinkData(RecordRef Record, string Label);
+/// <param name="CaseId">The case the record is or belongs to (a case, or a consent form on one), for the access log.</param>
+public sealed record DocumentLinkData(RecordRef Record, string Label, Guid? CaseId = null);
 
 /// <param name="CanAddFiles">A Director, and not the person themselves.</param>
 public sealed record TeamRecordData(RecordRef Record, string Label, Guid PersonId, bool CanAddFiles);

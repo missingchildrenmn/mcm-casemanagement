@@ -3,6 +3,7 @@
 @using Mcm.CaseManager.Business.Documents
 @inject IDataPortal<TeamRecordInfo> RecordPortal
 @inject IDataPortal<DocumentList> DocumentPortal
+@inject NavigationManager Navigation
 
 <PageTitle>Files · MCM Case Manager</PageTitle>
 
@@ -69,6 +70,11 @@ else
         record = null;
         documents = null;
         loadError = documentError = null;
+        if (Kind == Mcm.CaseManager.Dal.RecordRef.Consent)
+        {
+            Navigation.NavigateTo($"consents/{Id}", replace: true);
+            return;
+        }
         if (!Mcm.CaseManager.Dal.RecordRef.IsTeamKind(Kind))
         {
             loadError = "There is no such page.";

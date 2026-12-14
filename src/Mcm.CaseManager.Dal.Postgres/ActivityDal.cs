@@ -51,6 +51,12 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         ArgumentNullException.ThrowIfNull(activity);
         await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT CASE WHEN @InquiryId::uuid IS NOT NULL THEN mcm.can_edit_inquiry(@userId, @InquiryId)
+                            ELSE mcm.can_edit_case(@userId, @CaseId) END
+                """, new { activity.InquiryId, activity.CaseId, userId = s.UserId }, ct)))
+            throw new RecordNotFoundException("You can't add activities to this record.");
+        await EnsureConsentAsync(s, activity.CaseId, activity.TypeId, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.activity (inquiry_id, case_id, type_id, occurred_at, duration_minutes, participants,
                                       narrative, next_steps, information_source, recorded_by)
@@ -69,6 +75,13 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         ArgumentNullException.ThrowIfNull(activity);
         await using var s = await sessions.BeginAsync(ct);
+        // Changing an activity to a type that needs consent is checked like a new one; an
+        // activity recorded under a form withdrawn since stays as it was (CASE-28).
+        var stored = await s.Connection.QuerySingleOrDefaultAsync<StoredRow>(s.Command(
+            "SELECT case_id AS \"CaseId\", type_id AS \"TypeId\" FROM mcm.activity WHERE id = @Id AND mcm.can_edit_activity(@userId, id)",
+            new { activity.Id, userId = s.UserId }, ct));
+        if (stored is not null && stored.TypeId != activity.TypeId)
+            await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
         // The inquiry or case an activity belongs to never changes.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.activity
@@ -126,7 +139,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
             SELECT id AS "Id", name AS "Name", NULL::text AS "Code" FROM mcm.activity_type
-             WHERE NOT retired ORDER BY sort_order, name
+             -- For inquiries: a type that needs signed consent is recorded only on a case (CASE-28).
+             WHERE NOT retired AND consent_service_id IS NULL ORDER BY sort_order, name
             """, null, ct));
         await s.CommitAsync(ct);
         return [.. rows];
@@ -169,6 +183,49 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public string? TypeName { get; set; }
         public long Version { get; set; }
     }
+
+    /// <summary>
+    /// An activity whose type belongs to a service needing consent (search assistance) is
+    /// recorded only on a case with a current signed consent form covering it (CASE-28). A
+    /// service the Administrator has retired no longer needs consent.
+    /// </summary>
+    private static async Task EnsureConsentAsync(DbSession s, Guid? caseId, Guid typeId, CancellationToken ct)
+    {
+        var service = await s.Connection.QuerySingleOrDefaultAsync<ServiceRow>(s.Command("""
+            SELECT cs.id AS "Id", cs.name AS "Name"
+              FROM mcm.activity_type t
+              JOIN mcm.consent_service cs ON cs.id = t.consent_service_id AND NOT cs.retired
+             WHERE t.id = @typeId
+            """, new { typeId }, ct));
+        if (service is null)
+            return;
+        // The covering forms are held until this transaction ends, so a withdrawal waits for it
+        // (and one that commits first is seen: withdrawn_at is checked on the locked row).
+        var covered = caseId is not null && (await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT k.id FROM mcm.consent k
+              JOIN mcm.consent_covered_service x ON x.consent_id = k.id AND x.service_id = @serviceId
+             WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND mcm.consent_is_current(k.id)
+               FOR SHARE OF k
+            """, new { caseId, serviceId = service.Id }, ct))).Any();
+        if (covered)
+            return;
+        throw new ChangeRefusedException(caseId is null
+            ? $"{service.Name} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
+            : $"No signed consent form covering {service.Name.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
+    }
+
+    private sealed class ServiceRow
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredRow
+    {
+        public Guid? CaseId { get; set; }
+        public Guid TypeId { get; set; }
+    }
+
 
     private sealed class InsertRow
     {

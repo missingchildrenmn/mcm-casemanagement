@@ -115,13 +115,19 @@ same age), phone or email.
 sibling of, partner of, ...), notes. Standing relationships between people, independent of
 any case.
 
-**consent**: a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
-case, subject (person), signed by (person), relationship or authority (parent, guardian,
-conservatorship, power of attorney, court order, other), signed on, recorded by, verified by,
-verified at, withdrawn at, withdrawal notes. A copy of the signed form, and for an adult the
-legal documents behind the signer's authority, are documents linked to it (CASE-20). It has no
-expiry. **consent_service** lists the services it covers (one row per service). Most services
-need no consent; see `publicity`.
+**consent** (built in 0019): a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
+case, subject (one of the case's subjects), signed by (another person on the case), relationship or
+authority (parent, guardianship, conservatorship, power of attorney, court order, other, with a
+note for other), signed on, notes, recorded by, verified by, verified at, withdrawn at, withdrawn
+by, withdrawal note. Never deleted. A copy of the signed form, and for an adult the legal
+documents behind the signer's authority, are documents linked to it through the record-file
+columns (`team_kind` 'consent', so a file on a form stays only there; seen with the case, added by
+whoever may change the case until the form is withdrawn) (CASE-20). It has no expiry.
+**consent_covered_service** lists the services it covers (one row per service). Changing who it
+is for, who signed it or their authority clears the check. `mcm.subject_is_adult` works out
+adult or minor in SQL with the same rule as the business layer (CASE-18);
+`mcm.consent_is_current` and `mcm.case_has_consent(case, service)` hold the CASE-28 rule. Most
+services need no consent; see `publicity`.
 
 **missing_person_profile**: case and person (one per subject of a case, since last seen and the
 circumstances belong to one disappearance), height, weight, build, hair, eyes, distinguishing
@@ -389,11 +395,13 @@ release, shared public information, other), where it ran, started at, ended at (
 approved at, source (for shared public information: link or copy), notes; copies are documents
 (CASE-19, CASE-29).
 
-**service_needing_consent** (CASE-27): admin-maintained list, seeded with search assistance,
-flyers and posters, alerts, and social media. Activity types and publicity types each have an
+**consent_service** (CASE-27, built in 0019): admin-maintained list, seeded with search assistance,
+flyers and posters, alerts, and social media. Activity types (`consent_service_id`; a "Search
+assistance" activity type is seeded with it) and publicity types each have an
 optional link to one of these services. Approving or completing a `publicity` row, or saving
-an `activity`, whose type names a service checks in the business layer for a current
-(`withdrawn_at` empty) `consent` on the case whose `consent_service` rows include that service
+an `activity`, whose type names a service checks in the data layer for a current
+(`withdrawn_at` empty) `consent` on the case whose `consent_covered_service` rows include that service (an activity
+changed to such a type is checked too; one on an inquiry is refused)
 (CASE-28). For an adult subject (CASE-18) the consent also needs a legal authority
 (conservatorship, power of attorney, guardianship, court order or other), at least one linked
 legal document, and `verified_by` set (CASE-20).

@@ -62,10 +62,20 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
 
     public partial bool CanReopen { get; private set; }
 
+    /// <summary>The signed consent forms (PER-9), current first.</summary>
+    public partial ConsentList Consents { get; private set; }
+
+    /// <summary>A current signed consent form is on file (CASE-28).</summary>
+    public partial bool HasCurrentConsent { get; private set; }
+
+    /// <summary>An adult subject has no current form of their own on file (CASE-21).</summary>
+    public partial bool AdultNeedsConsent { get; private set; }
+
+    /// <summary>The services no current form covers, by name, separated by commas (CASE-28); empty when all are covered.</summary>
+    public partial string ServicesWithoutConsent { get; private set; }
+
     public bool IsOpen => Status == "open";
 
-    /// <summary>Whether a subject is an adult, for the consent notice (CASE-21).</summary>
-    public bool HasAdultSubject => Participants.Subjects.Any(p => p.AgeGroup == AgeGroups.Adult);
 
     protected override void AddBusinessRules()
     {
@@ -88,7 +98,8 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         [Inject] IChildDataPortal<CaseStatusHistoryList> historyPortal, [Inject] IChildDataPortal<CaseParticipantList> participantsPortal,
         [Inject] IChildDataPortal<ExternalReferenceList> referencesPortal, [Inject] ICaseStatusDal statusDal,
         [Inject] IChildDataPortal<CaseTagList> tagsPortal, [Inject] IChildDataPortal<CategoryChangeList> changesPortal,
-        [Inject] IChildDataPortal<ClosureRequestList> requestsPortal)
+        [Inject] IChildDataPortal<ClosureRequestList> requestsPortal, [Inject] IConsentDal consentDal,
+        [Inject] IChildDataPortal<ConsentList> consentsPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(id);
@@ -112,6 +123,11 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         LoadProperty(ClosureNeedsApprovalProperty, status.ClosureNeedsApproval);
         LoadProperty(CanDecideClosureProperty, status.CanDecide);
         LoadProperty(CanReopenProperty, status.CanReopen);
+        var consents = await consentDal.ListAsync(id) ?? throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
+        LoadProperty(ConsentsProperty, await consentsPortal.FetchChildAsync(consents.Consents));
+        LoadProperty(HasCurrentConsentProperty, consents.HasCurrent);
+        LoadProperty(AdultNeedsConsentProperty, consents.AdultNeedsConsent);
+        LoadProperty(ServicesWithoutConsentProperty, string.Join(", ", consents.ServicesWithoutConsent));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
         // The participants' names show too: it shows in each person's access report.
         if (participants.Count > 0)
