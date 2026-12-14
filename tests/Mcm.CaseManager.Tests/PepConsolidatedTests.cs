@@ -76,6 +76,46 @@ public sealed class PepConsolidatedTests
     }
 
     [TestMethod]
+    public async Task AHighlightOnAnItemADirectorCantSeeIsHiddenFromThem()
+    {
+        var (director, _, pep) = await DesignatedAsync();
+        var caseId = (await ScalarCaseAsync(pep));
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep);
+            var part = file.Items.Single(i => i.Kind == PepItemKinds.Participation);
+            _ = await host.GetDataPortal<PepHighlightCommand>().PortalExecuteAsync(pep, PepItemKinds.Participation, part.Id, (string?)"Synthetic: drove the family");
+        }
+        // Another Director who takes part in that case can't see it (TEAM-11), nor its highlight.
+        var other = await TestData.CreateUserAsync("director");
+        var own = await TestData.CreatePersonAsync("Quinn", Unique("Own"));
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @own WHERE id = @other", new { own, other }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseId, @own, 'reporting_party')", new { caseId, own }));
+            await s.CommitAsync();
+        }
+        Guid highlightId;
+        await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            highlightId = await conn.ExecuteScalarAsync<Guid>("SELECT id FROM mcm.pep_highlight WHERE person_id = @pep", new { pep });
+        await using (var host = HostFor(await SignInAsync(other)))
+        {
+            var file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep);
+            Assert.IsFalse(file.Items.Any(i => i.CaseId == caseId));
+            Assert.AreEqual(0, file.LostHighlights.Count, "Hidden, not 'gone from the file'.");
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<PepHighlightCommand>().PortalExecuteAsync(pep, highlightId));
+        }
+    }
+
+    private static async Task<Guid> ScalarCaseAsync(Guid person)
+    {
+        await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        return await conn.ExecuteScalarAsync<Guid>("SELECT case_id FROM mcm.case_participant WHERE person_id = @person LIMIT 1", new { person });
+    }
+
+    [TestMethod]
     public async Task AHighlightFollowsAPartAMergeFolds()
     {
         var (director, lead, pep) = await DesignatedAsync();

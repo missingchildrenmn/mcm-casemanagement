@@ -58,6 +58,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              -- shared today may have been Directors only when an earlier version was written (PEP-14).
              AND (x.table_name NOT IN ('mcm.pep', 'mcm.pep_record', 'mcm.pep_note', 'mcm.pep_summary', 'mcm.pep_highlight')
                   OR (mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
+             AND (x.table_name <> 'mcm.pep_highlight'
+                  OR mcm.can_see_pep_item(@userId, x.new_values ->> 'item_kind', (x.new_values ->> 'item_id')::uuid))
              -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
              AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))
           """;

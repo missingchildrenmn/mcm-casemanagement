@@ -71,7 +71,7 @@ else
                         @Item(i)
                         @if (i.HighlightComment is not null)
                         {
-                            <div class="small fst-italic">@i.HighlightComment</div>
+                            <div class="small fst-italic person-notes">@i.HighlightComment</div>
                         }
                     </li>
                 }
@@ -122,14 +122,14 @@ else
                             }
                             @if (i.HighlightComment is not null)
                             {
-                                <div class="small fst-italic">@i.HighlightComment</div>
+                                <div class="small fst-italic person-notes">@i.HighlightComment</div>
                             }
                             @if (marking == (i.Kind, i.Id))
                             {
                                 <div class="border rounded p-2 mt-1 pep-mark-form">
                                     <label class="form-label small" for="pep-mark-comment">Why it matters (optional)</label>
-                                    <input id="pep-mark-comment" class="form-control form-control-sm mb-2" maxlength="@PepItemKinds.CommentLength"
-                                           @bind="comment" @bind:event="oninput" />
+                                    <textarea id="pep-mark-comment" class="form-control form-control-sm mb-2" rows="2" maxlength="@PepItemKinds.CommentLength"
+                                              @bind="comment" @bind:event="oninput"></textarea>
                                     <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => MarkAsync(i)">Save</button>
                                     <button type="button" class="btn btn-link btn-sm" @onclick="() => marking = null">Cancel</button>
                                 </div>

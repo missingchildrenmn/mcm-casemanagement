@@ -25,7 +25,8 @@ public static class PepItemKinds
     public const string Activity = "activity";
     public const string Document = "document";
     public static readonly IReadOnlyList<string> All = [Participation, Finding, Inquiry, Activity, Document];
-    public const int CommentLength = 1000;
+    /// <summary>The column's limit, so a comment merges joined (PER-6) can still be edited.</summary>
+    public const int CommentLength = 10000;
 }
 
 public sealed record PepConsolidatedData(

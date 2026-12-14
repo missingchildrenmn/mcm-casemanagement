@@ -7,6 +7,27 @@
 -- their findings. A merge (PER-6) moves every link to the kept record, so merged records' items are
 -- found too.
 
+-- Whether p_user may see an item of the consolidated file: a highlight on one they can't see (a
+-- case they take part in, TEAM-11; a protected tip's source, TIP-2) is hidden from them with it.
+-- An item that no longer exists hides nothing more than its highlight's comment: shown.
+CREATE FUNCTION mcm.can_see_pep_item(p_user uuid, p_kind text, p_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog
+SET jit = off
+AS $$
+    SELECT coalesce(CASE p_kind
+               WHEN 'case_participant' THEN (SELECT mcm.can_see_case(p_user, cp.case_id) FROM mcm.case_participant cp WHERE cp.id = p_id)
+               WHEN 'background_finding' THEN (SELECT mcm.can_see_case(p_user, f.case_id) FROM mcm.background_finding f WHERE f.id = p_id)
+               WHEN 'inquiry' THEN (SELECT mcm.can_see_inquiry(p_user, i.id)
+                                           AND (NOT EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected)
+                                                OR mcm.can_see_tip_source(p_user, i.id))
+                                      FROM mcm.inquiry i WHERE i.id = p_id)
+               WHEN 'activity' THEN (SELECT mcm.can_see_activity(p_user, a.id) FROM mcm.activity a WHERE a.id = p_id)
+               WHEN 'document' THEN (SELECT mcm.can_see_document(p_user, d.id) FROM mcm.document d WHERE d.id = p_id)
+           END, true)
+$$;
+
 -- PEP-13: an item a Director marks as a highlight, so it stands out; with a comment. Material
 -- drawn from cases, so for the Directors only (PEP-14). Unmarking removes the row (the change log
 -- keeps it).
@@ -15,7 +36,6 @@ CREATE TABLE mcm.pep_highlight (
     person_id   uuid NOT NULL REFERENCES mcm.person (id),
     item_kind   text NOT NULL CHECK (item_kind IN ('case_participant', 'background_finding', 'inquiry', 'activity', 'document')),
     item_id     uuid NOT NULL,
-    -- Written up to 1000 characters; room for merges to join several without cutting any.
     comment     text CHECK (char_length(comment) <= 10000),
     marked_by   uuid NOT NULL REFERENCES mcm.app_user (id),
     marked_at   timestamptz NOT NULL DEFAULT now(),

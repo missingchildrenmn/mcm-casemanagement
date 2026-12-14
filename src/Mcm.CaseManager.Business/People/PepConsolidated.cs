@@ -174,7 +174,8 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_file",
             RecordIds: [data.PersonId, .. data.Items.Select(i => i.Id),
                 .. data.Items.Where(i => i.CaseId is not null).Select(i => i.CaseId!.Value),
-                .. data.Items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value)],
+                .. data.Items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value),
+                .. data.LostHighlights.Select(l => l.HighlightId)],
             Detail: "consolidated"));
         await session.CommitAsync();
     }

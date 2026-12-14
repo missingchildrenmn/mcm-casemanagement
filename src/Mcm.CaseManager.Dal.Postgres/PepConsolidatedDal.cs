@@ -11,7 +11,8 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
 {
     private const string MaySql = "SELECT mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @personId)";
 
-    // Every item that belongs on the file; marking a highlight checks the item against the same query.
+    // Every item that belongs on the file and that the user may see (with @all, every item whether
+    // or not, to tell a highlight whose item left the file). Marking checks the item against it.
     private const string ItemsSql = """
         WITH items AS (
             SELECT 'case_participant' AS kind, cp.id, cp.created_at AS at, c.id AS case_id, c.number AS case_number,
@@ -21,7 +22,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
                              nullif(btrim(cp.notes), '')) AS detail,
                    false AS unconfirmed
               FROM mcm.case_participant cp JOIN mcm.case_file c ON c.id = cp.case_id
-             WHERE cp.person_id = @personId AND mcm.can_see_case(@userId, c.id)
+             WHERE cp.person_id = @personId AND (@all OR mcm.can_see_case(@userId, c.id))
             UNION ALL
             SELECT 'background_finding', f.id, coalesce(f.record_date, f.checked_on)::timestamptz, c.id, c.number, NULL, NULL, f.record_type,
                    concat_ws(' · ', nullif(f.jurisdiction, ''), nullif(f.record_number, ''), nullif(f.description, ''),
@@ -30,16 +31,16 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
               FROM mcm.background_finding f
               JOIN mcm.case_participant cp ON cp.id = f.case_participant_id
               JOIN mcm.case_file c ON c.id = f.case_id
-             WHERE cp.person_id = @personId AND mcm.can_see_case(@userId, c.id)
+             WHERE cp.person_id = @personId AND (@all OR mcm.can_see_case(@userId, c.id))
             UNION ALL
             SELECT 'inquiry', i.id, i.received_at, NULL, NULL, i.id, i.number, t.name,
                    string_agg(DISTINCT l.role, ',' ORDER BY l.role), false
               FROM mcm.person_links(@personId) l
               JOIN mcm.inquiry i ON i.id = l.inquiry_id
               JOIN mcm.inquiry_type t ON t.id = i.type_id
-             WHERE mcm.can_see_inquiry(@userId, i.id)
+             WHERE (@all OR mcm.can_see_inquiry(@userId, i.id))
                -- The source of a protected tip only for those who may know it (TIP-2).
-               AND (l.role <> 'caller' OR NOT l.protected OR mcm.can_see_tip_source(@userId, i.id))
+               AND (@all OR l.role <> 'caller' OR NOT l.protected OR mcm.can_see_tip_source(@userId, i.id))
              GROUP BY i.id, i.received_at, i.number, t.name
             UNION ALL
             SELECT 'activity', a.id, a.occurred_at, c.id, c.number, i.id, i.number, at.name,
@@ -50,7 +51,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
               JOIN mcm.activity_type at ON at.id = a.type_id
               LEFT JOIN mcm.case_file c ON c.id = a.case_id
               LEFT JOIN mcm.inquiry i ON i.id = a.inquiry_id
-             WHERE @personId IN (a.interpreter_person_id, a.agency_person_id) AND mcm.can_see_activity(@userId, a.id)
+             WHERE @personId IN (a.interpreter_person_id, a.agency_person_id) AND (@all OR mcm.can_see_activity(@userId, a.id))
             UNION ALL
             SELECT 'document', d.id, coalesce(d.document_date::timestamptz, d.uploaded_at), f.case_id, c.number, NULL, NULL, d.file_name,
                    concat_ws(' · ', CASE WHEN f.id IS NOT NULL THEN 'on a background finding' END, nullif(btrim(d.description), '')),
@@ -60,7 +61,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
               LEFT JOIN mcm.background_finding f ON l.team_kind = 'finding' AND f.id = l.team_record_id
               LEFT JOIN mcm.case_participant cp ON cp.id = f.case_participant_id
               LEFT JOIN mcm.case_file c ON c.id = f.case_id
-             WHERE (l.person_id = @personId OR cp.person_id = @personId) AND mcm.can_see_document(@userId, d.id)
+             WHERE (l.person_id = @personId OR cp.person_id = @personId) AND (@all OR mcm.can_see_document(@userId, d.id))
         )
         SELECT x.kind AS "Kind", x.id AS "Id", x.at AS "At", x.case_id AS "CaseId", x.case_number AS "CaseNumber",
                x.inquiry_id AS "InquiryId", x.inquiry_number AS "InquiryNumber", x.title AS "Title",
@@ -90,7 +91,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
     public async Task<PepConsolidatedData?> GetAsync(Guid personId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
-        var args = new { personId, userId = s.UserId };
+        var args = new { personId, userId = s.UserId, all = false };
         var head = await s.Connection.QuerySingleOrDefaultAsync<HeadRow>(s.Command("""
             SELECT coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)') AS "Name",
                    p.birth_date AS "BirthDate", p.birth_year AS "BirthYear"
@@ -109,7 +110,9 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
             SELECT h.id AS "HighlightId", h.item_kind AS "Kind", h.comment AS "Comment", h.marked_at AS "MarkedAt"
               FROM mcm.pep_highlight h
              WHERE h.person_id = @personId
-               AND NOT EXISTS (SELECT 1 FROM ({ItemsSql}) x WHERE x."Kind" = h.item_kind AND x."Id" = h.item_id)
+               -- Gone from the file for anyone (not merely hidden from this user), and nothing this user may not see.
+               AND NOT EXISTS (SELECT 1 FROM ({ItemsSql.Replace("@all", "true", StringComparison.Ordinal)}) x WHERE x."Kind" = h.item_kind AND x."Id" = h.item_id)
+               AND mcm.can_see_pep_item(@userId, h.item_kind, h.item_id)
              ORDER BY h.marked_at
             """, args, ct));
         await s.CommitAsync(ct);
@@ -131,13 +134,13 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
         await EnsureMayAsync(s, personId, ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
                 SELECT EXISTS (SELECT 1 FROM ({ItemsSql}) x WHERE x."Kind" = @itemKind AND x."Id" = @itemId)
-                """, new { personId, userId = s.UserId, itemKind, itemId }, ct)))
+                """, new { personId, userId = s.UserId, itemKind, itemId, all = false }, ct)))
             throw new ChangeRefusedException("That isn't on this person's file.");
         var id = await s.Connection.QuerySingleOrDefaultAsync<Guid?>(s.Command("""
-            UPDATE mcm.pep_highlight SET comment = @comment
+            UPDATE mcm.pep_highlight SET comment = @comment, marked_by = @userId, marked_at = now()
              WHERE person_id = @personId AND item_kind = @itemKind AND item_id = @itemId
             RETURNING id
-            """, new { personId, itemKind, itemId, comment }, ct))
+            """, new { personId, itemKind, itemId, comment, userId = s.UserId }, ct))
             ?? await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
                 INSERT INTO mcm.pep_highlight (person_id, item_kind, item_id, comment, marked_by)
                 VALUES (@personId, @itemKind, @itemId, @comment, @userId)
@@ -151,8 +154,11 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
     {
         await using var s = await sessions.BeginAsync(ct);
         await EnsureMayAsync(s, personId, ct);
-        if (await s.Connection.ExecuteAsync(s.Command(
-                "DELETE FROM mcm.pep_highlight WHERE id = @highlightId AND person_id = @personId", new { highlightId, personId }, ct)) == 0)
+        // Never a highlight on an item this Director may not see.
+        if (await s.Connection.ExecuteAsync(s.Command("""
+                DELETE FROM mcm.pep_highlight
+                 WHERE id = @highlightId AND person_id = @personId AND mcm.can_see_pep_item(@userId, item_kind, item_id)
+                """, new { highlightId, personId, userId = s.UserId }, ct)) == 0)
             throw new RecordNotFoundException("That highlight isn't on this file.");
         await s.CommitAsync(ct);
     }
