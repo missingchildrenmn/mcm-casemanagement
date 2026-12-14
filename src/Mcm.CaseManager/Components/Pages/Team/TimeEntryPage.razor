@@ -15,7 +15,7 @@
 
 @if (loadError is not null)
 {
-    <h1>Log time</h1>
+    <h1>@(EntryId is null ? "Log time" : "Volunteer time")</h1>
     <div class="alert alert-warning">@loadError</div>
     <a href="@BackUrl">Back</a>
 }
