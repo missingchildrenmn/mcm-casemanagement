@@ -470,6 +470,11 @@ Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_c
 (DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
 are decided from the file name; program and script files are refused (DOC-5 in part).
 
+A document is visible to anyone who can see any one of its links, so adding a link can widen
+who sees it. Linking a sensitive document, or one already linked to a case or a
+source-protected tip, to another record needs a Director. Beyond that, the classification is
+a label for now; any other effect is decided with case-level access in a later stage.
+
 **document**: id, file name, content type, size, SHA-256, description, source, date of
 the document, uploaded by, uploaded at.
 

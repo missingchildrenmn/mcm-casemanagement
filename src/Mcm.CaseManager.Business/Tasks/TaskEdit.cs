@@ -105,11 +105,15 @@ public partial class TaskEdit : BusinessBase<TaskEdit>
 
     /// <summary>A new task on a record the user may see (person, inquiry or case).</summary>
     [Create]
-    private async Task CreateForRecord(string recordKind, Guid recordId, [Inject] IUserContext user, [Inject] ITaskDal dal)
+    private async Task CreateForRecord(string recordKind, Guid recordId, [Inject] IUserContext user, [Inject] ITaskDal dal,
+            [Inject] IAuditDal audit)
     {
         var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
         var label = await dal.GetRecordLabelAsync(record)
             ?? throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
+        // The new-task screen shows the record's name or number.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
+            CaseId: record.CaseId, Detail: "new task"));
         LoadDefaults(user);
         LoadProperty(RecordKindProperty, record.Kind);
         LoadProperty(RecordIdProperty, record.Id);

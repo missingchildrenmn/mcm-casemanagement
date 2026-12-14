@@ -122,8 +122,28 @@ public sealed class TaskTests
     }
 
     [TestMethod]
-    public async Task ATaskOnARecordYouCantSeeIsRefused()
+    public async Task ATaskOnACaseGoesOnlyToSomeoneWhoCanSeeTheCase()
     {
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var unassigned = await TestData.CreateUserAsync("intake");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, worker);
+        await using var host = HostFor(await SignInAsync(worker));
+        var task = await host.GetDataPortal<TaskEdit>().PortalCreateForRecordAsync(RecordRef.Case, caseId);
+        task.Title = "Synthetic case follow-up";
+        task.OwnerUserId = unassigned;
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => task.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+
+        task.OwnerUserId = worker;
+        var saved = await task.SaveAsync();
+        saved.OwnerUserId = unassigned;
+        ex = await Assert.ThrowsAsync<DataPortalException>(() => saved.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+    }
+
+    [TestMethod]
+    public async Task ATaskOnARecordYouCantSeeIsRefused()    {
         var intake = await TestData.CreateUserAsync("intake");
         var caseId = await TestData.CreateCaseAsync();
         await using var host = HostFor(await SignInAsync(intake));

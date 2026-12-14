@@ -103,12 +103,15 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
     /// <summary>A new document on a record the user may see (person, inquiry or case).</summary>
     [Create]
     private async Task Create(string recordKind, Guid recordId, [Inject] ITaskDal records, [Inject] IDocumentDal documents,
-        [Inject] IChildDataPortal<DocumentLinkList> linksPortal)
+        [Inject] IChildDataPortal<DocumentLinkList> linksPortal, [Inject] IAuditDal audit)
     {
         LoadProperty(MaxUploadBytesProperty, await documents.GetMaxUploadBytesAsync());
         var record = new RecordRef(TaskValues.CheckKind(recordKind), recordId);
         var label = await records.GetRecordLabelAsync(record)
             ?? throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
+        // The upload screen shows the record's name or number.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: record.Kind, RecordIds: [record.Id],
+            CaseId: record.CaseId, Detail: "new file"));
         LoadProperty(NewLinkKindProperty, record.Kind);
         LoadProperty(NewLinkIdProperty, record.Id);
         LoadProperty(NewLinkLabelProperty, label);

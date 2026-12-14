@@ -42,7 +42,7 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         ArgumentNullException.ThrowIfNull(task);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureRecordVisibleAsync(s, task.Record, ct);
-        await EnsureOwnerAsync(s, task.OwnerUserId, ct);
+        await EnsureOwnerAsync(s, task.OwnerUserId, task.Record, ct);
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.task (title, notes, owner_user_id, due_on, priority, status, person_id, inquiry_id, case_id,
                                   created_by_user, completed_at, completed_by, completion_note)
@@ -60,10 +60,12 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         ArgumentNullException.ThrowIfNull(task);
         await using var s = await sessions.BeginAsync(ct);
         // Only a new owner is checked, so a task of someone who has left can still be finished.
-        var currentOwner = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
-            "SELECT owner_user_id FROM mcm.task WHERE id = @Id", new { task.Id }, ct));
-        if (currentOwner != task.OwnerUserId)
-            await EnsureOwnerAsync(s, task.OwnerUserId, ct);
+        var current = await s.Connection.QuerySingleOrDefaultAsync<OwnerRow>(s.Command("""
+            SELECT owner_user_id AS "OwnerUserId", person_id AS "PersonId", inquiry_id AS "InquiryId", case_id AS "CaseId"
+              FROM mcm.task WHERE id = @Id
+            """, new { task.Id }, ct));
+        if (current is not null && current.OwnerUserId != task.OwnerUserId)
+            await EnsureOwnerAsync(s, task.OwnerUserId, RecordRef.From(current.PersonId, current.InquiryId, current.CaseId), ct);
         // The linked record never changes. Completion is stamped when the status leaves "open"
         // and cleared when it goes back.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
@@ -140,12 +142,27 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
             throw new RecordNotFoundException("That record doesn't exist, or you can't see it.");
     }
 
-    /// <summary>A task can be given only to an active user who works with records.</summary>
-    private static async Task EnsureOwnerAsync(DbSession s, Guid ownerId, CancellationToken ct)
+    /// <summary>
+    /// A task can be given only to an active user who works with records and, for a task on a
+    /// record, who can see that record (otherwise the task would vanish from their list).
+    /// </summary>
+    private static async Task EnsureOwnerAsync(DbSession s, Guid ownerId, RecordRef? record, CancellationToken ct)
     {
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT mcm.user_has_role(@ownerId, 'intake')", new { ownerId }, ct)))
             throw new ChangeRefusedException("A task can only be given to someone on the intake team, a case worker or a Director.");
+        if (record is not null && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_see_link(@ownerId, @PersonId, @InquiryId, @CaseId)",
+                new { ownerId, record.PersonId, record.InquiryId, record.CaseId }, ct)))
+            throw new ChangeRefusedException("That person can't see this record, so the task can't be given to them.");
+    }
+
+    private sealed class OwnerRow
+    {
+        public Guid OwnerUserId { get; set; }
+        public Guid? PersonId { get; set; }
+        public Guid? InquiryId { get; set; }
+        public Guid? CaseId { get; set; }
     }
 
     internal static DateOnly? Date(DateTime? value) => value is { } d ? DateOnly.FromDateTime(d) : null;

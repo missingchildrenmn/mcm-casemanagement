@@ -288,4 +288,65 @@ public sealed class DocumentTests
         Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>(
             "SELECT count(*) FROM audit.access_log WHERE action = 'view-file' AND @documentId = ANY(record_ids)", new { documentId }));
     }
+
+    /// <summary>A case file would reach everyone who can see the new record, so only a Director may link it elsewhere.</summary>
+    [TestMethod]
+    public async Task OnlyADirectorCanLinkACaseFileElsewhere()
+    {
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        var person = await TestData.CreatePersonAsync("Teodora", "Vasquez-Lind");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, worker);
+        Guid documentId;
+        await using (var host = HostFor(await SignInAsync(worker)))
+        {
+            documentId = (await UploadAsync(host, worker, RecordRef.Case, caseId, "case-notes.pdf", [5, 6])).Id;
+            var ex = await Assert.ThrowsAsync<DataPortalException>(
+                () => host.GetDataPortal<DocumentLinkCommand>().PortalExecuteAsync(documentId, RecordRef.Person, person, true));
+            Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+        }
+        await using var directorHost = HostFor(await SignInAsync(director));
+        await directorHost.GetDataPortal<DocumentLinkCommand>().PortalExecuteAsync(documentId, RecordRef.Person, person, true);
+        var onPerson = await directorHost.GetDataPortal<DocumentList>().PortalFetchAsync(RecordRef.Person, person);
+        Assert.AreEqual(documentId, onPerson.Single().Id);
+    }
+
+    /// <summary>A browser upload (a stream that can't seek) is taken in before the transaction starts.</summary>
+    [TestMethod]
+    public async Task ABrowserStyleStreamIsStoredExactly()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var inquiryId = await NewInquiryAsync(host);
+        var bytes = RandomNumberGenerator.GetBytes(1_300_000);
+        var document = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
+        var token = Guid.NewGuid();
+        document.AttachFile(token, "scan.jpg", bytes.Length);
+        Uploads.Register(token, intake, new ForwardOnlyStream(bytes), bytes.Length);
+        var saved = await document.SaveAsync();
+        Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(bytes)), saved.Sha256);
+
+        var tooLong = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
+        token = Guid.NewGuid();
+        tooLong.AttachFile(token, "scan2.jpg", 100);
+        Uploads.Register(token, intake, new ForwardOnlyStream(new byte[150]), 100);
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => tooLong.SaveAsync());
+        Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+    }
+
+    private sealed class ForwardOnlyStream(byte[] bytes) : Stream
+    {
+        private readonly MemoryStream inner = new(bytes);
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, Math.Min(count, 7000));
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

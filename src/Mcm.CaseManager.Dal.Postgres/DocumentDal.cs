@@ -49,11 +49,17 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(link);
         ArgumentNullException.ThrowIfNull(content);
-        await using var s = await sessions.BeginAsync(ct);
-        await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
         var max = await GetMaxUploadBytesAsync(ct);
         if (length > max)
             throw new ChangeRefusedException($"This file is larger than the limit of {max / (1024 * 1024)} MB.");
+
+        // A browser upload arrives slowly; take it into a temporary file (deleted when closed)
+        // first, so no transaction is held open while it comes in.
+        await using var buffered = content.CanSeek ? null : await BufferAsync(content, length, ct);
+        var source = buffered ?? content;
+
+        await using var s = await sessions.BeginAsync(ct);
+        await TaskDal.EnsureRecordVisibleAsync(s, link, ct);
 
         var row = await s.Connection.QuerySingleAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.document (file_name, content_type, size_bytes, description, source, document_date,
@@ -61,7 +67,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
             VALUES (@FileName, @ContentType, @length, @Description, @Source, @DocumentDate::date, @Classification, @userId)
             RETURNING id AS "Id", uploaded_at AS "UploadedAt"
             """, Args(document, s.UserId, length), ct));
-        var (sha256, size) = await store.PutAsync(row.Id, content, length, ct);
+        var (sha256, size) = await store.PutAsync(row.Id, source, length, ct);
         var version = await s.Connection.ExecuteScalarAsync<long>(s.Command("""
             UPDATE mcm.document SET sha256 = @sha256, size_bytes = @size WHERE id = @id
             RETURNING xmin::text::bigint
@@ -103,6 +109,21 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         await using var s = await sessions.BeginAsync(ct);
         await EnsureEditableAsync(s, documentId, ct);
         await TaskDal.EnsureRecordVisibleAsync(s, record, ct);
+        // A new link shows the file to everyone who can see that record. For a sensitive file, or
+        // one from a case or a source-protected tip, that may be many more people, so only a
+        // Director may do it.
+        var restricted = await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+            SELECT d.classification = 'sensitive'
+                   OR EXISTS (SELECT 1 FROM mcm.document_link l
+                               WHERE l.document_id = d.id
+                                 AND (l.case_id IS NOT NULL
+                                      OR EXISTS (SELECT 1 FROM mcm.inquiry_tip t
+                                                  WHERE t.inquiry_id = l.inquiry_id AND t.source_protected)))
+              FROM mcm.document d WHERE d.id = @documentId
+            """, new { documentId }, ct));
+        if (restricted && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("This file is sensitive or comes from a case or a protected tip. Only a Director can link it to another record.");
         await s.Connection.ExecuteAsync(s.Command("""
             INSERT INTO mcm.document_link (document_id, person_id, inquiry_id, case_id, linked_by)
             VALUES (@documentId, @PersonId, @InquiryId, @CaseId, @userId)
@@ -176,6 +197,31 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         await s.CommitAsync(ct);
         var megabytes = long.TryParse(value, out var mb) && mb > 0 ? mb : DefaultMaxMegabytes;
         return megabytes * 1024 * 1024;
+    }
+
+    private static async Task<FileStream> BufferAsync(Stream content, long length, CancellationToken ct)
+    {
+        var file = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None,
+            81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        try
+        {
+            // One byte past the declared length is enough to tell the store the stream was too long.
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while (total <= length && (read = await content.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length + 1 - total)), ct)) > 0)
+            {
+                await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                total += read;
+            }
+            file.Position = 0;
+            return file;
+        }
+        catch
+        {
+            await file.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task EnsureEditableAsync(DbSession s, Guid documentId, CancellationToken ct)
