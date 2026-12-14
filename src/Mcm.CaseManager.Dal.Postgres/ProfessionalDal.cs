@@ -63,7 +63,9 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
                 UNION ALL
                 SELECT 'activity', a.id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date
                   FROM mcm.activity a
-                 WHERE a.interpreter_person_id = @personId AND mcm.can_see_activity(@userId, a.id))
+                 -- An interpreter, or the person a tip was passed to (TIP-3, PRO-2).
+                 WHERE (a.interpreter_person_id = @personId OR a.agency_person_id = @personId)
+                   AND mcm.can_see_activity(@userId, a.id))
             SELECT (count(DISTINCT id) FILTER (WHERE kind = 'case'))::int AS "Cases",
                    (count(*) FILTER (WHERE kind = 'referral'))::int AS "Referrals",
                    (count(*) FILTER (WHERE kind = 'activity'))::int AS "Activities",

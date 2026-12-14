@@ -17,7 +17,7 @@ public sealed class ReferralTests
     private static string Unique(string stem) => stem + Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>An organization, and a professional connected to it.</summary>
-    private static async Task<(Guid Organization, Guid Professional)> AddOrganizationAsync()
+    internal static async Task<(Guid Organization, Guid Professional)> AddOrganizationAsync()
     {
         var admin = await TestData.CreateUserAsync("administrator");
         await using var adminHost = HostFor(await SignInAsync(admin));

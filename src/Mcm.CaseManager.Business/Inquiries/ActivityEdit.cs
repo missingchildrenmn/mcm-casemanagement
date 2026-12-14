@@ -73,6 +73,34 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
     public partial string? InterpreterLanguageName { get; private set; }
     public partial string? InterpreterPersonName { get; private set; }
 
+    /// <summary>The "passed to agency" type (TIP-3), whose activities name the agency.</summary>
+    public partial Guid? AgencyTypeId { get; private set; }
+
+    public bool IsAgency => AgencyTypeId is { } agency && TypeId == agency;
+
+    [Display(Name = "Agency it was passed to")]
+    public partial string? AgencyOrganizationId { get; set; }
+
+    [Display(Name = "Person spoken to, if known")]
+    public partial string? AgencyPersonId { get; set; }
+
+    [Display(Name = "How")]
+    public partial string? AgencyMethod { get; set; }
+
+    [Display(Name = "Agency's reference number")]
+    [StringLength(200)]
+    public partial string? AgencyReference { get; set; }
+
+    /// <summary>The saved agency's and person's names, shown even if no longer offered.</summary>
+    public partial string? AgencyOrganizationName { get; private set; }
+    public partial string? AgencyPersonName { get; private set; }
+
+    /// <summary>The organizations a tip can be passed to.</summary>
+    public partial ConnectionChoiceList Agencies { get; private set; }
+
+    /// <summary>The activity is on a tip whose source is protected (TIP-2): a reminder when passing it on.</summary>
+    public partial bool SourceProtected { get; private set; }
+
     public partial long Version { get; private set; }
 
     protected override void AddBusinessRules()
@@ -85,6 +113,72 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         BusinessRules.AddRule(new OutsideInterpreterRule(InterpreterNameProperty, InterpreterUsedProperty, InterpreterPersonIdProperty));
         BusinessRules.AddRule(new Dependency(InterpreterUsedProperty, InterpreterNameProperty));
         BusinessRules.AddRule(new Dependency(InterpreterPersonIdProperty, InterpreterNameProperty));
+        BusinessRules.AddRule(new AgencyRule(AgencyOrganizationIdProperty, TypeIdProperty, AgencyTypeIdProperty));
+        BusinessRules.AddRule(new Dependency(TypeIdProperty, AgencyOrganizationIdProperty));
+        BusinessRules.AddRule(new AgencyOnlyRule(TypeIdProperty, AgencyTypeIdProperty,
+            AgencyOrganizationIdProperty, AgencyPersonIdProperty, AgencyMethodProperty, AgencyReferenceProperty));
+        BusinessRules.AddRule(new PersonOrganizationEdit.GuidChoiceRule(AgencyOrganizationIdProperty, required: false, "Choose the agency from the list."));
+        BusinessRules.AddRule(new PersonOrganizationEdit.GuidChoiceRule(AgencyPersonIdProperty, required: false, "Choose the person from the list."));
+        BusinessRules.AddRule(new OneOfRule(AgencyMethodProperty, InquiryValues.AgencyMethods, allowEmpty: true, "Choose how it was passed on."));
+    }
+
+    /// <summary>
+    /// Another kind of activity has no agency: what was entered for one is cleared when the type
+    /// changes, so a hidden field can't hold up the save (and the data layer drops it anyway).
+    /// </summary>
+    private sealed class AgencyOnlyRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _agencyType;
+        private readonly Csla.Core.IPropertyInfo[] _fields;
+
+        public AgencyOnlyRule(Csla.Core.IPropertyInfo type, Csla.Core.IPropertyInfo agencyType, params Csla.Core.IPropertyInfo[] fields)
+            : base(type)
+        {
+            _agencyType = agencyType;
+            _fields = fields;
+            InputProperties.Add(type);
+            InputProperties.Add(agencyType);
+            foreach (var field in fields)
+            {
+                InputProperties.Add(field);
+                AffectedProperties.Add(field);
+            }
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_agencyType] is Guid agency && context.InputPropertyValues[PrimaryProperty!] is Guid type && type == agency)
+                return;
+            foreach (var field in _fields)
+            {
+                if (context.InputPropertyValues[field] is not null)
+                    context.AddOutValue(field, null);
+            }
+        }
+    }
+
+    /// <summary>A tip passed to an agency names the agency (TIP-3).</summary>
+    private sealed class AgencyRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _type;
+        private readonly Csla.Core.IPropertyInfo _agencyType;
+
+        public AgencyRule(Csla.Core.IPropertyInfo organization, Csla.Core.IPropertyInfo type, Csla.Core.IPropertyInfo agencyType)
+            : base(organization)
+        {
+            _type = type;
+            _agencyType = agencyType;
+            InputProperties.Add(organization);
+            InputProperties.Add(type);
+            InputProperties.Add(agencyType);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_agencyType] is Guid agency && context.InputPropertyValues[_type] is Guid type
+                && type == agency && string.IsNullOrEmpty(context.InputPropertyValues[PrimaryProperty!] as string))
+                context.AddErrorResult("Choose the agency the tip was passed to.");
+        }
     }
 
     /// <summary>
@@ -125,18 +219,22 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
 
     /// <summary>A new activity on an inquiry.</summary>
     [Create]
-    private async Task CreateForInquiry(Guid inquiryId, [Inject] IInquiryDal inquiries)
+    private async Task CreateForInquiry(Guid inquiryId, [Inject] IInquiryDal inquiries, [Inject] IActivityDal activities,
+        [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
         var inquiry = await inquiries.GetAsync(inquiryId)
             ?? throw new RecordNotFoundException("This inquiry doesn't exist, or you can't see it.");
         LoadProperty(InquiryIdProperty, inquiry.Id);
         LoadProperty(ParentNumberProperty, inquiry.Number);
+        LoadProperty(SourceProtectedProperty, inquiry.Tip?.SourceProtected == true);
+        await LoadAgencyTypeAsync(activities, choicePortal, null);
         await StartAsync();
     }
 
     /// <summary>A new activity on a case (ACT-1); needs edit access to the case, checked again on save.</summary>
     [Create]
-    private async Task CreateForCase(string kind, Guid caseId, [Inject] ICaseDal cases)
+    private async Task CreateForCase(string kind, Guid caseId, [Inject] ICaseDal cases, [Inject] IActivityDal activities,
+        [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
         if (kind != RecordRef.Case)
             throw new ArgumentOutOfRangeException(nameof(kind));
@@ -145,7 +243,15 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
             throw new RecordNotFoundException("This case doesn't exist, or you can't add activities to it.");
         LoadProperty(CaseIdProperty, c.Id);
         LoadProperty(ParentNumberProperty, c.Number);
+        await LoadAgencyTypeAsync(activities, choicePortal, null);
         await StartAsync();
+    }
+
+    private async Task LoadAgencyTypeAsync(IActivityDal activities, IChildDataPortal<ConnectionChoiceList> choicePortal, Guid? activityId)
+    {
+        LoadProperty(AgencyTypeIdProperty,
+            (await activities.ListTypesAsync(forCase: true)).FirstOrDefault(t => t.Code == InquiryValues.ActivityPassedToAgency)?.Id);
+        LoadProperty(AgenciesProperty, await choicePortal.FetchChildAsync(await activities.ListAgencyChoicesAsync(activityId)));
     }
 
     private async Task StartAsync()
@@ -156,7 +262,8 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
     }
 
     [Fetch]
-    private async Task Fetch(Guid id, [Inject] IActivityDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
+    private async Task Fetch(Guid id, [Inject] IActivityDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(id);
@@ -187,6 +294,14 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         LoadProperty(InterpreterNameProperty, data.Interpreter?.Name);
         LoadProperty(InterpreterLanguageNameProperty, data.Interpreter?.LanguageName);
         LoadProperty(InterpreterPersonNameProperty, data.Interpreter?.PersonName);
+        LoadProperty(AgencyOrganizationIdProperty, data.Agency?.OrganizationId.ToString());
+        LoadProperty(AgencyPersonIdProperty, data.Agency?.PersonId?.ToString());
+        LoadProperty(AgencyMethodProperty, data.Agency?.Method);
+        LoadProperty(AgencyReferenceProperty, data.Agency?.Reference);
+        LoadProperty(AgencyOrganizationNameProperty, data.Agency?.OrganizationName);
+        LoadProperty(AgencyPersonNameProperty, data.Agency?.PersonName);
+        LoadProperty(SourceProtectedProperty, data.SourceProtected);
+        await LoadAgencyTypeAsync(dal, choicePortal, id);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "activity", RecordIds: [id], CaseId: data.CaseId));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
@@ -215,5 +330,33 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
                 Guid.TryParse(ReadProperty(InterpreterLanguageIdProperty), out var language) ? language : null,
                 Guid.TryParse(ReadProperty(InterpreterPersonIdProperty), out var person) ? person : null,
                 HelpRequestEdit.Clean(ReadProperty(InterpreterNameProperty)))
+            : null,
+        IsAgency && Guid.TryParse(ReadProperty(AgencyOrganizationIdProperty), out var organization)
+            ? new ActivityAgencyData(organization, Guid.TryParse(ReadProperty(AgencyPersonIdProperty), out var contact) ? contact : null,
+                HelpRequestEdit.Blank(ReadProperty(AgencyMethodProperty)), HelpRequestEdit.Clean(ReadProperty(AgencyReferenceProperty)))
             : null);
+}
+
+/// <summary>The people at an agency, as the person a tip was passed to (TIP-3); and the activity's own.</summary>
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class AgencyContactList : ReadOnlyListBase<AgencyContactList, LookupInfo>
+{
+    public IReadOnlyList<(string Value, string Display)> Choices => [.. this.Select(x => (x.Id.ToString(), x.Name))];
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+        => BusinessRules.AddRule(typeof(AgencyContactList), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
+
+    /// <param name="activityId">The activity being changed, or <see cref="Guid.Empty"/> for a new one.</param>
+    [Fetch]
+    private async Task Fetch(Guid organizationId, Guid activityId, [Inject] IActivityDal dal, [Inject] IChildDataPortal<LookupInfo> childPortal)
+    {
+        var rows = await dal.ListAgencyContactsAsync(organizationId, activityId == Guid.Empty ? null : activityId);
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
 }

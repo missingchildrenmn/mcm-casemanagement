@@ -180,6 +180,11 @@ else
     <section class="mt-4">
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <h2 class="h5 mb-0 me-auto">Activities</h2>
+            @if (q.TypeCode == InquiryValues.TypeTip)
+            {
+                @* TIP-3, TIP-11: passing the tip on is recorded on it. *@
+                <a class="btn btn-outline-primary btn-sm pass-tip" href="inquiries/@q.Id/activities/new?kind=agency">Record passing it on</a>
+            }
             <a class="btn btn-outline-primary btn-sm" href="inquiries/@q.Id/activities/new">Add an activity</a>
         </div>
         @if (activities is null || activities.Count == 0)
