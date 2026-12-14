@@ -60,7 +60,10 @@ public sealed record RecordRef(string Kind, Guid Id)
     /// <summary>An outside record on a PEP's file (PEP-3): its files are seen with it.</summary>
     public const string PepRecord = "pep_record";
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding or PepRecord;
+    /// <summary>A note on a PEP's file (PEP-12): documents not tied to a case are attached to one.</summary>
+    public const string PepNote = "pep_note";
+
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent or Publicity or Finding or PepRecord or PepNote;
 
     /// <summary>A record kept on a case whose files are seen with the case.</summary>
     public static bool IsCaseRecordKind(string? kind) => kind is Consent or Publicity or Finding;

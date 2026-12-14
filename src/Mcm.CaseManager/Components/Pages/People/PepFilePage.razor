@@ -5,6 +5,8 @@
 @inject IDataPortal<PepFile> FilePortal
 @inject IDataPortal<PepDesignationCommand> DesignatePortal
 @inject IDataPortal<PepRecordList> RecordsPortal
+@inject IDataPortal<PepNoteList> NotesPortal
+@inject IDataPortal<PepSummaryEdit> SummaryPortal
 
 @* PEP-2, PEP-6: the PEP file. Directors see all of it; case workers assigned to a linked case see
    the linked cases' numbers, categories, status and leads (never what is inside a case they
@@ -31,6 +33,58 @@ else
     <p class="text-muted small">
         Being a previously encountered person says nothing about guilt. To learn more about a case you aren't on, contact its lead.
     </p>
+
+    @* PEP-13: the summary at the top of the file. *@
+    @if (summaryError is not null)
+    {
+        <div class="alert alert-warning">@summaryError</div>
+    }
+    else if (summary is not null && (summary.Summary is not null || summary.CanChange))
+    {
+        <section class="mb-4 pep-summary">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Summary</h2>
+                @if (summary.Summary is not null && summary.Visibility == PepNoteValues.DirectorsOnly)
+                {
+                    <span class="badge text-bg-dark">Directors only</span>
+                }
+                @if (summary.CanChange && !editingSummary)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm pep-summary-edit" @onclick="StartSummary">
+                        @(string.IsNullOrEmpty(summary.Summary) ? "Write a summary…" : "Edit the summary…")
+                    </button>
+                }
+            </div>
+            @if (editingSummary)
+            {
+                <div class="border rounded p-2 pep-summary-form">
+                    <label class="form-label small" for="pep-summary-text">An overview of the person and the pattern</label>
+                    <textarea id="pep-summary-text" class="form-control mb-2" rows="6" maxlength="10000" @bind="summaryText" @bind:event="oninput"></textarea>
+                    <label class="form-label small" for="pep-summary-visibility">Who sees it</label>
+                    <select id="pep-summary-visibility" class="form-select form-select-sm mb-2" @bind="summaryVisibility">
+                        @foreach (var v in PepRecordText.Visibilities)
+                        {
+                            <option value="@v.Value">@v.Display</option>
+                        }
+                    </select>
+                    @if (summarySaveError is not null)
+                    {
+                        <div class="alert alert-warning">@summarySaveError</div>
+                    }
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="SaveSummaryAsync">@(busy ? "Saving…" : "Save")</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => editingSummary = false">Cancel</button>
+                </div>
+            }
+            else if (string.IsNullOrEmpty(summary.Summary))
+            {
+                <p class="text-muted">None yet.</p>
+            }
+            else
+            {
+                <div class="person-notes">@summary.Summary</div>
+            }
+        </section>
+    }
 
     <section class="mb-4 pep-designations">
         <h2 class="h5">Designation</h2>
@@ -161,6 +215,48 @@ else
         }
     </section>
 
+    <section class="mb-4 pep-notes">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Notes and documents</h2>
+            @if (file.Full)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="people/@Id/pep/notes/new">Add a note or document</a>
+            }
+        </div>
+        @if (notesError is not null)
+        {
+            <div class="alert alert-warning">@notesError</div>
+        }
+        else if (notes is { Count: 0 })
+        {
+            <p class="text-muted">None.</p>
+        }
+        else if (notes is not null)
+        {
+            <ul class="list-unstyled">
+                @foreach (var n in notes)
+                {
+                    <li class="mb-3 pep-note" @key="n.Id">
+                        <div>
+                            <a class="fw-semibold" href="pep-notes/@n.Id">@n.Title</a>
+                            @if (n.Visibility == PepNoteValues.DirectorsOnly)
+                            {
+                                <span class="badge text-bg-dark ms-1">Directors only</span>
+                            }
+                        </div>
+                        <div class="small text-muted">
+                            @AccessText.When(n.WrittenAt)@(n.WrittenBy is null ? "" : $" · {n.WrittenBy}")@(n.FileCount > 0 ? $" · {n.FileCount} file{(n.FileCount == 1 ? "" : "s")}" : "")
+                        </div>
+                        @if (n.Body is not null)
+                        {
+                            <div class="person-notes">@n.Body</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
     <section class="mb-4 pep-inquiries">
         <h2 class="h5">Inquiries and tips</h2>
         @if (file.Inquiries.Count == 0)
@@ -189,6 +285,14 @@ else
 
     private PepFile? file;
     private PepRecordList? records;
+    private PepNoteList? notes;
+    private string? notesError;
+    private PepSummaryEdit? summary;
+    private string? summaryError;
+    private bool editingSummary;
+    private string? summarySaveError;
+    private string? summaryText;
+    private string summaryVisibility = PepNoteValues.DirectorsOnly;
     private string? recordsError;
     private string? error;
     private string? changeError;
@@ -214,6 +318,26 @@ else
                 records = null;
                 recordsError = UiMessages.For(ex, "The outside records couldn't be loaded.");
             }
+            try
+            {
+                notes = await NotesPortal.PortalFetchAsync(Id);
+                notesError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                notes = null;
+                notesError = UiMessages.For(ex, "The notes couldn't be loaded.");
+            }
+            try
+            {
+                summary = await SummaryPortal.PortalFetchAsync(Id);
+                summaryError = null;
+            }
+            catch (DataPortalException ex)
+            {
+                summary = null;
+                summaryError = UiMessages.For(ex, "The summary couldn't be loaded.");
+            }
         }
         catch (DataPortalException ex)
         {
@@ -238,6 +362,48 @@ else
         catch (DataPortalException ex)
         {
             changeError = UiMessages.For(ex, "The designation couldn't be changed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void StartSummary()
+    {
+        if (summary is null)
+            return;
+        summaryText = summary.Summary;
+        summaryVisibility = summary.Visibility ?? PepNoteValues.DirectorsOnly;
+        summarySaveError = null;
+        editingSummary = true;
+    }
+
+    private async Task SaveSummaryAsync()
+    {
+        if (summary is null || busy)
+            return;
+        busy = true;
+        summarySaveError = null;
+        try
+        {
+            summary.Summary = summaryText ?? string.Empty;
+            summary.Visibility = summaryVisibility;
+            summary = await SummaryPortal.UpdateAsync(summary);
+            editingSummary = false;
+        }
+        catch (DataPortalException ex)
+        {
+            // Keep what they wrote; the summary is read again, so a second save is on top of the latest.
+            summarySaveError = UiMessages.For(ex, "The summary couldn't be saved.");
+            try
+            {
+                summary = await SummaryPortal.PortalFetchAsync(Id);
+            }
+            catch (DataPortalException)
+            {
+                editingSummary = false;
+            }
         }
         finally
         {

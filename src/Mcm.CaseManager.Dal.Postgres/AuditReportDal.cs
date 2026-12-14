@@ -15,7 +15,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
              "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
-             "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle", "mcm.pep", "mcm.pep_record"]),
+             "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle", "mcm.pep", "mcm.pep_record", "mcm.pep_note", "mcm.pep_summary"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -57,6 +57,11 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              -- A designation is for the Directors (PEP-6, PEP-10); an outside record for whoever may see it (PEP-14).
              AND (x.table_name <> 'mcm.pep' OR (mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
              AND (x.table_name <> 'mcm.pep_record' OR mcm.can_see_pep_record(@userId, x.record_id))
+             AND (x.table_name <> 'mcm.pep_note' OR mcm.can_see_pep_note(@userId, x.record_id))
+             -- A summary row is gone after a merge joins it into another: Directors only then.
+             AND (x.table_name <> 'mcm.pep_summary'
+                  OR coalesce((SELECT mcm.can_see_pep_material(@userId, s.person_id, s.visibility) FROM mcm.pep_summary s WHERE s.id = x.record_id),
+                              mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)))
              -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
              AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))
           """;
@@ -419,6 +424,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                        WHERE k.id = ANY(@ids) AND mcm.can_see_case(@userId, k.case_id)
             UNION ALL SELECT r.id, mcm.team_record_label('pep_record', r.id) FROM mcm.pep_record r
                        WHERE r.id = ANY(@ids) AND mcm.can_see_pep_record(@userId, r.id)
+            UNION ALL SELECT n.id, mcm.team_record_label('pep_note', n.id) FROM mcm.pep_note n
+                       WHERE n.id = ANY(@ids) AND mcm.can_see_pep_note(@userId, n.id)
             UNION ALL SELECT x.id, mcm.team_record_label(x.kind, x.id)
                         FROM (SELECT id, 'training' AS kind FROM mcm.person_training WHERE id = ANY(@ids)
                               UNION ALL SELECT id, 'screening' FROM mcm.person_screening WHERE id = ANY(@ids)

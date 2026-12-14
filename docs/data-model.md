@@ -694,12 +694,17 @@ record. **pep_record_person** (built in 0032) rows are added and removed one at 
 record is named only to those who may see the person's client data. A Director's history of the
 person includes designations and the outside records they may see.
 
-**pep_note**: PEP, text, visibility (default Directors only), written by, written at (PEP-12).
-Documents not tied to any case link to the PEP through `document_link` with the same visibility
-choice (default Directors only).
+**pep_note** (built in 0033): PEP, title, text, visibility (default Directors only), written by,
+written at (PEP-12). Corrected, never deleted. Documents not tied to any case are attached to a
+note (`document_link` team kind `pep_note`) and are seen with it. `mcm.can_see_pep_note`: shared
+notes for whoever may see the file, Directors-only ones for the Directors; `mcm.can_edit_pep_note`:
+Directors who may see the file.
 
-**pep_summary**: PEP, text, updated by, updated at; one per PEP; history in the change log
-(PEP-13).
+**pep_summary** (built in 0033): PEP, text, visibility (default Directors only); one per PEP;
+updated by and at, with every edit in the change log (PEP-13). A merge (PER-6) joins the merged
+record's summary onto the kept one's, Directors only if either was. Who may read shared material
+(summary and notes) is `mcm.can_see_pep_material`. Someone who may not read the summary isn't told
+that there is one.
 
 **pep_highlight**: PEP, record type and id (any case item: participation, finding, attached tip,
 activity, document), comment, marked by, marked at (PEP-13). Directors only.
