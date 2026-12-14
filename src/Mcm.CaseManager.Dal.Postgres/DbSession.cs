@@ -14,16 +14,19 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     private static readonly AsyncLocal<DbSession?> Current = new();
 
     /// <summary>
-    /// Joins the open session in this async flow, or starts a new one. Not an async method on
-    /// purpose: the ambient session must be set in the caller's execution context.
+    /// Joins the open session in this async flow if it is for the same database and user, or
+    /// starts a new one. A session is never joined across users: a lookup for another user (or
+    /// for the system) inside a user's unit of work gets its own transaction. Not an async
+    /// method on purpose: the ambient session must be set in the caller's execution context.
     /// </summary>
     public ValueTask<DbSession> BeginAsync(CancellationToken ct = default)
     {
+        var userId = userContext.UserId;
         var current = Current.Value;
-        if (current is { IsOpen: true })
+        if (current is { IsOpen: true } && current.IsFor(dataSource, userId))
             return ValueTask.FromResult(current.Join());
 
-        var session = new DbSession(dataSource, userContext.UserId);
+        var session = new DbSession(dataSource, userId, previous: current);
         Current.Value = session;
         return session.OpenAsync(ct);
     }
@@ -31,10 +34,11 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     async ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
         => await BeginAsync(ct);
 
-    internal static void ClearCurrent(DbSession session)
+    /// <summary>Ends a session's turn as the ambient one, restoring the session it replaced.</summary>
+    internal static void Restore(DbSession session, DbSession? previous)
     {
         if (ReferenceEquals(Current.Value, session))
-            Current.Value = null;
+            Current.Value = previous;
     }
 }
 
@@ -43,14 +47,16 @@ public sealed class DbSession : IDalSession
     private readonly NpgsqlDataSource _dataSource;
     private readonly Guid? _userId;
     private readonly DbSession? _outer;
+    private readonly DbSession? _previous;
     private NpgsqlConnection? _connection;
     private NpgsqlTransaction? _transaction;
     private bool _committed;
 
-    internal DbSession(NpgsqlDataSource dataSource, Guid? userId)
+    internal DbSession(NpgsqlDataSource dataSource, Guid? userId, DbSession? previous)
     {
         _dataSource = dataSource;
         _userId = userId;
+        _previous = previous;
         RequestId = Guid.CreateVersion7();
     }
 
@@ -76,6 +82,9 @@ public sealed class DbSession : IDalSession
 
     internal DbSession Join() => new(this);
 
+    internal bool IsFor(NpgsqlDataSource dataSource, Guid? userId)
+        => ReferenceEquals(_dataSource, dataSource) && _userId == userId;
+
     internal async ValueTask<DbSession> OpenAsync(CancellationToken ct)
     {
         try
@@ -90,7 +99,7 @@ public sealed class DbSession : IDalSession
         }
         catch
         {
-            DbSessionFactory.ClearCurrent(this);
+            DbSessionFactory.Restore(this, _previous);
             await CloseAsync();
             throw;
         }
@@ -114,7 +123,7 @@ public sealed class DbSession : IDalSession
     {
         if (_outer is not null)
             return ValueTask.CompletedTask;
-        DbSessionFactory.ClearCurrent(this);
+        DbSessionFactory.Restore(this, _previous);
         return CloseAsync();
     }
 

@@ -1,0 +1,24 @@
+@using Mcm.CaseManager.Dal
+@inject IAuditDal Audit
+@inject NavigationManager Navigation
+
+<h1>Not available</h1>
+<p>Your role doesn't include this page.</p>
+
+@code {
+    /// <summary>The page that was refused, as an app-relative path; defaults to the current one.</summary>
+    [Parameter]
+    public string? Path { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Path only, never the query string: a query could hold search terms (SEC-8).
+        var path = Path ?? "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        path = path.Split('?', '#')[0];
+        if (!path.StartsWith('/'))
+            path = "/" + path;
+        if (path.Length > 200)
+            path = path[..200];
+        await Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, Detail: "page " + path));
+    }
+}

@@ -31,10 +31,14 @@ public partial class AuditChainCheck : CommandBase<AuditChainCheck>
     }
 
     [Execute]
-    private async Task Execute([Inject] IAuditDal audit)
+    private async Task Execute([Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
     {
+        // One unit of work: the check and its access-log entry share a request id (AUD-2).
+        await using var session = await sessions.BeginAsync();
         var change = await audit.VerifyChainAsync("change");
         var access = await audit.VerifyChainAsync("access");
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, Detail: "audit chain check"));
+        await session.CommitAsync();
         LoadProperty(ChangeEntriesCheckedProperty, change.EntriesChecked);
         LoadProperty(ChangeProblemProperty, change.Problem);
         LoadProperty(ChangeFirstBrokenIdProperty, change.FirstBrokenId);

@@ -12,7 +12,8 @@ GRANT USAGE ON SCHEMA audit TO mcm_owner, mcm_app;
 SET ROLE mcm_audit;
 
 -- One row per hash chain. Entries are written under a row lock on their chain's head, so each
--- chain is strictly ordered and has no gaps (AUD-3).
+-- chain is strictly ordered and has no gaps (AUD-3). The lock is held until the transaction
+-- ends, so writes are serialized; fine at MCM's size. Lock order is change, then access.
 CREATE TABLE audit.chain_head (
     chain     text PRIMARY KEY CHECK (chain IN ('change', 'access')),
     last_id   bigint NOT NULL,
@@ -200,6 +201,9 @@ DECLARE
     v_at   timestamptz := clock_timestamp();
     v_hash bytea;
 BEGIN
+    -- Lock order: always the change head before the access head. A transaction that writes rows
+    -- after writing an access entry (or the other way round) then can't deadlock with another.
+    PERFORM 1 FROM audit.chain_head WHERE chain = 'change' FOR UPDATE;
     SELECT * INTO v_head FROM audit.chain_head WHERE chain = 'access' FOR UPDATE;
     v_id := v_head.last_id + 1;
     v_hash := sha256(v_head.last_hash || convert_to(audit.access_content(

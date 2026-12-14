@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Mcm.CaseManager.Security;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Mcm.CaseManager.Tests;
 
@@ -97,6 +99,29 @@ public sealed partial class GuardrailTests
 
         using var asset = await client.GetAsync(new Uri("/asset.css", UriKind.Relative));
         Assert.DoesNotContain("no-store", asset.Headers.CacheControl!.ToString());
+    }
+
+    /// <summary>Another site can't sign people out: sign-out needs the page's antiforgery token.</summary>
+    [TestMethod]
+    public async Task SignOutWithoutAnAntiforgeryTokenIsRefused()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddAntiforgery();
+        builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+        builder.Services.AddSingleton(TestDatabase.AppDataSource);
+        builder.Services.AddSingleton<McmEnvironment>();
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAntiforgery();
+        app.MapSignInEndpoints();
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+
+        using var response = await client.PostAsync(new Uri("/sign-out", UriKind.Relative),
+            new FormUrlEncodedContent([]));
+
+        Assert.AreEqual(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     private static string FindRepoRoot()

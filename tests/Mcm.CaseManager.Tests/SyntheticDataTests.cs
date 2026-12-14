@@ -16,12 +16,17 @@ public sealed class SyntheticDataTests
     [DataRow("")]
     public async Task TheGeneratorRefusesDatabasesNotMarkedDevelopmentOrTest(string environment)
     {
-        // The session setting stands in for a database marked differently by the bootstrap.
-        var connectionString = new NpgsqlConnectionStringBuilder(TestDatabase.AppConnectionString)
+        var database = "mcm_env_" + Guid.NewGuid().ToString("N")[..8];
+        await TestDatabase.BootstrapAsync(TestDatabase.AdminConnectionString, database, environment, createRoles: false);
+
+        // Overriding the setting for the session doesn't change what the database is marked.
+        var connectionString = new NpgsqlConnectionStringBuilder(
+            TestDatabase.ConnectionStringFor(database, "mcm_app", TestDatabase.AppPassword))
         {
-            Options = $"-c mcm.environment={(environment.Length == 0 ? "''" : environment)}",
+            Options = "-c mcm.environment=test",
         }.ConnectionString;
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        Assert.IsFalse(DatabaseInfo.AllowsSyntheticData(await DatabaseInfo.GetEnvironmentAsync(dataSource)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new SyntheticDataGenerator(dataSource).RunAsync());
         Assert.Contains("Refusing", ex.Message);

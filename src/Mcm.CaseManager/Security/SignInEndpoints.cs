@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Mcm.CaseManager.Business.Security;
 using Mcm.CaseManager.Dal;
 using Mcm.CaseManager.Dal.Postgres;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
@@ -48,8 +49,13 @@ public static class SignInEndpoints
             })
             .AllowAnonymous();
 
-        app.MapPost("/sign-out", async (HttpContext http, NpgsqlDataSource dataSource) =>
+        // Binds no form fields, so minimal-API antiforgery wouldn't check it on its own: checked
+        // here, so another site can't sign people out.
+        app.MapPost("/sign-out", async (HttpContext http, IAntiforgery antiforgery, NpgsqlDataSource dataSource) =>
             {
+                if (!await antiforgery.IsRequestValidAsync(http))
+                    return Results.BadRequest();
+
                 var userId = McmPrincipalFactory.GetUserId(http.User);
                 if (userId is not null)
                 {
