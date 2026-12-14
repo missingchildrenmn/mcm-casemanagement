@@ -196,7 +196,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
             UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
             UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
-            """ + (kind == HistoryKinds.Inquiry ? "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id" : string.Empty);
+            """ + (kind == HistoryKinds.Inquiry ? "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id" : TeamFilesSql);
         var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""
             WITH rows AS ({RowsSql(k)} {related}),
                  ids AS (SELECT array_agg(DISTINCT record_id) AS all_ids FROM rows)
@@ -229,6 +229,22 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         // The newest entries are kept when there are too many; they are shown in date order.
         return [.. rows.Reverse().Select(r => r.ToData())];
     }
+
+    /// <summary>
+    /// For a person's report: the files on their trainings, screenings and references, whose
+    /// links name the team record rather than the person.
+    /// </summary>
+    private const string TeamFilesSql = """
+
+        UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
+         WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
+           AND x.new_values ->> 'team_record_id' IN (
+               SELECT y.record_id::text FROM audit.change_log y
+                WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference')
+                  AND y.operation = 'insert' AND y.new_values ->> 'person_id' = @idText)
+        UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
+         WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = @id
+        """;
 
     public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,
         CancellationToken ct = default)

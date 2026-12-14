@@ -122,6 +122,8 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
 
     public partial DateTime? LoadedExpiresOn { get; private set; }
 
+    public partial int? LoadedValidityMonths { get; private set; }
+
     [NonSerialized]
     private DateTime? _autoExpiry;
 
@@ -172,7 +174,7 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
         BusinessRules.AddRule(new ExpiryRule(ExpiresOnProperty, CompletedOnProperty));
         BusinessRules.AddRule(new Dependency(CompletedOnProperty, ExpiresOnProperty));
         BusinessRules.AddRule(new ExpiryReasonRule(ExpiryReasonProperty, ExpiresOnProperty, CompletedOnProperty, ValidityMonthsProperty,
-            LoadedExpiresOnProperty, LoadedCompletedOnProperty));
+            LoadedExpiresOnProperty, LoadedCompletedOnProperty, LoadedValidityMonthsProperty));
         BusinessRules.AddRule(new Dependency(ExpiresOnProperty, ExpiryReasonProperty));
         BusinessRules.AddRule(new Dependency(CompletedOnProperty, ExpiryReasonProperty));
         BusinessRules.AddRule(new Dependency(ValidityMonthsProperty, ExpiryReasonProperty));
@@ -206,6 +208,7 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
         LoadProperty(VersionProperty, data.Version);
         LoadProperty(LoadedCompletedOnProperty, Day(data.CompletedOn));
         LoadProperty(LoadedExpiresOnProperty, Day(data.ExpiresOn));
+        LoadProperty(LoadedValidityMonthsProperty, data.ValidityMonths);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -282,7 +285,7 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
 
     /// <summary>
     /// TEAM-19: an expiry other than the one the type's validity gives (including any expiry on a
-    /// type without one) needs a reason. A screening as loaded is left alone until its dates change.
+    /// type without one) needs a reason. A screening as loaded is left alone until its dates or its type change.
     /// </summary>
     private sealed class ExpiryReasonRule : BusinessRule
     {
@@ -291,11 +294,15 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
         private readonly Csla.Core.IPropertyInfo _validity;
         private readonly Csla.Core.IPropertyInfo _loadedExpires;
         private readonly Csla.Core.IPropertyInfo _loadedCompleted;
+        private readonly Csla.Core.IPropertyInfo _loadedValidity;
 
         public ExpiryReasonRule(Csla.Core.IPropertyInfo reason, Csla.Core.IPropertyInfo expires, Csla.Core.IPropertyInfo completed,
-            Csla.Core.IPropertyInfo validity, Csla.Core.IPropertyInfo loadedExpires, Csla.Core.IPropertyInfo loadedCompleted)
+            Csla.Core.IPropertyInfo validity, Csla.Core.IPropertyInfo loadedExpires, Csla.Core.IPropertyInfo loadedCompleted,
+            Csla.Core.IPropertyInfo loadedValidity)
             : base(reason)
         {
+            _loadedValidity = loadedValidity;
+            InputProperties.Add(loadedValidity);
             _expires = expires;
             _completed = completed;
             _validity = validity;
@@ -315,7 +322,8 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
             var completed = (context.InputPropertyValues[_completed] as DateTime?)?.Date;
             if (context.Target is PersonScreeningEdit { IsNew: false }
                 && expires == (context.InputPropertyValues[_loadedExpires] as DateTime?)?.Date
-                && completed == (context.InputPropertyValues[_loadedCompleted] as DateTime?)?.Date)
+                && completed == (context.InputPropertyValues[_loadedCompleted] as DateTime?)?.Date
+                && Equals(context.InputPropertyValues[_validity], context.InputPropertyValues[_loadedValidity]))
                 return;
             DateTime? standard = completed is { } done && context.InputPropertyValues[_validity] is int months ? done.AddMonths(months) : null;
             if (expires != standard && string.IsNullOrWhiteSpace(context.InputPropertyValues[PrimaryProperty!] as string))

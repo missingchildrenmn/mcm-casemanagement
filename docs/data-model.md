@@ -218,7 +218,7 @@ gives pending, needs review or expired from the status, and otherwise current, e
 expired from the expiry date as for trainings. A Director's expiry other than the type's
 standard (completion date plus validity; any expiry on a type without one) needs a reason
 (TEAM-19), checked in the business layer. Screenings and references are read and changed only
-by Directors, never on their own record (`ScreeningDal`); the person's own view is "current" or
+by Directors, never on their own record, and only for team members (`ScreeningDal`); the person's own view is "current" or
 "due" per screening type, nothing more (TEAM-18). The screening overview (TEAM-20) lists
 everyone holding a team position today (the reading Director excluded), with their latest
 screening of each type, a "missing" row for each required type they lack (or one row if they
@@ -563,7 +563,8 @@ visible to someone who can see at least one record it is linked to.
 **Files on team records** (0012): a link to a training, screening or reference is
 `team_kind` (training, screening or reference) plus `team_record_id`, checked by a trigger.
 `mcm.can_see_team_record` decides who sees it: a training's, Directors and the person
-(TEAM-14); a screening's or reference's, Directors only (TEAM-18, TEAM-22).
+(TEAM-14); a screening's or reference's, Directors only, never their own (TEAM-18, TEAM-22,
+TEAM-11).
 `mcm.can_edit_team_record` (Directors, never on their own record) decides who adds files and
 changes their details. Such a link is the file's only one: it can't be linked elsewhere or
 unlinked, so a result or letter is never shown through another record. A training, screening

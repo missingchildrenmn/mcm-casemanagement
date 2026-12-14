@@ -115,7 +115,7 @@ AS $$
 $$;
 
 -- Who sees a team record and its files: a training's, Directors and the person (TEAM-14); a
--- screening's or a reference's, Directors only (TEAM-18, TEAM-22).
+-- screening's or a reference's, Directors only, never their own (TEAM-18, TEAM-22, TEAM-11).
 CREATE FUNCTION mcm.can_see_team_record(p_user uuid, p_kind text, p_id uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -125,6 +125,7 @@ AS $$
         SELECT CASE p_kind
                    WHEN 'training' THEN mcm.can_see_training_details(p_user, x.person_id)
                    ELSE mcm.user_has_role(p_user, 'director')
+                        AND x.person_id IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = p_user)
                END
           FROM (SELECT mcm.team_record_person(p_kind, p_id) AS person_id) x
          WHERE x.person_id IS NOT NULL), false)

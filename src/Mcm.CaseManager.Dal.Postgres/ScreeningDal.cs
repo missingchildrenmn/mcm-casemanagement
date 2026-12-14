@@ -11,6 +11,7 @@ public sealed class ScreeningDal(DbSessionFactory sessions) : IScreeningDal
         mcm.user_has_role(@userId, 'director')
         AND @personId IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = @userId)
         AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = @personId AND p.merged_into IS NULL)
+        AND mcm.is_team_person(@personId)
         """;
 
     private const string Refusal = "Only a Director can change someone's screenings and references, and not their own.";
@@ -20,15 +21,18 @@ public sealed class ScreeningDal(DbSessionFactory sessions) : IScreeningDal
     private const string DefaultExpectedReferences = "2";
 
     /// <summary>
-    /// The screening of each type that counts: the most recent by completion (or, if not done
-    /// yet, request) date, so a screening still in progress counts over an older one.
+    /// The screening of each type that counts: the most recent by completion date (or, if not
+    /// done yet, request date, or else the day it was entered), so a screening still in
+    /// progress counts over an older one.
     /// </summary>
-    private const string LatestSql = """
+    private const string LatestSql = $"""
         SELECT DISTINCT ON (ps.person_id, ps.screening_type_id) ps.*
           FROM mcm.person_screening ps
-         ORDER BY ps.person_id, ps.screening_type_id, coalesce(ps.completed_on, ps.requested_on) DESC NULLS FIRST,
-                  ps.created_at DESC, ps.id DESC
+         ORDER BY ps.person_id, ps.screening_type_id, {RecencySql}
         """;
+
+    /// <summary>Newest first, for a screening (alias ps).</summary>
+    private const string RecencySql = "coalesce(ps.completed_on, ps.requested_on, ps.created_at::date) DESC, ps.created_at DESC, ps.id DESC";
 
     /// <summary>People who hold a team position today.</summary>
     private const string TeamTodaySql = """
@@ -50,20 +54,18 @@ public sealed class ScreeningDal(DbSessionFactory sessions) : IScreeningDal
             await s.CommitAsync(ct);
             return null;
         }
-        var screenings = await s.Connection.QueryAsync<ScreeningRow>(s.Command("""
+        var screenings = await s.Connection.QueryAsync<ScreeningRow>(s.Command($"""
             SELECT ps.id AS "Id", ps.screening_type_id AS "ScreeningTypeId", t.name AS "TypeName", ps.provider AS "Provider",
                    ps.requested_on AS "RequestedOn", ps.completed_on AS "CompletedOn", ps.status AS "Status",
                    ps.expires_on AS "ExpiresOn", ps.expiry_reason AS "ExpiryReason", ps.notes AS "Notes",
-                   CASE WHEN row_number() OVER (PARTITION BY ps.screening_type_id
-                                                ORDER BY coalesce(ps.completed_on, ps.requested_on) DESC NULLS FIRST,
-                                                         ps.created_at DESC, ps.id DESC) > 1
+                   CASE WHEN row_number() OVER (PARTITION BY ps.screening_type_id ORDER BY {RecencySql}) > 1
                         THEN 'replaced' ELSE mcm.screening_standing(ps.status, ps.expires_on) END AS "Standing",
                    (SELECT count(*) FROM mcm.document_link l WHERE l.team_kind = 'screening' AND l.team_record_id = ps.id)::int AS "FileCount",
                    ps.xmin::text::bigint AS "Version", t.validity_months AS "ValidityMonths"
               FROM mcm.person_screening ps
               JOIN mcm.screening_type t ON t.id = ps.screening_type_id
              WHERE ps.person_id = @personId
-             ORDER BY t.sort_order, t.name, coalesce(ps.completed_on, ps.requested_on) DESC NULLS FIRST, ps.created_at DESC
+             ORDER BY t.sort_order, t.name, {RecencySql}
             """, args, ct));
         var references = await s.Connection.QueryAsync<ReferenceRow>(s.Command("""
             SELECT r.id AS "Id", r.referee_name AS "RefereeName", r.relationship AS "Relationship", r.contact AS "Contact",
@@ -289,7 +291,14 @@ public sealed class ScreeningDal(DbSessionFactory sessions) : IScreeningDal
             await s.CommitAsync(ct);
             return null;
         }
-        // Only current or due: no dates, results or statuses (TEAM-18).
+        // Only current or due: no dates, results or statuses (TEAM-18); and only for someone who
+        // holds a team position today, as in the overview.
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                $"SELECT EXISTS (SELECT 1 FROM ({TeamTodaySql}) t WHERE t.person_id = @personId)", new { personId }, ct)))
+        {
+            await s.CommitAsync(ct);
+            return [];
+        }
         var rows = await s.Connection.QueryAsync<(string Name, string Standing)>(s.Command($"""
             WITH latest AS ({LatestSql})
             SELECT t.name, mcm.screening_standing(l.status, l.expires_on)

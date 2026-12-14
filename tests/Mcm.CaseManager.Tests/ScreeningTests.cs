@@ -310,6 +310,34 @@ public sealed class ScreeningTests
             var history = await host.GetDataPortal<RecordHistory>().PortalFetchAsync("document", resultId);
             Assert.IsTrue(history.Any(h => h.What.Contains("file link", StringComparison.Ordinal)), string.Join(" | ", history.Select(h => h.What)));
         }
+
+        // The person's access report counts the files on their team records.
+        var report = await new Mcm.CaseManager.Dal.Postgres.AuditReportDal(TestDatabase.SessionsFor(director))
+            .GetRecordAccessReportAsync("person", person, null, null, null);
+        Assert.IsTrue(report.Any(r => r.RecordIds.Contains(resultId)));
+
+        // A Director never sees the result of their own screening (TEAM-11).
+        var ownDirector = await TestData.CreateUserAsync("director");
+        await LinkUserAsync(ownDirector, person);
+        await using (var host = HostFor(await SignInAsync(ownDirector)))
+        {
+            await Assert.ThrowsAsync<DataPortalException>(() => host.GetDataPortal<DocumentEdit>().PortalFetchAsync(resultId));
+            await Assert.ThrowsAsync<DataPortalException>(() =>
+                host.GetDataPortal<TeamRecordInfo>().PortalFetchAsync(RecordRef.Screening, screeningId));
+            Assert.AreEqual("certificate.pdf", (await host.GetDataPortal<DocumentEdit>().PortalFetchAsync(certificateId)).FileName);
+        }
+        await LinkUserAsync(ownDirector, null);
+    }
+
+    /// <summary>Screenings and references are for team members only.</summary>
+    [TestMethod]
+    public async Task ScreeningsAreOnlyForTeamMembers()
+    {
+        var client = await TestData.CreatePersonAsync("Clientia", Unique("Ordinary"));
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        var ex = await Assert.ThrowsAsync<DataPortalException>(() => host.GetDataPortal<ScreeningRecordsEdit>().PortalFetchAsync(client));
+        Assert.IsInstanceOfType<RecordNotFoundException>(ex.BusinessException);
     }
 
     [TestMethod]

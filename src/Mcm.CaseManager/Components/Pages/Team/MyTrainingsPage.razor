@@ -19,7 +19,7 @@ else if (records is null)
 }
 else
 {
-    <TrainingsTable Trainings="records.Trainings" />
+    <TrainingsTable Trainings="records.Trainings" ShowFiles="showFiles" />
 }
 
 @if (screenings is { Count: > 0 })
@@ -41,10 +41,18 @@ else
 @code {
     private TrainingRecordsEdit? records;
     private OwnScreeningList? screenings;
+    private bool showFiles;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
     private string? error;
 
     protected override async Task OnInitializedAsync()
     {
+        if (AuthenticationState is not null)
+        {
+            var user = (await AuthenticationState).User;
+            showFiles = McmRoles.RecordRoles.Any(user.IsInRole);
+        }
         try
         {
             records = await TrainingPortal.PortalFetchAsync(Guid.Empty);
