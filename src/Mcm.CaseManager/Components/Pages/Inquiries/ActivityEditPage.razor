@@ -3,11 +3,13 @@
 @page "/activities/{Id:guid}/edit"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Team
 @inject IDataPortal<ActivityEdit> ActivityPortal
 @inject Csla.Blazor.ViewModel<ActivityEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
 @inject IDataPortal<AgencyContactList> ContactPortal
 @inject NavigationManager Navigation
+@inject IDataPortal<ActivityTimeOffer> OfferPortal
 
 <PageTitle>@(Id is null ? "Add an activity" : "Edit activity") · MCM Case Manager</PageTitle>
 
@@ -16,6 +18,20 @@
     <h1>@(Id is null ? "Add an activity" : "Edit activity")</h1>
     <div class="alert alert-warning">@loadError</div>
     <a href="@BackUrl">Back</a>
+}
+else if (offerHours is { } hours && vm.Model is { } saved)
+{
+    @* VOL-4: the activity had a duration; offer it as volunteer time so nothing is entered twice. *@
+    <h1>Activity saved</h1>
+    <div class="card activity-time-offer mb-3">
+        <div class="card-body">
+            <p class="mb-3">Add @HoursText.Format(hours) to your volunteer hours?</p>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary" href="hours/new?activity=@saved.Id&back=@Uri.EscapeDataString(BackUrl)">Log the time</a>
+                <a class="btn btn-outline-secondary" href="@BackUrl">No thanks</a>
+            </div>
+        </div>
+    </div>
 }
 else if (vm.Model is null || types is null)
 {
@@ -122,6 +138,7 @@ else
     private string? loadError;
     private string? saveError;
     private bool saving;
+    private decimal? offerHours;
 
     private string BackUrl => vm.Model?.InquiryId is { } inquiryId ? $"inquiries/{inquiryId}"
         : (vm.Model?.CaseId ?? CaseId) is { } caseId ? $"cases/{caseId}"
@@ -257,6 +274,19 @@ else
         await LoadContactsAsync(clearIfGone: false);
     }
 
+    /// <summary>VOL-4: the hours to offer for the saved activity, or null; never in the way of the save.</summary>
+    private async Task<decimal?> TimeOfferAsync(Guid activityId)
+    {
+        try
+        {
+            return (await OfferPortal.PortalFetchAsync(activityId)).Hours;
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
     private async Task SaveAsync()
     {
         if (vm.Model is null || saving || !vm.CanSave)
@@ -267,7 +297,11 @@ else
         {
             await vm.SaveAsync();
             if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
-                Navigation.NavigateTo(BackUrl);
+            {
+                offerHours = await TimeOfferAsync(vm.Model!.Id);
+                if (offerHours is null)
+                    Navigation.NavigateTo(BackUrl);
+            }
             else
                 saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
         }

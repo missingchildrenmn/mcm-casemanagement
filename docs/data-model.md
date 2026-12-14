@@ -279,6 +279,22 @@ edit: a team position someone has held can't be unticked as "team" (trigger
 removing or retyping their only one (`TeamDal`). The case parts
 (participants, findings, assignment by a Director) follow when those tables arrive.
 
+#### Volunteer hours
+
+| Table | Columns | Notes |
+|---|---|---|
+| `time_type` | lookup columns | VOL-1: case work, intake and phones, training, events and outreach, administration, board; the Administrator keeps the list |
+| `time_entry` | person_id, worked_on, period_end, hours, time_type_id, case_id, activity_id (unique), note, entered_by | VOL-1, VOL-3: a day, or a period when period_end is set (after worked_on); hours above 0 and at most 24 for each day (`time_entry_fits`), never over 1000; note up to 1000 |
+
+Entries belong to a person, not a user, so a Director can enter hours for a team member with no
+account (VOL-5). `mcm.can_see_time(user, person)` is true for Directors and for the user's own
+person (`app_user.person_id`); listing, reading and changing an entry all use it, and a Director
+enters hours only for a team person (`mcm.is_team_person`). Trigger `time_entry_case_check` keeps
+the case one the person's account is or was assigned to, and the activity one that account
+recorded; a person merge skips it. An activity with a duration is offered once to the user who
+recorded it (VOL-4): `activity_id` is unique, and the offer is capped at a day's 24 hours.
+Viewing hours writes `time_entry` to the access log with the person's ID.
+
 ### Inquiries and intakes
 
 Built in stage 3 (migration `0005_inquiries.sql`): `inquiry_type`, `inquiry`,

@@ -38,9 +38,10 @@ public static class LookupLists
     public const string ConsentServices = "consent_service";
     public const string PublicityTypes = "publicity_type";
     public const string ProfessionalTypes = "professional_type";
+    public const string TimeTypes = "time_type";
 
     public static readonly IReadOnlyList<string> All =
-        [InquiryTypes, ActivityTypes, CaseCategories, ConsentServices, PublicityTypes, ProfessionalTypes, Languages, AffiliationTypes, Skills, TrainingTypes, ScreeningTypes, IncidentTypes, MilestoneTypes];
+        [InquiryTypes, ActivityTypes, CaseCategories, ConsentServices, PublicityTypes, ProfessionalTypes, Languages, AffiliationTypes, Skills, TrainingTypes, ScreeningTypes, IncidentTypes, MilestoneTypes, TimeTypes];
 
     /// <summary>Lists whose entries can name the service that needs signed consent (CASE-27).</summary>
     public static bool HasConsentService(string list) => list is ActivityTypes or PublicityTypes;
