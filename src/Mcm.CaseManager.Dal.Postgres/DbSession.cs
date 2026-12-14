@@ -1,0 +1,148 @@
+using Dapper;
+using Mcm.CaseManager.Dal;
+using Npgsql;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+/// <summary>
+/// One transaction on the application's login, with <c>app.user_id</c> and
+/// <c>app.request_id</c> set locally so the audit triggers record who made each change
+/// (data-model.md "Audit").
+/// </summary>
+public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext userContext) : IDalSessionFactory
+{
+    private static readonly AsyncLocal<DbSession?> Current = new();
+
+    /// <summary>
+    /// Joins the open session in this async flow if it is for the same database and user, or
+    /// starts a new one. A session is never joined across users: a lookup for another user (or
+    /// for the system) inside a user's unit of work gets its own transaction. Not an async
+    /// method on purpose: the ambient session must be set in the caller's execution context.
+    /// </summary>
+    public ValueTask<DbSession> BeginAsync(CancellationToken ct = default)
+    {
+        var userId = userContext.UserId;
+        var current = Current.Value;
+        if (current is { IsOpen: true } && current.IsFor(dataSource, userId))
+            return ValueTask.FromResult(current.Join());
+
+        var session = new DbSession(dataSource, userId, previous: current);
+        Current.Value = session;
+        return session.OpenAsync(ct);
+    }
+
+    async ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
+        => await BeginAsync(ct);
+
+    /// <summary>Ends a session's turn as the ambient one, restoring the session it replaced.</summary>
+    internal static void Restore(DbSession session, DbSession? previous)
+    {
+        if (ReferenceEquals(Current.Value, session))
+            Current.Value = previous;
+    }
+}
+
+public sealed class DbSession : IDalSession
+{
+    private readonly NpgsqlDataSource _dataSource;
+    private readonly Guid? _userId;
+    private readonly DbSession? _outer;
+    private readonly DbSession? _previous;
+    private NpgsqlConnection? _connection;
+    private NpgsqlTransaction? _transaction;
+    private bool _committed;
+
+    internal DbSession(NpgsqlDataSource dataSource, Guid? userId, DbSession? previous)
+    {
+        _dataSource = dataSource;
+        _userId = userId;
+        _previous = previous;
+        RequestId = Guid.CreateVersion7();
+    }
+
+    private DbSession(DbSession outer)
+    {
+        _dataSource = outer._dataSource;
+        _userId = outer._userId;
+        _outer = outer;
+        RequestId = outer.RequestId;
+    }
+
+    public Guid RequestId { get; }
+
+    public Guid? UserId => _userId;
+
+    internal bool IsOpen => _connection is not null && _transaction is not null && !_committed;
+
+    public NpgsqlConnection Connection => (_outer ?? this)._connection
+        ?? throw new InvalidOperationException("The session is not open.");
+
+    public NpgsqlTransaction Transaction => (_outer ?? this)._transaction
+        ?? throw new InvalidOperationException("The session is not open.");
+
+    internal DbSession Join() => new(this);
+
+    internal bool IsFor(NpgsqlDataSource dataSource, Guid? userId)
+        => ReferenceEquals(_dataSource, dataSource) && _userId == userId;
+
+    internal async ValueTask<DbSession> OpenAsync(CancellationToken ct)
+    {
+        try
+        {
+            _connection = await _dataSource.OpenConnectionAsync(ct);
+            _transaction = await _connection.BeginTransactionAsync(ct);
+            await _connection.ExecuteAsync(new CommandDefinition(
+                "SELECT set_config('app.user_id', @user, true), set_config('app.request_id', @request, true)",
+                new { user = _userId?.ToString() ?? string.Empty, request = RequestId.ToString() },
+                _transaction, cancellationToken: ct));
+            return this;
+        }
+        catch
+        {
+            DbSessionFactory.Restore(this, _previous);
+            await CloseAsync();
+            throw;
+        }
+    }
+
+    public async Task CommitAsync(CancellationToken ct = default)
+    {
+        if (_outer is not null)
+            return;
+        if (_transaction is null)
+            throw new InvalidOperationException("The session is not open.");
+        await _transaction.CommitAsync(ct);
+        _committed = true;
+    }
+
+    /// <summary>
+    /// Not an async method on purpose: clearing the ambient session must happen in the
+    /// caller's execution context.
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        if (_outer is not null)
+            return ValueTask.CompletedTask;
+        DbSessionFactory.Restore(this, _previous);
+        return CloseAsync();
+    }
+
+    private async ValueTask CloseAsync()
+    {
+        if (_transaction is not null)
+        {
+            // Disposing a transaction that wasn't committed rolls it back.
+            await _transaction.DisposeAsync();
+            _transaction = null;
+        }
+        if (_connection is not null)
+        {
+            await _connection.DisposeAsync();
+            _connection = null;
+        }
+    }
+
+    /// <summary>Dapper command bound to this session's transaction.</summary>
+    public CommandDefinition Command(string sql, object? parameters = null, CancellationToken ct = default)
+        => new(sql, parameters, Transaction, cancellationToken: ct);
+}

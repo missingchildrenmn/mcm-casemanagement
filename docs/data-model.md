@@ -42,8 +42,10 @@ erDiagram
 - **Keys**: every row has a UUID key (version 7, so keys sort by creation time). Names are never
   keys.
 - **Human-readable numbers**: inquiries and cases also get a number people can say on the phone
-  (`I-2027-0153`, `2027-0042`), assigned from a per-year sequence. Back-entered records are
-  numbered by their original year.
+  (`I-26-1212-01`, `26-1212-02`): the date in MCM's time zone and that day's sequence (see
+  "Cases"). Back-entered records are numbered by their original date.
+- **Table names**: logical names here; the physical name differs only where the logical name
+  is an SQL reserved word (`case` is the table `mcm.case_file`).
 - **Who and when**: every table has `created_at`, `created_by`, `updated_at`, `updated_by`.
   Users are referenced by their `app_user` row, not by name.
 - **Event dates are separate from entry dates**: when something happened (received at,
@@ -506,6 +508,22 @@ The audit tables live in their own `audit` schema, owned by a database role the 
 does not log in as. The application's login has no insert, update or delete rights on them,
 only read rights for the audit screens and the insert function for the access log.
 
+Database roles (created by `deploy/db/bootstrap.sql`):
+
+| Role | Logs in | Rights |
+|---|---|---|
+| `mcm_owner` | yes, for migrations only | owns the database and the `mcm` schema; member of `mcm_audit` |
+| `mcm_audit` | no | owns the `audit` schema and its `SECURITY DEFINER` functions |
+| `mcm_app` | yes, the running application | insert, update, delete and select on `mcm` tables; select on `audit`; execute `audit.write_access` and `audit.verify_chain`; owns nothing |
+
+The database setting `mcm.environment` (development, test, pilot or production) is set by the
+bootstrap. The synthetic data generator and development sign-in refuse to run unless it is
+development or test, so they can't touch a pilot or production database by mistake.
+
+Migrations are numbered SQL files embedded in the data project (`Migrations/NNNN_name.sql`),
+applied in order by the owner login, each in its own transaction, and recorded with a checksum
+in `migration.applied`; a changed migration that was already applied stops startup.
+
 **audit.change_log** (AUD-1): id, at (`clock_timestamp()`), transaction id, table, record id,
 operation (insert, update, delete), user (the `app_user` id, or null), database login, request
 id, old values and new values (JSON; for updates, only the columns that changed), previous
@@ -518,7 +536,9 @@ How it's written:
   every new table, and a test fails if any table lacks it.
 - At the start of every transaction the data layer runs `SET LOCAL app.user_id = ...` and
   `SET LOCAL app.request_id = ...`. The trigger reads them, so each change is tied to the
-  person and to the user action (request) that made it. A change made outside the application
+  person and to the user action (request) that made it. A request id is one data-layer session:
+  one user action, such as a save or a search, which may span several objects; its access-log
+  entry carries the same id. A change made outside the application
   (a migration, a manual fix) has no user id and is recorded under its database login.
 - `TRUNCATE` is blocked on application tables, so nothing can be removed without passing
   through the trigger.
@@ -545,7 +565,7 @@ Reports built on the two logs:
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
 
 Why not log reads in the database (for example with pgAudit): the database sees SQL
-statements, not "Sam opened case 2027-0042", and doesn't know which application user is
+statements, not "Sam opened case 26-1212-02", and doesn't know which application user is
 behind a query; and pgAudit writes statement text, which can contain client data, to the
 server log (against SEC-8 and AUD-8).
 

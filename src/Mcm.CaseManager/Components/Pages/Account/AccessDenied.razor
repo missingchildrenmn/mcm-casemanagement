@@ -1,0 +1,11 @@
+@page "/access-denied"
+
+@* Where the sign-in cookie sends a signed-in user whose role doesn't allow the page they loaded. *@
+<PageTitle>Not available · MCM Case Manager</PageTitle>
+
+<AccessDeniedNotice Path="@(ReturnUrl ?? "/")" />
+
+@code {
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+}

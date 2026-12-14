@@ -1,0 +1,103 @@
+using Csla.Configuration;
+using Mcm.CaseManager;
+using Mcm.CaseManager.Business.Security;
+using Mcm.CaseManager.Components;
+using Mcm.CaseManager.Dal;
+using Mcm.CaseManager.Dal.Postgres;
+using Mcm.CaseManager.Security;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Npgsql;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var appConnectionString = builder.Configuration.GetConnectionString("App")
+    ?? throw new InvalidOperationException("ConnectionStrings:App is not set.");
+var migrationConnectionString = builder.Configuration.GetConnectionString("Migrations");
+
+// Data layer on the application's login (mcm_app).
+builder.Services.AddMcmPostgres(appConnectionString);
+builder.Services.AddScoped<IUserContext, CslaUserContext>();
+
+// Data-protection keys live in PostgreSQL, so the container keeps no state (MNT-4).
+builder.Services.AddDataProtection().SetApplicationName("mcm-casemanager");
+builder.Services.AddOptions<KeyManagementOptions>()
+    .Configure<NpgsqlDataSource>((options, dataSource) =>
+        options.XmlRepository = new DataProtectionKeyRepository(dataSource));
+
+// Sign-in. The cookie carries only the user id and session id; roles are read from the
+// database on every request (ADM-8). Real sign-in providers arrive in stage 7.
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "mcm.auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        // HTTPS-only cookies, except in local development over plain HTTP (Docker Compose).
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.LoginPath = "/sign-in";
+        options.LogoutPath = "/sign-out";
+        options.AccessDeniedPath = "/access-denied";
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+        options.SlidingExpiration = true;
+        options.Events.OnValidatePrincipal = McmCookieEvents.ValidatePrincipalAsync;
+    });
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build());
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AuthenticationStateProvider, McmRevalidatingAuthenticationStateProvider>();
+
+builder.Services.AddCsla(options => options
+    .AddAspNetCore()
+    .AddServerSideBlazor(blazor => blazor.UseInMemoryApplicationContextManager = true));
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+
+builder.Services.AddSingleton<McmEnvironment>();
+
+var app = builder.Build();
+
+// Migrations run on the migration login (mcm_owner), never on the application's login.
+if (!string.IsNullOrWhiteSpace(migrationConnectionString))
+{
+    var runner = new MigrationRunner(migrationConnectionString,
+        app.Services.GetRequiredService<ILogger<MigrationRunner>>());
+    await runner.RunAsync();
+}
+await app.Services.GetRequiredService<McmEnvironment>().InitializeAsync();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseHttpsRedirection();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+app.MapStaticAssets().AllowAnonymous();
+app.MapHealthChecks("/healthz", new() { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/readyz", new() { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+app.MapSignInEndpoints();
+
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+await app.RunAsync();
+
+/// <summary>Entry point, visible to tests.</summary>
+public partial class Program;

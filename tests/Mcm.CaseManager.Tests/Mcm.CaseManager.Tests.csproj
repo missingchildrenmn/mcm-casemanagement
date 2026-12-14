@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Mcm.CaseManager\Mcm.CaseManager.csproj" />
+    <ProjectReference Include="..\..\src\Mcm.CaseManager.Business\Mcm.CaseManager.Business.csproj" />
+    <ProjectReference Include="..\..\src\Mcm.CaseManager.Dal.Postgres\Mcm.CaseManager.Dal.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\Mcm.CaseManager.SyntheticData\Mcm.CaseManager.SyntheticData.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Csla.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Dapper" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\deploy\db\bootstrap.sql" Link="bootstrap.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>

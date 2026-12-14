@@ -1,0 +1,40 @@
+﻿@inherits LayoutComponentBase
+@inject McmEnvironment Environment
+
+<div class="page">
+    <header class="app-header">
+        <a class="app-brand" href="">MCM Case Manager</a>
+        <AuthorizeView>
+            <Authorized>
+                <span class="app-user">@context.User.Identity?.Name</span>
+                <form method="post" action="sign-out" class="app-signout">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-sm btn-outline-light">Sign out</button>
+                </form>
+            </Authorized>
+        </AuthorizeView>
+    </header>
+
+    @if (!Environment.IsProduction)
+    {
+        <div class="synthetic-banner" role="note">
+            Synthetic data only (@Environment.Name database). Never enter real people or case details here.
+        </div>
+    }
+
+    <AuthorizeView>
+        <Authorized>
+            <NavMenu />
+        </Authorized>
+    </AuthorizeView>
+
+    <main class="content px-3 px-md-4 py-3">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

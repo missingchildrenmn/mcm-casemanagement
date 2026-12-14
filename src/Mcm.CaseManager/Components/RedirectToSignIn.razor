@@ -1,0 +1,9 @@
+@inject NavigationManager Navigation
+
+@code {
+    protected override void OnInitialized()
+    {
+        // A full page load, so the sign-in cookie is checked on the server.
+        Navigation.NavigateTo("sign-in", forceLoad: true);
+    }
+}

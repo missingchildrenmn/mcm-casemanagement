@@ -1,0 +1,99 @@
+using Bogus;
+using Dapper;
+using Mcm.CaseManager.Dal;
+using Mcm.CaseManager.Dal.Postgres;
+using Npgsql;
+
+namespace Mcm.CaseManager.SyntheticData;
+
+/// <summary>
+/// Fills a development or test database with fake users and cases (requirements AI-4). Every
+/// name is generated; nothing comes from real people. Refuses to run unless the database is
+/// marked development or test by the bootstrap script.
+/// </summary>
+public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
+{
+    public sealed record Result(int Users, int Cases, int Assignments);
+
+    /// <summary>A sign-in user per role, so each role can be tried.</summary>
+    private static readonly (string Label, string[] Roles)[] UserTemplates =
+    [
+        ("Director", ["director", "download", "export"]),
+        ("Intake", ["intake"]),
+        ("Case worker", ["case_worker"]),
+        ("Case worker", ["case_worker"]),
+        ("Case worker, read only on some cases", ["case_worker"]),
+        ("Administrator", ["administrator"]),
+        ("Reporter", ["reporter"]),
+    ];
+
+    public async Task<Result> RunAsync(int caseCount = 12, int seed = 20261213, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var environment = await DatabaseInfo.GetEnvironmentAsync(connection, ct);
+        if (!DatabaseInfo.AllowsSyntheticData(environment))
+            throw new InvalidOperationException(
+                $"Refusing to write synthetic data: this database is marked '{environment ?? "(not set)"}'. " +
+                "Only databases marked development or test may hold synthetic data.");
+
+        if (await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.app_user", cancellationToken: ct)) > 0)
+            return new Result(0, 0, 0);
+
+        var faker = new Faker("en_US") { Random = new Randomizer(seed) };
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        await connection.ExecuteAsync(new CommandDefinition(
+            "SELECT set_config('app.request_id', @r, true)", new { r = Guid.CreateVersion7().ToString() }, tx, cancellationToken: ct));
+
+        var users = new List<(Guid Id, string[] Roles)>();
+        foreach (var (label, roles) in UserTemplates)
+        {
+            var name = $"{faker.Name.FirstName()} {faker.Name.LastName()} ({label})";
+            var id = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+                "INSERT INTO mcm.app_user (display_name, notice_email) VALUES (@name, @email) RETURNING id",
+                new { name, email = $"{faker.Internet.UserName()}@example.org".ToLowerInvariant() }, tx, cancellationToken: ct));
+            foreach (var role in roles)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "INSERT INTO mcm.app_user_role (user_id, role) VALUES (@id, @role)",
+                    new { id, role }, tx, cancellationToken: ct));
+            }
+            users.Add((id, roles));
+        }
+
+        var caseWorkers = users.Where(u => u.Roles.Contains("case_worker")).Select(u => u.Id).ToList();
+        var readOnlyWorker = caseWorkers[^1];
+        var perDay = new Dictionary<DateOnly, int>();
+        var assignments = 0;
+        for (var i = 0; i < caseCount; i++)
+        {
+            var opened = faker.Date.Past(2, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+            var day = McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(opened, DateTimeKind.Utc)));
+            perDay[day] = perDay.GetValueOrDefault(day) + 1;
+            var number = $"{day:yy}-{day:MMdd}-{perDay[day]:00}";
+            var closed = faker.Random.Bool(0.25f) ? opened.AddDays(faker.Random.Int(5, 200)) : (DateTime?)null;
+
+            var caseId = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+                """
+                INSERT INTO mcm.case_file (number, status, opened_at, closed_at)
+                VALUES (@number, @status, @opened, @closed) RETURNING id
+                """,
+                new { number, status = closed is null ? "open" : "closed", opened, closed }, tx, cancellationToken: ct));
+
+            var lead = caseWorkers[i % (caseWorkers.Count - 1)];
+            await connection.ExecuteAsync(new CommandDefinition(
+                "INSERT INTO mcm.case_assignment (case_id, user_id, access, is_lead) VALUES (@caseId, @lead, 'edit', true)",
+                new { caseId, lead }, tx, cancellationToken: ct));
+            assignments++;
+            if (i % 3 == 0)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "INSERT INTO mcm.case_assignment (case_id, user_id, access) VALUES (@caseId, @readOnlyWorker, 'read')",
+                    new { caseId, readOnlyWorker }, tx, cancellationToken: ct));
+                assignments++;
+            }
+        }
+
+        await tx.CommitAsync(ct);
+        return new Result(users.Count, caseCount, assignments);
+    }
+}

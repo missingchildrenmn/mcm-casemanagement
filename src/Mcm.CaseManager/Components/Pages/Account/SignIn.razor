@@ -1,0 +1,73 @@
+@page "/sign-in"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Mcm.CaseManager.Dal
+@using Mcm.CaseManager.Dal.Postgres
+@using Npgsql
+@inject McmEnvironment Environment
+@inject NpgsqlDataSource DataSource
+
+<PageTitle>Sign in · MCM Case Manager</PageTitle>
+
+<h1>Sign in</h1>
+
+@if (SignedOut)
+{
+    <p class="alert alert-info">You've signed out.</p>
+}
+@if (Failed)
+{
+    <p class="alert alert-warning">That user can't sign in.</p>
+}
+
+@if (Environment.DevSignInEnabled)
+{
+    <p>
+        Development sign-in: choose a synthetic user. Sign-in with Microsoft, Google and Apple
+        accounts comes in a later stage.
+    </p>
+    <div class="dev-users">
+        @foreach (var user in users)
+        {
+            <form method="post" action="dev/sign-in" class="dev-user">
+                <AntiforgeryToken />
+                <input type="hidden" name="userId" value="@user.Id" />
+                <button type="submit" class="btn btn-primary w-100 text-start">
+                    <span class="fw-semibold">@user.DisplayName</span><br />
+                    <span class="small">@RoleList(user)</span>
+                </button>
+            </form>
+        }
+    </div>
+    @if (users.Count == 0)
+    {
+        <p>No users yet. Run the synthetic data generator (see README).</p>
+    }
+}
+else
+{
+    <p>Sign-in isn't available yet. Sign-in with Microsoft, Google and Apple accounts comes in a later stage.</p>
+}
+
+@code {
+    private IReadOnlyList<UserAccessData> users = [];
+
+    [SupplyParameterFromQuery]
+    private string? signedOut { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? failed { get; set; }
+
+    private bool SignedOut => !string.IsNullOrEmpty(signedOut);
+
+    private bool Failed => !string.IsNullOrEmpty(failed);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Environment.DevSignInEnabled)
+            users = await PostgresDal.ForSystem(DataSource).Users.ListActiveAsync();
+    }
+
+    private static string RoleList(UserAccessData user) =>
+        user.Roles.Count == 0 ? "no roles" : string.Join(", ", user.Roles.Select(McmRoles.DisplayName));
+}

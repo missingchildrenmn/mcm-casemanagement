@@ -1,0 +1,45 @@
+using Dapper;
+using Npgsql;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+/// <summary>
+/// What kind of database this is, from the <c>mcm.environment</c> setting the bootstrap script
+/// puts on the database (deploy/db/bootstrap.sql): development, test, pilot or production.
+/// </summary>
+public static class DatabaseInfo
+{
+    public const string Production = "production";
+
+    /// <summary>
+    /// Reads the value stored on the database itself (ALTER DATABASE ... SET), not
+    /// <c>current_setting</c>: a session can override a setting with SET or a connection string's
+    /// <c>Options=-c ...</c>, and that must not turn a production database into a "test" one.
+    /// </summary>
+    public static async Task<string?> GetEnvironmentAsync(NpgsqlConnection connection, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var value = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+            """
+            SELECT nullif(substr(c, length('mcm.environment=') + 1), '')
+              FROM pg_catalog.pg_db_role_setting s
+              JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase
+             CROSS JOIN LATERAL unnest(s.setconfig) AS c
+             WHERE d.datname = current_database()
+               AND s.setrole = 0
+               AND c LIKE 'mcm.environment=%'
+            """, cancellationToken: ct));
+        return value?.Trim().ToLowerInvariant();
+    }
+
+    public static async Task<string?> GetEnvironmentAsync(NpgsqlDataSource dataSource, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        return await GetEnvironmentAsync(connection, ct);
+    }
+
+    /// <summary>True only for databases marked development or test.</summary>
+    public static bool AllowsSyntheticData(string? environment)
+        => environment is "development" or "test";
+}
