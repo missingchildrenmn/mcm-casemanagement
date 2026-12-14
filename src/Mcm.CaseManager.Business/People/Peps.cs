@@ -110,7 +110,7 @@ public partial class PepDesignationList : ReadOnlyListBase<PepDesignationList, P
     }
 }
 
-/// <summary>A case on the file: number, category, status and lead only (PEP-6).</summary>
+/// <summary>A case on the file: number, category, status, dates and lead only (PEP-6, PEP-8).</summary>
 [CslaImplementProperties]
 public partial class PepCaseInfo : ReadOnlyBase<PepCaseInfo>
 {
@@ -126,9 +126,14 @@ public partial class PepCaseInfo : ReadOnlyBase<PepCaseInfo>
     /// <summary>Whether the user may open the case.</summary>
     public partial bool CanOpen { get; private set; }
 
+    public partial DateTime OpenedAt { get; private set; }
+    public partial DateTime? ClosedAt { get; private set; }
+
     [FetchChild]
     private void FetchChild(PepCaseData data)
     {
+        LoadProperty(OpenedAtProperty, data.OpenedAt.UtcDateTime);
+        LoadProperty(ClosedAtProperty, data.ClosedAt?.UtcDateTime);
         LoadProperty(CaseIdProperty, data.CaseId);
         LoadProperty(NumberProperty, data.Number);
         LoadProperty(CategoryProperty, data.Category);
@@ -241,6 +246,58 @@ public partial class PepFile : ReadOnlyBase<PepFile>
         if (lookedUp.Length > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.CaseLookup, RecordType: "case", RecordIds: lookedUp, Detail: "pep file"));
         await session.CommitAsync();
+    }
+}
+
+/// <summary>A file on the list of PEPs (PEP-8): the name, the designation and counts only.</summary>
+[CslaImplementProperties]
+public partial class PepListInfo : ReadOnlyBase<PepListInfo>
+{
+    public partial Guid PersonId { get; private set; }
+    public partial string Name { get; private set; }
+    public partial bool IsOpen { get; private set; }
+    public partial DateTime DesignatedAt { get; private set; }
+    public partial int Cases { get; private set; }
+    public partial int Records { get; private set; }
+    public partial int Inquiries { get; private set; }
+
+    [FetchChild]
+    private void FetchChild(PepListData data)
+    {
+        LoadProperty(PersonIdProperty, data.PersonId);
+        LoadProperty(NameProperty, data.Name);
+        LoadProperty(IsOpenProperty, data.IsOpen);
+        LoadProperty(DesignatedAtProperty, data.DesignatedAt.UtcDateTime);
+        LoadProperty(CasesProperty, data.Cases);
+        LoadProperty(RecordsProperty, data.Records);
+        LoadProperty(InquiriesProperty, data.Inquiries);
+    }
+}
+
+/// <summary>
+/// PEP-8: the PEP files the user may open, with counts of linked cases, outside records and
+/// inquiries. Directors see every file; case workers those on a case they're assigned to.
+/// Logged as a search naming every person listed (PEP-9).
+/// </summary>
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class PepList : ReadOnlyListBase<PepList, PepListInfo>
+{
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+        => BusinessRules.AddRule(typeof(PepList), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.CaseWorker));
+
+    [Fetch]
+    private async Task Fetch([Inject] IPepDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<PepListInfo> childPortal)
+    {
+        var rows = await dal.ListFilesAsync();
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "person",
+            RecordIds: [.. rows.Select(r => r.PersonId)], Detail: "pep list"));
     }
 }
 

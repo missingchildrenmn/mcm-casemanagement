@@ -751,6 +751,13 @@ highlights. `person_relationship` joins it when relationships are built (stage 1
 logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15) is rendered from the same
 query on the server and logged as an export.
 
+The **PEP reports** (PEP-8, stage 10d): the file shows each linked case's opened and closed dates,
+and a combined timeline (designations, cases opening and closing, inquiries, dated outside records,
+notes) built only from what the file already shows that user. The list of PEP files (`/peps`,
+`PepDal.ListFilesAsync`) covers every file `mcm.can_see_pep_file` lets the user open, with counts
+of linked cases, outside records and inquiries under the same rules as the file; it is logged as
+a search naming every person listed.
+
 Alerts (PEP-5) are raised by the business layer whenever a `case_participant` or `inquiry`
 row is saved that links a person with an open `pep` designation; the alert
 row points at the PEP file, and the app shows the case numbers to recipients

@@ -15,6 +15,12 @@ public interface IPepDal
     /// <summary>Closes the open designation (PEP-1). Directors only.</summary>
     Task CloseAsync(Guid personId, string reason, CancellationToken ct = default);
 
+    /// <summary>
+    /// PEP-8: every file the user may open (Directors: all, open or closed; case workers: open
+    /// designations on a case they're assigned to), with counts of what the user would see in it.
+    /// </summary>
+    Task<IReadOnlyList<PepListData>> ListFilesAsync(CancellationToken ct = default);
+
     /// <summary>Asks the Directors to designate someone linked to a case the user can see (PEP-1).</summary>
     Task<Guid> RequestAsync(Guid personId, Guid caseId, string note, CancellationToken ct = default);
 }
@@ -47,7 +53,14 @@ public sealed record PepFileData(
 public sealed record PepDesignationData(
     DateTimeOffset DesignatedAt, string? DesignatedBy, string? Reason, DateTimeOffset? ClosedAt, string? ClosedBy, string? CloseReason);
 
-/// <summary>A linked case: its number, category, status and lead only (PEP-6); CanOpen when the user may see it.</summary>
-public sealed record PepCaseData(Guid CaseId, string Number, string? Category, bool IsOpen, string? Lead, string Roles, bool CanOpen);
+/// <summary>A linked case: its number, category, status, dates and lead only (PEP-6, PEP-8); CanOpen when the user may see it.</summary>
+public sealed record PepCaseData(Guid CaseId, string Number, string? Category, bool IsOpen, string? Lead, string Roles, bool CanOpen,
+    DateTimeOffset OpenedAt, DateTimeOffset? ClosedAt);
+
+/// <param name="DesignatedAt">The latest designation.</param>
+/// <param name="Cases">Linked cases, as the file shows them to this user.</param>
+/// <param name="Records">Outside records this user may see.</param>
+/// <param name="Inquiries">Inquiries and tips, as the file shows them to this user.</param>
+public sealed record PepListData(Guid PersonId, string Name, bool IsOpen, DateTimeOffset DesignatedAt, int Cases, int Records, int Inquiries);
 
 public sealed record PepInquiryData(Guid InquiryId, string Number, string Type, DateTimeOffset ReceivedAt, string Role);

@@ -1,0 +1,66 @@
+@page "/peps"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PepList> ListPortal
+
+@* PEP-8: every PEP file the user may open, with counts. Directors see all of them, closed ones
+   included; case workers the open ones on a case they're assigned to. The list is logged (PEP-9). *@
+
+<PageTitle>PEP files · MCM Case Manager</PageTitle>
+
+<h1>PEP files</h1>
+<p class="text-muted small">
+    Previously encountered persons. Being on this list says nothing about guilt.
+    The counts are of what you can see in each file.
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (list is null)
+{
+    <p>Loading…</p>
+}
+else if (list.Count == 0)
+{
+    <p class="text-muted">No files that you can see.</p>
+}
+else
+{
+    <table class="table table-sm pep-list">
+        <thead>
+            <tr><th>Person</th><th>Designation</th><th>Designated</th><th class="text-end">Cases</th><th class="text-end">Outside records</th><th class="text-end">Inquiries and tips</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var p in list)
+            {
+                <tr @key="p.PersonId">
+                    <td><a href="people/@p.PersonId/pep">@p.Name</a></td>
+                    <td>@(p.IsOpen ? "Designated" : "Closed")</td>
+                    <td>@PepTimeline.Date(McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(p.DesignatedAt, DateTimeKind.Utc))))</td>
+                    <td class="text-end">@p.Cases</td>
+                    <td class="text-end">@p.Records</td>
+                    <td class="text-end">@p.Inquiries</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private PepList? list;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            list = await ListPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}
