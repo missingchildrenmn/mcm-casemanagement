@@ -78,6 +78,13 @@ public sealed class ProfessionalTests
         home.Value = "555-0199";
         home.Safety = PersonValues.SafetySafe;
         edit.ContactMethods.Add(home);
+        // A work email marked unsafe never shows.
+        var unsafeEmail = await host.GetChildDataPortal<ContactMethodEdit>().CreateChildAsync();
+        unsafeEmail.Kind = "email";
+        unsafeEmail.Value = "old@agency.example.org";
+        unsafeEmail.Safety = PersonValues.SafetyUnsafe;
+        unsafeEmail.PersonOrganizationId = c.Id.ToString();
+        edit.ContactMethods.Add(unsafeEmail);
         edit = await edit.SaveAsync();
 
         var directory = await host.GetDataPortal<ProfessionalDirectory>().PortalFetchAsync(family);
@@ -126,7 +133,8 @@ public sealed class ProfessionalTests
         work.Safety = PersonValues.SafetySafe;
         work.PersonOrganizationId = c.Id.ToString();
         edit.ContactMethods.Add(work);
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await edit.SaveAsync());
+        var refused = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await edit.SaveAsync());
+        Assert.IsInstanceOfType<ConcurrencyException>(refused.BusinessException);
     }
 
     [TestMethod]

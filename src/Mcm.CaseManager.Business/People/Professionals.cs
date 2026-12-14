@@ -219,9 +219,14 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
     }
 
     [Fetch]
-    private async Task Fetch(Guid id, [Inject] IProfessionalDal dal, [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
+    private async Task Fetch(Guid id, [Inject] IProfessionalDal dal, [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal,
+        [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
     {
+        await using var session = await sessions.BeginAsync();
         var data = await dal.GetConnectionAsync(id) ?? throw new RecordNotFoundException("That connection doesn't exist, or you can't see it.");
+        // Part of the person's record: in their access report.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [data.PersonId],
+            Detail: "organization connection"));
         LoadProperty(IdProperty, data.Id);
         LoadProperty(PersonIdProperty, data.PersonId);
         LoadProperty(OrganizationIdProperty, data.OrganizationId.ToString());
@@ -231,6 +236,7 @@ public partial class PersonOrganizationEdit : BusinessBase<PersonOrganizationEdi
         LoadProperty(ToOnProperty, data.ToOn?.ToDateTime(TimeOnly.MinValue));
         LoadProperty(VersionProperty, data.Version);
         await LoadChoicesAsync(dal, choicePortal, id);
+        await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
 

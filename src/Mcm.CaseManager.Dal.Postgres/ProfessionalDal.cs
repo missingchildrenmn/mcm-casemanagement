@@ -55,7 +55,11 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
     {
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<ConnectionRow>(s.Command(
-            $"SELECT {ConnectionColumns} {ConnectionFrom} WHERE o.id = @id AND mcm.can_see_person(@userId, o.person_id)",
+            $"""
+            SELECT {ConnectionColumns} {ConnectionFrom}
+              JOIN mcm.person p ON p.id = o.person_id
+             WHERE o.id = @id AND p.merged_into IS NULL AND mcm.can_see_person(@userId, o.person_id)
+            """,
             new { id, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return row?.ToData();
@@ -173,18 +177,28 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
         // People with any connection, current or past; by name (similar or partial, as person
         // search) or by the organization's name.
         var people = (await s.Connection.QueryAsync<(Guid Id, string Name)>(s.Command("""
-            WITH q AS (SELECT mcm.search_text(@query) AS t)
-            SELECT p.id, concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) AS name
-              FROM mcm.person p, q
-             WHERE p.merged_into IS NULL AND mcm.is_professional(p.id)
-               AND (q.t = ''
-                    OR mcm.name_similarity(q.t, p.given_name || ' ' || p.family_name) >= 0.4
-                    OR public.word_similarity(q.t, mcm.search_text(p.given_name || ' ' || p.family_name)) >= 0.6
-                    OR (' ' || mcm.search_text(p.given_name || ' ' || p.family_name)) LIKE '% ' || replace(replace(replace(q.t, '\', '\\'), '%', '\%'), '_', '\_') || '%'
-                    OR EXISTS (SELECT 1 FROM mcm.person_organization o JOIN mcm.organization g ON g.id = o.organization_id
-                                WHERE o.person_id = p.id
-                                  AND strpos(mcm.search_text(g.name), q.t) > 0))
-             ORDER BY p.family_name, p.given_name, p.id
+            WITH q AS (SELECT mcm.search_text(@query) AS t),
+            scored AS (
+                SELECT p.id, p.given_name, p.family_name,
+                       CASE WHEN q.t = '' THEN 1.0 ELSE greatest(
+                           CASE WHEN mcm.name_similarity(q.t, p.given_name || ' ' || p.family_name) >= 0.4
+                                THEN mcm.name_similarity(q.t, p.given_name || ' ' || p.family_name) END,
+                           CASE WHEN public.word_similarity(q.t, mcm.search_text(p.given_name || ' ' || p.family_name)) >= 0.6
+                                THEN public.word_similarity(q.t, mcm.search_text(p.given_name || ' ' || p.family_name)) END,
+                           CASE WHEN length(q.t) >= 2
+                                 AND (' ' || mcm.search_text(p.given_name || ' ' || p.family_name)) LIKE '% ' || replace(replace(replace(q.t, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+                                THEN 0.9 END,
+                           CASE WHEN length(q.t) >= 2 AND EXISTS (
+                                    SELECT 1 FROM mcm.person_organization o JOIN mcm.organization g ON g.id = o.organization_id
+                                     WHERE o.person_id = p.id AND strpos(mcm.search_text(g.name), q.t) > 0)
+                                THEN 0.8 END) END AS score
+                  FROM mcm.person p, q
+                 WHERE p.merged_into IS NULL AND mcm.is_professional(p.id)
+            )
+            SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) AS name
+              FROM scored
+             WHERE score IS NOT NULL
+             ORDER BY score DESC, family_name, given_name, id
              LIMIT @limit
             """, new { query, limit }, ct))).ToList();
         var ids = people.Select(p => p.Id).ToArray();
@@ -193,7 +207,7 @@ public sealed class ProfessionalDal(DbSessionFactory sessions) : IProfessionalDa
         var contacts = (await s.Connection.QueryAsync<ContactRow>(s.Command("""
             SELECT c.person_id AS "PersonId", c.person_organization_id AS "PersonOrganizationId", c.kind AS "Kind", c.value AS "Value"
               FROM mcm.contact_method c
-             WHERE c.person_id = ANY(@ids) AND c.person_organization_id IS NOT NULL AND c.is_current
+             WHERE c.person_id = ANY(@ids) AND c.person_organization_id IS NOT NULL AND c.is_current AND c.safety <> 'unsafe'
              ORDER BY c.is_preferred DESC, c.kind, c.value
             """, new { ids }, ct))).ToList();
         var notes = (await s.Connection.QueryAsync<NoteRow>(s.Command($"""

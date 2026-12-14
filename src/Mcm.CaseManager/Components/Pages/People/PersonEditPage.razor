@@ -137,6 +137,10 @@ else
                     }
                 </div>
             }
+            @if (connectionsError is not null)
+            {
+                <div class="alert alert-warning small">@connectionsError</div>
+            }
             <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddContactAsync">Add a contact method</button>
             <div class="form-text">If a number or address stops working, untick “Still in use” instead of removing it: it still helps recognize a repeat caller.</div>
         </fieldset>
@@ -188,6 +192,7 @@ else
     private string? saveError;
     private bool saving;
     private IReadOnlyList<(string Value, string Display)> connections = [];
+    private string? connectionsError;
     private readonly string today = Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     protected override void OnInitialized()
@@ -220,6 +225,7 @@ else
         else if (!vm.Model.CanEdit)
             loadError = "Only a Director can change a team member's record, and nobody can change their own.";
         connections = [];
+        connectionsError = null;
         if (vm.Model is { IsNew: false } person && loadError is null)
         {
             try
@@ -227,9 +233,9 @@ else
                 var professional = await ProfessionalPortal.PortalFetchAsync(person.Id);
                 connections = [.. professional.Connections.Select(c => (c.Id.ToString(), "Work contact: " + c.Label))];
             }
-            catch (DataPortalException ex)
+            catch (DataPortalException)
             {
-                loadError = Message(ex, OpenFailed);
+                connectionsError = "Their organization connections couldn't be loaded, so work contacts can't be marked now. Everything else can be changed.";
             }
         }
     }
