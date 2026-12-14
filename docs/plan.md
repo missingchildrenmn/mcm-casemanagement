@@ -209,7 +209,7 @@ installing and managing VPN software on every personal device. The POC stays tai
 | Volumes | About 100 inquiries and 40 cases a year, about 5 people per case. Historical entry undecided; if done, probably a couple of years. | Data model; HIST-1–3 |
 | Microsoft 365 administration | Teresa and/or Rocky. | Section 8 |
 | Sensitivity | Case-level isolation is required; all case records are sensitive; inquiries are less so. | Section 2 of requirements; CASE-8, INQ-7, HOME-3 |
-| Retention | Under review; records currently kept indefinitely. Decided: open cases are never destroyed; closed cases will be destroyed or de-identified to statistics. | Section 4.14 of requirements; RET-1–4 later |
+| Retention | Under review; records currently kept indefinitely. Decided: open cases are never destroyed; closed cases are reduced to statistics after a period per closing category (default 20 years); other records have their own periods; PEP links and open related cases hold a closed case. | Section 4.14 of requirements; RET-1–4 later |
 | Email capture | Manual uploads, not automatic gathering. | DOC-7 |
 | Approvals | A 2–3 person intake team works together on new inquiries, cases, tips and repeat callers. Closure: open question → see section 8. | Intake team role; CASE-2, CASE-7, TIP-4 |
 | Reports | All de-identified, board included. Case workers see their own cases; the Director sees all cases and details. | RPT-3, RPT-5; Director role |

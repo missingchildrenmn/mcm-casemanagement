@@ -482,31 +482,28 @@ MCM's retention policy is under review; today records are kept indefinitely. Unt
 adopted, nothing is deleted. The design keeps permanent deletion possible so a policy can be
 applied later.
 
-What MCM has decided so far: **no open case is ever destroyed**. Closed cases will be, at some
-point, either destroyed outright or reduced to statistics with all personal information removed.
+What MCM has decided so far: **no open case is ever destroyed**. Closed cases are reduced to
+statistics, with all personal information removed, after a period set for each closing category
+(default 20 years). Every other kind of record has its own period.
 
 | ID | Requirement | Pri |
 |---|---|---|
-| RET-1 | Retention periods per record type (inquiry-only, closed case, evidence, ...), set by the Administrator once the policy is adopted. Default: keep indefinitely. | L |
+| RET-1 | **Retention periods**: closed cases have a period for each closing category (default **20 years** from closing). Every other kind of record has its own period and its own action (destroy or reduce to statistics, RET-8), for example inquiries that never became cases, tips not attached to a case, and team-member records (screenings, references, incidents, training records). The Administrator sets them as the policy says. Until a period is set for a kind of record, it is kept indefinitely. | L |
 | RET-2 | A retention review lists records past their period for a Director to approve destruction. Nothing is destroyed automatically. | L |
 | RET-3 | Destruction removes the record and its files permanently, purges copies of its content from the change log (AUD-7), and leaves an audit entry saying what kind of record was destroyed, when and by whom, without its content. | L |
-| RET-4 | Legal hold on a record stops destruction, including of its documents. | L |
+| RET-4 | Legal hold on a record stops destruction, including of its documents. A closed case is also held automatically while its subject or any participant is a PEP (PEP-1), and while any case related to it (LINK-4) is open; when that ends, the retention review picks it up if its period has passed. | L |
 | RET-5 | Destroying a record destroys the documents linked only to records being destroyed. A document still linked to a record that is kept stays, and the retention review shows which documents stay and why. | L |
 | RET-6 | Destroyed data remains in backups until they age out. The backup retention period (REL-4) is stated in the retention policy, so "destroyed" has a known end date. Copies already downloaded to devices can't be recalled, which is why Download is a separate permission (DOC-3). | L |
 | RET-7 | **Open cases are never destroyed or de-identified.** The server refuses it, whatever the retention settings say. A closed case's retention period counts from its closing date; reopening the case stops the clock, and closing it again starts it over. | L |
-| RET-8 | **De-identify instead of destroy**: for each record type, the policy chooses destroy (RET-3) or de-identify. De-identifying a closed case keeps a statistics-only record and destroys everything else as in RET-3: people (unless still linked to a record that is kept), names, contact details, narratives, notes, activities' text, tips, background findings and documents. The statistics record keeps only: year and month opened and closed, opening and closing category, tags, adult or minor, age band of the subject when missing, closure reason and outcome, how long the case was open, counts of activities, tips, referrals and volunteer hours by type, and the services provided. No case number, exact dates, places or free text. | L |
+| RET-8 | **Reduce to statistics**: closed cases are always reduced to statistics, never simply destroyed; for other kinds of record the policy chooses destroy (RET-3) or reduce to statistics. Reducing a closed case keeps a statistics-only record and destroys everything else as in RET-3: people (unless still linked to a record that is kept), names, contact details, narratives, notes, activities' text, tips, background findings and documents. The statistics record keeps only: year and month opened and closed, opening and closing category, tags, adult or minor, age band of the subject when missing, closure reason and outcome, how long the case was open, counts of activities, tips, referrals and volunteer hours by type, and the services provided. No case number, exact dates, places or free text. | L |
 | RET-9 | Reports (RPT) count statistics records together with live records, so totals and multi-year trends don't change when old cases are de-identified. Small-count suppression (RPT-5) applies to them too. | L |
 
-Open questions (for the policy):
+Decided by MCM:
 
-1. Destroy or de-identify closed cases? *Recommendation: de-identify (RET-8), so MCM's statistics
-   and grant reports keep their history.*
-2. How long after closing? Is it the same for every closing category?
-3. Inquiries that never became cases, unattached tips and team-member records (screenings,
-   references, incidents): what period, and destroy or de-identify?
-4. A closed case linked to a PEP (PEP-1) or to an open related case (LINK-4): keep it until the
-   PEP file or the related case is closed too, or treat it as a legal hold (RET-4)?
-
+1. Closed cases are reduced to statistics (RET-8), not destroyed outright.
+2. Each closing category has its own period; the default is 20 years after closing (RET-1).
+3. Other kinds of record each have their own period and action (RET-1).
+4. A closed case linked to a PEP or to an open related case is held until that ends (RET-4).
 ## 5. Non-functional requirements
 
 ### 5.1 No AI (non-negotiable)

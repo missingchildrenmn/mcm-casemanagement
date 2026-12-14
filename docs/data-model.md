@@ -464,10 +464,13 @@ departed users still show in history.
 can move between hosts or restart without signing everyone out (MNT-4).
 
 **retention_policy** and **legal_hold**: added when MCM adopts a retention policy (RET-1 to
-RET-4). The destruction procedure checks `case.status` itself and refuses an open case (RET-7),
+RET-4). `retention_policy` has a row per kind of record (period, action: destroy or reduce to
+statistics) and, for closed cases, a row per closing category (default 20 years, always reduce to
+statistics). Automatic holds (PEP link, open related case) are computed by the retention review,
+not stored. The destruction procedure checks `case.status` itself and refuses an open case (RET-7),
 so no policy setting can override it.
 
-**case_statistic** (RET-8, RET-9): the de-identified remains of a closed case: year and month
+**case_statistic** (RET-8, RET-9): what remains of a closed case after it is reduced to statistics: year and month
 opened and closed, opening and closing category, tags, adult or minor, age band, closure reason,
 outcome, days open, counts by activity type, tips, referrals, volunteer hours by type, services
 provided. No key back to the destroyed case and no free text. Written in the same transaction
