@@ -206,22 +206,32 @@ else
     private string? saveError;
     private bool saving;
 
+    private bool disposed;
+
     protected override void OnInitialized()
     {
-        vm.ModelPropertyChanged += async (_, e) =>
-        {
-            if (e.PropertyName is nameof(InquiryEdit.AboutName) or nameof(InquiryEdit.PoliceCaseNumber))
-                MatchCasesSoon();
-            await InvokeAsync(StateHasChanged);
-        };
-        vm.ModelChildChanged += async (_, e) =>
-        {
-            if (e.PropertyChangedArgs?.PropertyName == nameof(HelpRequestEdit.SubjectPersonName))
-                MatchCasesSoon();
-            await InvokeAsync(StateHasChanged);
-        };
-        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelPropertyChanged += OnModelPropertyChanged;
+        vm.ModelChildChanged += OnModelChildChanged;
+        vm.PropertyChanged += OnViewModelChanged;
     }
+
+    private async void OnModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InquiryEdit.AboutName) or nameof(InquiryEdit.PoliceCaseNumber))
+            MatchCasesSoon();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Choosing the help request's subject sets its id (the name is loaded with it).
+    private async void OnModelChildChanged(object? sender, Csla.Core.ChildChangedEventArgs e)
+    {
+        if (e.PropertyChangedArgs?.PropertyName is nameof(HelpRequestEdit.SubjectPersonId) or nameof(HelpRequestEdit.SubjectPersonName))
+            MatchCasesSoon();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        => await InvokeAsync(StateHasChanged);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -260,19 +270,24 @@ else
     /// </summary>
     private void MatchCasesSoon()
     {
+        if (disposed)
+            return;
+        // The earlier wait is cancelled, not disposed: its own continuation may still read it.
         matchDelay?.Cancel();
-        matchDelay?.Dispose();
         var delay = matchDelay = new CancellationTokenSource();
+        var token = delay.Token;
         _ = InvokeAsync(async () =>
         {
             try
             {
-                await Task.Delay(800, delay.Token);
+                await Task.Delay(800, token);
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
                 return;
             }
+            if (disposed)
+                return;
             await MatchCasesAsync();
             StateHasChanged();
         });
@@ -280,8 +295,11 @@ else
 
     public void Dispose()
     {
+        disposed = true;
         matchDelay?.Cancel();
-        matchDelay?.Dispose();
+        vm.ModelPropertyChanged -= OnModelPropertyChanged;
+        vm.ModelChildChanged -= OnModelChildChanged;
+        vm.PropertyChanged -= OnViewModelChanged;
     }
 
     /// <summary>
@@ -293,7 +311,9 @@ else
         var model = vm.Model;
         if (model is null)
             return;
-        var name = !string.IsNullOrWhiteSpace(model.AboutName) ? model.AboutName.Trim() : model.HelpRequest.SubjectPersonName?.Trim() ?? string.Empty;
+        // A subject chosen from a person record is the more reliable name; else the name as given.
+        var name = !string.IsNullOrWhiteSpace(model.HelpRequest.SubjectPersonName) ? model.HelpRequest.SubjectPersonName.Trim()
+            : model.AboutName?.Trim() ?? string.Empty;
         var reference = model.PoliceCaseNumber?.Trim() ?? string.Empty;
         if ((name, reference) == matchedFor)
             return;

@@ -402,11 +402,13 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     private static async Task CheckTipContactAsync(DbSession s, CaseParticipantUpdate p, CurrentRow? stored, CancellationToken ct)
     {
         var usual = stored?.IsTipContact ?? p.Role == "law_enforcement";
-        if (p.IsTipContact != usual && !await CanChooseTipContactsAsync(s, p.CaseId, ct))
+        var canChoose = await CanChooseTipContactsAsync(s, p.CaseId, ct);
+        if (p.IsTipContact != usual && !canChoose)
             throw new ChangeRefusedException("Only the case's lead contact or a Director can choose its tip contacts.");
-        // Checked as someone becomes a tip contact, or stops being law enforcement while one, so
-        // an unrelated edit of an existing tip contact isn't refused.
-        var becomes = p.IsTipContact && (stored is null || !stored.IsTipContact || stored.Role == "law_enforcement");
+        // Checked as someone becomes a tip contact; and, for those who could untick the box, as a
+        // tip contact stops being law enforcement. Anyone else's unrelated edit isn't refused.
+        var becomes = p.IsTipContact
+            && (stored is null || !stored.IsTipContact || (canChoose && stored.Role == "law_enforcement"));
         if (becomes && p.Role != "law_enforcement" && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT mcm.is_professional(@PersonId)", new { p.PersonId }, ct)))
             throw new ChangeRefusedException("A tip contact is a law-enforcement contact or a professional: add their organization to their record first.");

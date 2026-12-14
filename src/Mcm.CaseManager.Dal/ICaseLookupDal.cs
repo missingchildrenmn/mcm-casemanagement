@@ -35,5 +35,5 @@ public sealed record CaseLookupData(
     bool CanSee);
 
 /// <summary>A case's tip contact (CASE-31): who they are and how to reach them at work, nothing about their part in the case.</summary>
-/// <param name="WorkContacts">Their current work phone numbers and email addresses (PRO-5).</param>
-public sealed record TipContactData(string Name, string? Organization, string? Title, IReadOnlyList<string> WorkContacts);
+/// <param name="Organization">Each current connection as "title, organization", separated by semicolons.</param>
+public sealed record TipContactData(string Name, string? Organization, IReadOnlyList<string> WorkContacts);

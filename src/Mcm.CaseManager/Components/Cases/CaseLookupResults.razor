@@ -9,7 +9,6 @@
             @if (c.Hidden)
             {
                 <div class="fw-semibold">A matching case exists: contact a Director.</div>
-                <div class="text-muted small">Matched on @c.MatchedOn.</div>
             }
             else
             {
@@ -45,7 +44,7 @@
                             @foreach (var t in c.TipContacts)
                             {
                                 <li>
-                                    @t.Name@(t.Title is null ? "" : $", {t.Title}")@(t.Organization is null ? "" : $", {t.Organization}")
+                                    @t.Name@(t.Organization is null ? "" : $" ({t.Organization})")
                                     @if (string.IsNullOrEmpty(t.WorkContacts))
                                     {
                                         <span class="text-muted"> · no work contact recorded: ask the lead contact</span>

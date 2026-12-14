@@ -90,7 +90,7 @@ public sealed class CaseLookupTests
         StringAssert.Contains(found.SubjectNames, family);
         Assert.IsNotNull(found.LeadName);
         var tip = found.TipContacts.Single();
-        Assert.AreEqual("Detective", tip.Title);
+        StringAssert.StartsWith(tip.Organization, "Detective, Example Police Department");
         StringAssert.Contains(tip.WorkContacts, "555-0142");
         // The intake team can't open cases at all.
         await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(() => intakeHost.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId));
@@ -136,6 +136,7 @@ public sealed class CaseLookupTests
             Assert.IsNull(hidden.Number);
             Assert.AreEqual(string.Empty, hidden.SubjectNames);
             Assert.IsEmpty(hidden.TipContacts);
+            Assert.AreEqual(string.Empty, hidden.MatchedOn, "not even what matched");
         }
         await using (var host = HostFor(await SignInAsync(director)))
         {

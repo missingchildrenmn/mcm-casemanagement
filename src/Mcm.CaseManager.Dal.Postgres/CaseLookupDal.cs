@@ -85,7 +85,8 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
         var contacts = shown.Length == 0 ? [] : (await s.Connection.QueryAsync<ContactRow>(s.Command($"""
             -- One entry per tip contact, with all their current organization connections.
             SELECT cp.case_id AS "CaseId", min({NameSql}) AS "Name",
-                   string_agg(DISTINCT g.name, '; ') AS "Organization", string_agg(DISTINCT o.title, '; ') AS "Title",
+                   -- Each connection's title with its own organization.
+                   string_agg(DISTINCT concat_ws(', ', nullif(o.title, ''), g.name), '; ') FILTER (WHERE o.id IS NOT NULL) AS "Organization",
                    (SELECT array_agg(m.value ORDER BY m.kind DESC, m.value) FROM mcm.contact_method m
                      JOIN mcm.person_organization w ON w.id = m.person_organization_id
                      WHERE m.person_id = cp.person_id AND m.is_current AND m.safety <> 'unsafe' AND m.kind IN ('phone', 'email')
@@ -95,16 +96,18 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
               LEFT JOIN mcm.person_organization o ON o.person_id = p.id
                     AND (o.from_on IS NULL OR o.from_on <= mcm.local_today()) AND (o.to_on IS NULL OR o.to_on >= mcm.local_today())
               LEFT JOIN mcm.organization g ON g.id = o.organization_id
-             WHERE cp.case_id = ANY(@shown) AND cp.is_tip_contact AND (cp.to_on IS NULL OR cp.to_on >= mcm.local_today())
+             WHERE cp.case_id = ANY(@shown) AND cp.is_tip_contact
+               AND (cp.from_on IS NULL OR cp.from_on <= mcm.local_today()) AND (cp.to_on IS NULL OR cp.to_on >= mcm.local_today())
              GROUP BY cp.case_id, cp.person_id
              ORDER BY min(p.family_name), min(p.given_name)
             """, new { shown }, ct))).ToList();
         await s.CommitAsync(ct);
 
         return [.. matches.Select(m => m.Protected && !m.CanSee
-            ? new CaseLookupData(m.Id, true, null, null, m.MatchedOn, [], null, [], [], false)
+            // Not even what matched: that would say a protected person is a case's subject.
+            ? new CaseLookupData(m.Id, true, null, null, string.Empty, [], null, [], [], false)
             : new CaseLookupData(m.Id, false, m.Number, m.Status, m.MatchedOn, m.SubjectNames ?? [], m.LeadName, m.OtherWorkers ?? [],
-                [.. contacts.Where(c => c.CaseId == m.Id).Select(c => new TipContactData(c.Name ?? "(no name)", c.Organization, c.Title, c.WorkContacts ?? []))],
+                [.. contacts.Where(c => c.CaseId == m.Id).Select(c => new TipContactData(c.Name ?? "(no name)", c.Organization, c.WorkContacts ?? []))],
                 m.CanSee))];
     }
 
@@ -126,7 +129,6 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
         public Guid CaseId { get; set; }
         public string? Name { get; set; }
         public string? Organization { get; set; }
-        public string? Title { get; set; }
         public string[]? WorkContacts { get; set; }
     }
 }

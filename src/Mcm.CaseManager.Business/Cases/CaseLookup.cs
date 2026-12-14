@@ -11,8 +11,8 @@ namespace Mcm.CaseManager.Business.Cases;
 public partial class TipContactInfo : ReadOnlyBase<TipContactInfo>
 {
     public partial string Name { get; private set; }
+    /// <summary>Each current connection as "title, organization".</summary>
     public partial string? Organization { get; private set; }
-    public partial string? Title { get; private set; }
 
     /// <summary>Work phone numbers and email addresses, one per line.</summary>
     public partial string WorkContacts { get; private set; }
@@ -22,7 +22,6 @@ public partial class TipContactInfo : ReadOnlyBase<TipContactInfo>
     {
         LoadProperty(NameProperty, data.Name);
         LoadProperty(OrganizationProperty, data.Organization);
-        LoadProperty(TitleProperty, data.Title);
         LoadProperty(WorkContactsProperty, string.Join("\n", data.WorkContacts));
     }
 }
