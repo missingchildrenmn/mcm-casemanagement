@@ -19,6 +19,22 @@ internal static class ConsentChecks
                FOR SHARE OF k
             """, new { caseId, serviceId }, ct))).Any();
 
+    /// <summary>The services current forms on the case cover now.</summary>
+    public static async Task<HashSet<Guid>> CoveredServicesAsync(DbSession s, Guid caseId, CancellationToken ct)
+        => [.. await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT DISTINCT x.service_id FROM mcm.consent k
+              JOIN mcm.consent_covered_service x ON x.consent_id = k.id
+             WHERE k.case_id = @caseId AND mcm.consent_is_current(k.id)
+            """, new { caseId }, ct))];
+
+    /// <summary>Take-down tasks for what was covered <paramref name="before"/> and isn't now (CASE-30).</summary>
+    public static async Task TakeDownLostAsync(DbSession s, Guid caseId, HashSet<Guid> before, string why, CancellationToken ct)
+    {
+        var lost = before.Except(await CoveredServicesAsync(s, caseId, ct)).ToList();
+        if (lost.Count > 0)
+            await CreateTakeDownTasksAsync(s, caseId, lost, why, ct);
+    }
+
     /// <summary>
     /// Take-down tasks (CASE-30) for the case's lead contact (CASE-26), or the user when the case
     /// has none: one for each running publicity whose type needs consent for one of
@@ -33,6 +49,7 @@ internal static class ConsentChecks
         var args = new { caseId, all = services is null, services = (services ?? []).ToArray(), why, userId = s.UserId };
         var owner = """
             coalesce((SELECT a.user_id FROM mcm.case_assignment a
+                        JOIN mcm.app_user u ON u.id = a.user_id AND u.status = 'active'
                        WHERE a.case_id = @caseId AND a.is_lead AND a.ended_at IS NULL), @userId)
             """;
         var publicity = await s.Connection.ExecuteAsync(s.Command($"""
@@ -52,6 +69,9 @@ internal static class ConsentChecks
             SELECT 'Stop ' || lower(cs.name), @why, {owner}, 'high', @caseId, @userId
               FROM mcm.consent_service cs
              WHERE EXISTS (SELECT 1 FROM mcm.activity_type at WHERE at.consent_service_id = cs.id)
+               AND NOT EXISTS (SELECT 1 FROM mcm.task t
+                                WHERE t.case_id = @caseId AND t.publicity_id IS NULL AND t.status = 'open'
+                                  AND t.title = 'Stop ' || lower(cs.name))
                AND CASE WHEN @all
                         THEN EXISTS (SELECT 1 FROM mcm.activity a JOIN mcm.activity_type at ON at.id = a.type_id
                                       WHERE a.case_id = @caseId AND at.consent_service_id = cs.id)

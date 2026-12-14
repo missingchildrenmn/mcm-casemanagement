@@ -45,7 +45,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
                    p.source AS "Source", p.notes AS "Notes", r.display_name AS "RecordedBy", p.created_at AS "RecordedAt",
                    {FileCountSql} AS "FileCount",
                    mcm.can_edit_case(@userId, p.case_id) AS "CanEdit",
-                   p.approved_at IS NULL AND {ManagesSql.Replace("@caseId", "p.case_id", StringComparison.Ordinal)} AS "CanApprove",
+                   p.approved_at IS NULL AND p.ended_on IS NULL AND {ManagesSql.Replace("@caseId", "p.case_id", StringComparison.Ordinal)} AS "CanApprove",
                    p.xmin::text::bigint AS "Version"
               FROM mcm.publicity p
               JOIN mcm.case_file c ON c.id = p.case_id
@@ -76,6 +76,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         var clean = Check(publicity);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, clean.CaseId, ct);
+        await CheckRunningAsync(s, clean, ct);
         await CheckTypeAsync(s, clean, null, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""
             INSERT INTO mcm.publicity (case_id, type_id, where_ran, started_on, ended_on, source, notes, recorded_by)
@@ -91,10 +92,15 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         var clean = Check(publicity);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, clean.CaseId, ct);
-        var storedType = await s.Connection.QuerySingleOrDefaultAsync<Guid?>(s.Command(
-            "SELECT type_id FROM mcm.publicity WHERE id = @Id AND case_id = @CaseId", clean, ct))
+        var stored = await s.Connection.QuerySingleOrDefaultAsync<StoredRow>(s.Command(
+            "SELECT type_id AS \"TypeId\", ended_on IS NOT NULL AS \"Ended\" FROM mcm.publicity WHERE id = @Id AND case_id = @CaseId",
+            clean, ct))
             ?? throw new RecordNotFoundException("That publicity record isn't on this case.");
-        await CheckTypeAsync(s, clean, storedType, ct);
+        // Started again: as a new record, it needs an open case and, for its type, consent.
+        var restarted = stored.Ended && clean.EndedOn is null;
+        if (restarted)
+            await CheckRunningAsync(s, clean, ct);
+        await CheckTypeAsync(s, clean, restarted ? null : stored.TypeId, ct);
         // Approval was for this kind of publicity: a different type needs approving again.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.publicity
@@ -158,6 +164,18 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
              WHERE publicity_id = @publicityId AND status = 'open'
             """, new { publicityId, userId = s.UserId }, ct));
 
+    /// <summary>
+    /// Running publicity is recorded only on an open case: a closed one's was taken down when it
+    /// closed (CASE-30). The case row is held so closing waits for this record, and then sees it.
+    /// </summary>
+    private static async Task CheckRunningAsync(DbSession s, PublicityUpdate p, CancellationToken ct)
+    {
+        var status = await s.Connection.ExecuteScalarAsync<string>(s.Command(
+            "SELECT status FROM mcm.case_file WHERE id = @CaseId FOR SHARE", p, ct));
+        if (p.EndedOn is null && status != "open")
+            throw new ChangeRefusedException("The case is closed, so publicity on it has ended: give the date it ended.");
+    }
+
     private static string NoConsent(string service)
         => $"No signed consent form covering {service.ToLowerInvariant()} is on file for this case (CASE-28).";
 
@@ -199,8 +217,12 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         ArgumentNullException.ThrowIfNull(p);
         if (p.EndedOn is { } end && end < p.StartedOn)
             throw new ChangeRefusedException("The end date can't be before the start date.");
-        if (p.StartedOn > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        if (p.StartedOn > today)
             throw new ChangeRefusedException("The start date can't be in the future.");
+        // An end date is when it was taken down: a planned one would count it as ended already.
+        if (p.EndedOn > today)
+            throw new ChangeRefusedException("The end date can't be in the future: record it once it has been taken down.");
         return p with { WhereRan = Trim(p.WhereRan), Source = Trim(p.Source), Notes = Trim(p.Notes) };
     }
 
@@ -266,6 +288,12 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         public bool CanEdit { get; set; }
         public bool CanApprove { get; set; }
         public long Version { get; set; }
+    }
+
+    private sealed class StoredRow
+    {
+        public Guid TypeId { get; set; }
+        public bool Ended { get; set; }
     }
 
     private sealed class TypeRow

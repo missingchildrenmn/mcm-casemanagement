@@ -152,6 +152,35 @@ public sealed class PublicityTests
     }
 
     [TestMethod]
+    public async Task UntickingAServiceTakesItDownAndItDoesNotRestartWithoutConsent()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var (caseId, formId) = await CaseWithConsentAsync(editor, "Flyers and posters", "Social media");
+        var types = await IdsAsync("publicity_type");
+        var services = await IdsAsync("consent_service");
+        await using var host = HostFor(await SignInAsync(editor));
+        var flyer = await RecordAsync(host, caseId, types["Poster or flyer"]);
+
+        // The form no longer covers flyers: the running flyer gets a take-down task (CASE-30).
+        var form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(formId);
+        form.SetCovers(services["Flyers and posters"], false);
+        form = await form.SaveAsync();
+        var tasks = await TakeDownTasksAsync(caseId);
+        Assert.AreEqual(flyer.Id, tasks.Single().PublicityId);
+
+        // Ended, it isn't started again without consent (CASE-28); a future end date is refused.
+        var p = await host.GetDataPortal<PublicityEdit>().PortalFetchAsync(flyer.Id);
+        p.EndedOn = DateTime.Today.AddDays(30);
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await p.SaveAsync());
+        p = await host.GetDataPortal<PublicityEdit>().PortalFetchAsync(flyer.Id);
+        p.EndedOn = new DateTime(2026, 3, 20);
+        p = await p.SaveAsync();
+        Assert.IsEmpty(await TakeDownTasksAsync(caseId), "Ending it by hand completes its take-down task.");
+        p.EndedOn = null;
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await p.SaveAsync());
+    }
+
+    [TestMethod]
     public async Task ClosingTheCaseTakesDownWhatIsStillRunning()
     {
         var editor = await TestData.CreateUserAsync("case_worker");

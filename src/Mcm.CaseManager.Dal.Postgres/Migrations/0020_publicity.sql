@@ -133,7 +133,10 @@ LANGUAGE sql STABLE
 SET search_path = pg_catalog
 AS $$
     SELECT CASE WHEN p_kind IN ('consent', 'publicity')
-                THEN coalesce(mcm.can_see_case(p_user, mcm.case_record_case(p_kind, p_id)), false)
+                -- A record that doesn't exist is seen by nobody (a Director sees any case id).
+                THEN coalesce((SELECT mcm.can_see_case(p_user, x.case_id)
+                                 FROM (SELECT mcm.case_record_case(p_kind, p_id) AS case_id) x
+                                WHERE x.case_id IS NOT NULL), false)
                 ELSE coalesce((
                     SELECT CASE p_kind
                                WHEN 'training' THEN mcm.can_see_training_details(p_user, x.person_id)
@@ -156,7 +159,9 @@ AS $$
                 THEN coalesce((SELECT k.withdrawn_at IS NULL AND mcm.can_edit_case(p_user, k.case_id)
                                  FROM mcm.consent k WHERE k.id = p_id), false)
                 WHEN p_kind = 'publicity'
-                THEN coalesce(mcm.can_edit_case(p_user, mcm.case_record_case(p_kind, p_id)), false)
+                THEN coalesce((SELECT mcm.can_edit_case(p_user, x.case_id)
+                                 FROM (SELECT mcm.case_record_case(p_kind, p_id) AS case_id) x
+                                WHERE x.case_id IS NOT NULL), false)
                 ELSE coalesce((
                     SELECT mcm.user_has_role(p_user, 'director')
                            AND x.person_id IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = p_user)

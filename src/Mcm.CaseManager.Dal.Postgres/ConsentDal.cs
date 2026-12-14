@@ -127,6 +127,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureCanEditAsync(s, clean.CaseId, ct);
         await EnsureNotWithdrawnAsync(s, clean.CaseId, clean.Id, ct);
         await CheckPeopleAsync(s, clean, ct);
+        var before = await ConsentChecks.CoveredServicesAsync(s, clean.CaseId, ct);
         // Who it is for, who signed it and under what authority are what the check looked at.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.consent
@@ -147,6 +148,8 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         if (version is null)
             throw new ConcurrencyException("Someone else saved this consent form after you opened it. Reload to see their changes, then make yours again.");
         await SetServicesAsync(s, clean.Id, clean.ServiceIds, ct);
+        // A service unticked, or the check cleared, takes down what it covered (CASE-30).
+        await ConsentChecks.TakeDownLostAsync(s, clean.CaseId, before, "The consent form was changed and no longer covers this (CASE-30).", ct);
         await s.CommitAsync(ct);
         return version.Value;
     }
@@ -185,16 +188,12 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, caseId, ct);
         await EnsureNotWithdrawnAsync(s, caseId, consentId, ct);
+        var before = await ConsentChecks.CoveredServicesAsync(s, caseId, ct);
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.consent SET withdrawn_at = now(), withdrawn_by = @userId, withdrawal_note = @why WHERE id = @consentId
             """, new { consentId, why, userId = s.UserId }, ct));
         // What it covered that no other current form does is taken down and stopped (CASE-30).
-        var lost = (await s.Connection.QueryAsync<Guid>(s.Command("""
-            SELECT x.service_id FROM mcm.consent_covered_service x
-             WHERE x.consent_id = @consentId AND NOT mcm.case_has_consent(@caseId, x.service_id)
-            """, new { consentId, caseId }, ct))).ToList();
-        if (lost.Count > 0)
-            await ConsentChecks.CreateTakeDownTasksAsync(s, caseId, lost, "The consent form was withdrawn (CASE-30).", ct);
+        await ConsentChecks.TakeDownLostAsync(s, caseId, before, "The consent form was withdrawn (CASE-30).", ct);
         await s.CommitAsync(ct);
     }
 

@@ -331,7 +331,7 @@ else
     <section class="mt-4 case-publicity">
         <div class="d-flex flex-wrap align-items-center gap-2">
             <h2 class="h5 mb-0 me-auto">Publicity</h2>
-            @if (m.CanEdit)
+            @if (m.CanEdit && m.IsOpen)
             {
                 <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/publicity/new">Record publicity…</a>
             }
