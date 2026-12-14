@@ -470,6 +470,8 @@ public partial class MemberTimeline : ReadOnlyListBase<MemberTimeline, TimelineE
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [personId],
             Detail: data.Full ? "timeline" : "own timeline"));
+        if (data.Entries.Any(e => e.Kind == TimelineKinds.Hours))
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "time_entry", RecordIds: [personId], Detail: "timeline"));
         await session.CommitAsync();
     }
 }

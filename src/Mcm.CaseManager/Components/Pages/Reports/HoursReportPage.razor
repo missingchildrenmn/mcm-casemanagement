@@ -3,6 +3,7 @@
 @using Mcm.CaseManager.Business.Team
 @inject IDataPortal<HoursReport> ReportPortal
 @inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 @* VOL-6: hours by person and kind of time, the organization's total, and its value at the
    Administrator's rate, for grant applications. Directors only: it names people. *@
@@ -10,7 +11,7 @@
 <PageTitle>Volunteer hours report · MCM Case Manager</PageTitle>
 
 <h1>Volunteer hours report</h1>
-<p class="text-muted">An entry counts in the period it starts in. Open a person to see their entries.</p>
+<p class="text-muted">An entry counts in the period it starts in. Open a person to see their entries in the period.</p>
 
 <form class="row g-2 align-items-end mb-3 hours-report-period" @onsubmit="RunAsync">
     <div class="col-6 col-md-3">
@@ -44,7 +45,10 @@ else
         <h2 class="h5 mb-0 me-auto hours-report-total">
             @HoursText.Format(report.TotalHours) by @report.PeopleCount @(report.PeopleCount == 1 ? "person" : "people"), @report.From.ToString("d") to @report.To.ToString("d")
         </h2>
-        <button type="button" class="btn btn-outline-primary btn-sm hours-report-export" disabled="@busy" @onclick="ExportAsync">Download CSV</button>
+        @if (canExport)
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm hours-report-export" disabled="@busy" @onclick="ExportAsync">Download CSV</button>
+        }
     </div>
     @if (report.TotalValue is { } value)
     {
@@ -75,7 +79,7 @@ else
                     @foreach (var p in report.ByPerson)
                     {
                         <tr>
-                            <td><a href="hours?person=@p.PersonId">@p.Label</a></td>
+                            <td><a href="hours?person=@p.PersonId&from=@report.From.ToString("yyyy-MM-dd")&to=@report.To.ToString("yyyy-MM-dd")">@p.Label</a></td>
                             <td class="text-end">@HoursText.Figure(p.Hours)</td>
                             <td class="small">@p.Detail</td>
                         </tr>
@@ -115,8 +119,13 @@ else
     private DateTime to;
     private string? error;
     private bool busy;
+    private bool canExport;
 
-    protected override async Task OnInitializedAsync() => await PresetAsync(0);
+    protected override async Task OnInitializedAsync()
+    {
+        canExport = McmPermissions.Has((await AuthenticationStateProvider.GetAuthenticationStateAsync()).User, McmPermissions.Export);
+        await PresetAsync(0);
+    }
 
     private async Task PresetAsync(int yearsBack)
     {
@@ -133,6 +142,8 @@ else
             return;
         busy = true;
         error = null;
+        // Nothing of the earlier period stays on screen to export by mistake.
+        report = null;
         try
         {
             report = await ReportPortal.PortalFetchAsync(from.Date, to.Date, false);
@@ -160,9 +171,10 @@ else
             await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
             await module.InvokeVoidAsync("saveText", $"volunteer-hours-{report.From:yyyy-MM-dd}-to-{report.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
-            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
+            error = UiMessages.For(ex as DataPortalException, "The export didn't work. Try again; if it keeps failing, tell the administrator.")
+                ?? "The export didn't work. Try again; if it keeps failing, tell the administrator.";
         }
         finally
         {

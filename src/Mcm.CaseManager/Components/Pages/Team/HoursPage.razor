@@ -118,6 +118,8 @@ else
 
 @code {
     [SupplyParameterFromQuery(Name = "person")] public Guid? PersonQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
 
     private TimeSheet? sheet;
     private TimePeopleList? people;
@@ -136,6 +138,10 @@ else
         var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
         from = new DateTime(today.Year, 1, 1);
         to = today.ToDateTime(TimeOnly.MinValue);
+        // From the hours report: the period it showed.
+        if (DateTime.TryParseExact(FromQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            && DateTime.TryParseExact(ToQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t))
+            (from, to) = (f, t);
         try
         {
             var context = await ContextPortal.PortalFetchAsync();

@@ -24,6 +24,9 @@ public static class HoursText
     /// <summary>"Dec 8, 2026" or "Dec 8 – Dec 14, 2026" for a period.</summary>
     public static string When(DateTime on, DateTime? end)
         => end is { } e ? $"{on.ToString("d")} – {e.ToString("d")}" : on.ToString("d");
+
+    /// <summary>"1 person", "3 people".</summary>
+    public static string People(int count) => count == 1 ? "1 person" : $"{count} people";
 }
 
 /// <summary>One line of the hours report: a person, or a kind of time.</summary>
@@ -67,7 +70,7 @@ public partial class HoursReportLineList : ReadOnlyListBase<HoursReportLineList,
             {
                 foreach (var t in rows.GroupBy(r => r.TypeName).OrderByDescending(g => g.Sum(r => r.Hours)).ThenBy(g => g.Key, StringComparer.CurrentCulture))
                     Add(await childPortal.FetchChildAsync(Guid.Empty, t.Key, t.Sum(r => r.Hours), t.Sum(r => r.Entries),
-                        $"{t.Select(r => r.PersonId).Distinct().Count()} people"));
+                        HoursText.People(t.Select(r => r.PersonId).Distinct().Count())));
             }
         }
         IsReadOnly = true;
@@ -98,10 +101,14 @@ public partial class HoursReport : ReadOnlyBase<HoursReport>
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(HoursReport), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
 
+    /// <param name="forExport">Logged as an export; needs the Export permission (ADM-3), since it names people.</param>
     [Fetch]
     private async Task Fetch(DateTime from, DateTime to, bool forExport, [Inject] ITimeDal dal, [Inject] IAuditDal audit,
-        [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<HoursReportLineList> linesPortal)
+        [Inject] IDalSessionFactory sessions, [Inject] ApplicationContext applicationContext,
+        [Inject] IChildDataPortal<HoursReportLineList> linesPortal)
     {
+        if (forExport && !McmPermissions.Has(applicationContext.Principal, McmPermissions.Export))
+            throw new Csla.Security.SecurityException("Exporting needs the Export permission.");
         var (start, end) = Reports.ReportPeriod.Check(from, to);
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetReportAsync(start, end)
@@ -121,27 +128,28 @@ public partial class HoursReport : ReadOnlyBase<HoursReport>
 
     /// <summary>
     /// The report as CSV (RFC 4180): a line per person, a line per kind of time, then the total;
-    /// with a value column when a rate is set.
+    /// when a rate is set, a value column filled on the total line (rate times all the hours).
     /// </summary>
     public string ToCsv()
     {
         var c = System.Globalization.CultureInfo.InvariantCulture;
         var rate = HourValue;
         var csv = new System.Text.StringBuilder(rate is null ? "Person,Kind of time,Hours,Entries\r\n"
-            : $"Person,Kind of time,Hours,Entries,\"Value at ${rate.Value.ToString("0.00", c)} an hour\"\r\n");
-        void Line(string person, string kind, decimal hours, int entries)
+            : $"Person,Kind of time,Hours,Entries,\"Value of all hours at ${rate.Value.ToString("0.00", c)} an hour\"\r\n");
+        void Line(string person, string kind, decimal hours, int entries, decimal? value = null)
         {
             csv.Append(Reports.Csv.Field(person)).Append(',').Append(Reports.Csv.Field(kind)).Append(',')
                .Append(hours.ToString("0.##", c)).Append(',').Append(entries.ToString(c));
-            if (rate is { } r)
-                csv.Append(',').Append(decimal.Round(r * hours, 2, MidpointRounding.AwayFromZero).ToString("0.00", c));
+            if (rate is not null)
+                csv.Append(',').Append(value is { } v ? v.ToString("0.00", c) : string.Empty);
             csv.Append("\r\n");
         }
         foreach (var p in ByPerson)
             Line(p.Label, "All", p.Hours, p.Entries);
         foreach (var t in ByType)
             Line("All", t.Label, t.Hours, t.Entries);
-        Line("All", "All", TotalHours, ByPerson.Sum(p => p.Entries));        return csv.ToString();
+        Line("All", "All", TotalHours, ByPerson.Sum(p => p.Entries), TotalValue);
+        return csv.ToString();
     }
 }
 

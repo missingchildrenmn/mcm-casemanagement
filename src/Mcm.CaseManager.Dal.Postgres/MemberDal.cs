@@ -243,11 +243,13 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
                 UNION ALL
                 -- VOL-6: each year's volunteer hours (by the day an entry starts), for the person
                 -- and Directors (mcm.can_see_time).
+                -- Years up to this one: hours logged ahead (a planned event) wait for their year.
                 SELECT least(make_date(y.year, 12, 31), mcm.local_today()), 'hours',
                        'Volunteer hours in ' || y.year || ': ' || trim_scale(y.hours)::text, NULL, 10
                   FROM (SELECT extract(year FROM e.worked_on)::int AS year, sum(e.hours) AS hours
                           FROM mcm.time_entry e
                          WHERE e.person_id = @personId AND mcm.can_see_time(@userId, @personId)
+                           AND e.worked_on <= mcm.local_today()
                          GROUP BY 1) y
             )
             SELECT on_date AS "On", kind AS "Kind", what AS "What", detail AS "Detail"

@@ -163,8 +163,14 @@ public sealed class TimeTests
             Assert.AreEqual("Board 3 · Training 1.5", lineA.Detail);
             Assert.AreEqual(3m, report.ByType.Single(t => t.Label == "Board").Hours, "Only the period's entries.");
             var csv = report.ToCsv();
-            StringAssert.StartsWith(csv, "Person,Kind of time,Hours,Entries,\"Value at $33.49 an hour\"\r\n");
+            StringAssert.StartsWith(csv, "Person,Kind of time,Hours,Entries,\"Value of all hours at $33.49 an hour\"\r\n");
             StringAssert.Contains(csv, "\"All\",\"All\",14.5,3,485.61\r\n");
+            StringAssert.Contains(csv, "\"All\",\"Board\",3,1,\r\n", "The value is on the total only.");
+            Assert.AreEqual("1 person", report.ByType.Single(t => t.Label == "Training").Detail);
+            // Downloading it names people outside the app: the Export permission (ADM-3).
+            var ex = await Assert.ThrowsAsync<DataPortalException>(() =>
+                host.GetDataPortal<HoursReport>().PortalFetchAsync(new DateTime(2031, 1, 1), new DateTime(2031, 12, 31), true));
+            Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
         }
         finally
         {
