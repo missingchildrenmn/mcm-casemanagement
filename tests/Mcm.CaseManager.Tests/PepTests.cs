@@ -135,6 +135,73 @@ public sealed class PepTests
         Assert.IsNull(await FileAsync(leadA, pep), "A closed designation's file is for the Directors.");
     }
 
+    /// <summary>A user's list of PEP files: (person, designated, cases, records, inquiries), or null when refused.</summary>
+    private static async Task<(Guid Person, bool IsOpen, int Cases, int Records, int Inquiries)[]?> ListAsync(Guid user)
+    {
+        await using var host = HostFor(await SignInAsync(user));
+        try
+        {
+            var list = await host.GetDataPortal<PepList>().PortalFetchAsync();
+            return [.. list.Select(p => (p.PersonId, p.IsOpen, p.Cases, p.Records, p.Inquiries))];
+        }
+        catch (Csla.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    [TestMethod]
+    public async Task ThePepListAndTimelineShowOnlyWhatTheFileShows()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var leadA = await TestData.CreateUserAsync("case_worker");
+        var leadB = await TestData.CreateUserAsync("case_worker");
+        var other = await TestData.CreateUserAsync("case_worker");
+        var reporter = await TestData.CreateUserAsync("reporter");
+        var pep = await TestData.CreatePersonAsync("Marlow", Unique("Peplist"));
+        var caseA = await CaseWithAsync(pep, leadA);
+        _ = await CaseWithAsync(pep, leadB);
+        await DesignateAsync(director, pep);
+        var numberA = await ScalarAsync<string>("SELECT number FROM mcm.case_file WHERE id = @caseA", new { caseA });
+
+        var forDirector = (await ListAsync(director))!.Single(p => p.Person == pep);
+        Assert.AreEqual((true, 2, 0, 0), (forDirector.IsOpen, forDirector.Cases, forDirector.Records, forDirector.Inquiries));
+        Assert.AreEqual(2, (await ListAsync(leadA))!.Single(p => p.Person == pep).Cases, "PEP-6: the lead sees both case numbers.");
+        Assert.IsFalse((await ListAsync(other))!.Any(p => p.Person == pep), "Not on a linked case: not listed.");
+        Assert.IsNull(await ListAsync(reporter), "Reporters don't get the list.");
+        Assert.AreEqual(1, await ScalarAsync<int>(
+            "SELECT count(*) FROM audit.access_log WHERE user_id = @leadA AND action = 'search' AND detail = 'pep list' AND @pep = ANY(record_ids)",
+            new { leadA, pep }), "PEP-9: the list is logged, naming the person.");
+
+        // A closing and reopening of case A, on the timeline as two lines.
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.case_status_history (case_id, from_status, to_status, changed_at)
+                VALUES (@caseA, 'open', 'closed', now() - interval '2 days'), (@caseA, 'closed', 'open', now() - interval '1 day')
+                """, new { caseA }));
+            await s.CommitAsync();
+        }
+
+        // PEP-8: the combined timeline, from what the file shows.
+        await using (var host = HostFor(await SignInAsync(leadA)))
+        {
+            var file = await host.GetDataPortal<PepFile>().PortalFetchAsync(pep);
+            var timeline = PepTimeline.Build(file, [], []);
+            Assert.IsTrue(timeline.Any(e => e.What == "Designated a PEP"));
+            Assert.AreEqual($"cases/{caseA}", timeline.Single(e => e.What == $"Case {numberA} opened").Href);
+            Assert.AreEqual(1, timeline.Count(e => e.What.StartsWith("Case ", StringComparison.Ordinal) && e.Href is null), "The other case shows, with no link.");
+            Assert.IsTrue(timeline.SequenceEqual(timeline.OrderByDescending(e => e.On)), "Newest first.");
+            Assert.AreEqual(1, timeline.Count(e => e.What == $"Case {numberA} closed"));
+            Assert.AreEqual(1, timeline.Count(e => e.What == $"Case {numberA} reopened"));
+        }
+
+        // Closed: still on the Directors' list, off the worker's.
+        await DesignateAsync(director, pep, designate: false);
+        Assert.IsFalse((await ListAsync(director))!.Single(p => p.Person == pep).IsOpen);
+        Assert.IsFalse((await ListAsync(leadA))!.Any(p => p.Person == pep));
+    }
+
     [TestMethod]
     public async Task SomeoneAssignedLaterIsToldToo()
     {

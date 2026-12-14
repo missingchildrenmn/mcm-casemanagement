@@ -147,7 +147,7 @@ else
         else
         {
             <table class="table table-sm">
-                <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Lead</th><th>Their part</th></tr></thead>
+                <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Opened</th><th>Closed</th><th>Lead</th><th>Their part</th></tr></thead>
                 <tbody>
                     @foreach (var c in file.Cases)
                     {
@@ -164,6 +164,8 @@ else
                             </td>
                             <td>@(c.Category ?? "—")</td>
                             <td>@(c.IsOpen ? "Open" : "Closed")</td>
+                            <td>@Day(c.OpenedAt)</td>
+                            <td>@(c.ClosedAt is { } closedAt ? Day(closedAt) : "—")</td>
                             <td>@(c.Lead ?? "none")</td>
                             <td>@Roles(c.Roles)</td>
                         </tr>
@@ -289,13 +291,52 @@ else
         }
     </section>
 
-    <p><a href="people/@Id">Back to the person</a></p>
+    @* PEP-8: everything above on one timeline, newest first. *@
+    <section class="mb-4 pep-timeline">
+        <h2 class="h5">Timeline</h2>
+        @if (recordsError is not null || notesError is not null)
+        {
+            <p class="form-text text-warning-emphasis pep-timeline-partial">
+                @(recordsError is not null && notesError is not null ? "Outside records and notes" : recordsError is not null ? "Outside records" : "Notes") couldn't be loaded, so they aren't on it.
+            </p>
+        }
+        @if (timeline.Count == 0)
+        {
+            <p class="text-muted">Nothing dated yet.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var e in timeline)
+                {
+                    <li class="pep-timeline-entry">
+                        <span class="text-muted small me-2">@PepTimeline.Date(e.On)</span>
+                        @if (e.Href is not null)
+                        {
+                            <a href="@e.Href">@e.What</a>
+                        }
+                        else
+                        {
+                            @e.What
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (records?.Any(r => r.RecordDate is null) == true)
+        {
+            <p class="form-text">Outside records with no date are listed above but not on the timeline.</p>
+        }
+    </section>
+
+    <p><a href="people/@Id">Back to the person</a> · <a href="peps">All PEP files</a></p>
 }
 
 @code {
     [Parameter] public Guid Id { get; set; }
 
     private PepFile? file;
+    private IReadOnlyList<PepTimelineEntry> timeline = [];
     private PepRecordList? records;
     private PepNoteList? notes;
     private string? notesError;
@@ -351,6 +392,8 @@ else
                 summary = null;
                 summaryError = UiMessages.For(ex, "The summary couldn't be loaded.");
             }
+            // Built once a load, not on every render (the summary box re-renders as you type).
+            timeline = PepTimeline.Build(file, records, notes);
         }
         catch (DataPortalException ex)
         {
@@ -434,6 +477,8 @@ else
             busy = false;
         }
     }
+
+    private static string Day(DateTime utc) => PepTimeline.Date(McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc))));
 
     private static string Roles(string roles) => string.Join(", ", roles.Split(',', StringSplitOptions.RemoveEmptyEntries)
         .Select(r => r switch

@@ -81,12 +81,13 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
                       FROM mcm.case_assignment a JOIN mcm.app_user u ON u.id = a.user_id
                      WHERE a.case_id = c.id AND a.is_lead AND a.ended_at IS NULL) AS "Lead",
                    string_agg(DISTINCT l.role, ',' ORDER BY l.role) AS "Roles",
-                   mcm.can_see_case(@userId, c.id) AS "CanOpen"
+                   mcm.can_see_case(@userId, c.id) AS "CanOpen",
+                   c.opened_at AS "OpenedAt", c.closed_at AS "ClosedAt"
               FROM mcm.person_links(@personId) l
               JOIN mcm.case_file c ON c.id = l.case_id
               LEFT JOIN mcm.case_category cc ON cc.id = c.current_category_id
              WHERE @full OR NOT l.protected
-             GROUP BY c.id, c.number, cc.name, c.status
+             GROUP BY c.id, c.number, cc.name, c.status, c.opened_at, c.closed_at
              ORDER BY c.number
             """, args, ct));
         // Inquiries: the Directors see every one; others those they may see anyway.
@@ -100,12 +101,51 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
              GROUP BY i.id, i.number, t.name, i.received_at
              ORDER BY i.received_at DESC
             """, args, ct));
+        // PEP-8: each closing and reopening, for the timeline (dates only), of the cases the user
+        // may open; for the others the file keeps to their current opened and closed dates (PEP-6).
+        var caseIds = cases.Where(c => c.CanOpen).Select(c => c.CaseId).ToArray();
+        var changes = await s.Connection.QueryAsync<StatusRow2>(s.Command("""
+            SELECT h.case_id AS "CaseId", h.changed_at AS "ChangedAt", h.to_status = 'closed' AS "Closed"
+              FROM mcm.case_status_history h
+             WHERE h.case_id = ANY(@caseIds)
+               AND (h.to_status = 'closed' OR (h.to_status = 'open' AND h.from_status = 'closed'))
+             ORDER BY h.changed_at
+            """, new { caseIds }, ct));
         await s.CommitAsync(ct);
         return new PepFileData(personId, head.Name, head.Full, head.IsOpen,
             [.. designations.Select(d => new PepDesignationData(Utc(d.DesignatedAt), d.DesignatedBy, d.Reason,
                 d.ClosedAt is { } c ? Utc(c) : null, d.ClosedBy, d.CloseReason))],
-            [.. cases.Select(c => new PepCaseData(c.CaseId, c.Number, c.Category, c.IsOpen, c.Lead, c.Roles, c.CanOpen))],
-            [.. inquiries.Select(i => new PepInquiryData(i.InquiryId, i.Number, i.Type, Utc(i.ReceivedAt), i.Role))]);
+            [.. cases.Select(c => new PepCaseData(c.CaseId, c.Number, c.Category, c.IsOpen, c.Lead, c.Roles, c.CanOpen,
+                Utc(c.OpenedAt), c.ClosedAt is { } closed ? Utc(closed) : null))],
+            [.. inquiries.Select(i => new PepInquiryData(i.InquiryId, i.Number, i.Type, Utc(i.ReceivedAt), i.Role))],
+            [.. changes.Select(c => new PepCaseStatusData(c.CaseId, Utc(c.ChangedAt), c.Closed))]);
+    }
+
+    public async Task<IReadOnlyList<PepListData>> ListFilesAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        // The counts follow the file's own rules (GetFileAsync, PepRecordDal): a link only a
+        // protected tip source makes counts for the Directors alone.
+        var rows = await s.Connection.QueryAsync<ListRow>(s.Command("""
+            WITH me AS (SELECT mcm.user_has_role(@userId, 'director') AS full)
+            SELECT p.id AS "PersonId",
+                   coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)') AS "Name",
+                   mcm.is_pep(p.id) AS "IsOpen",
+                   (SELECT max(d.designated_at) FROM mcm.pep d WHERE d.person_id = p.id) AS "DesignatedAt",
+                   (SELECT count(DISTINCT l.case_id) FROM mcm.person_links(p.id) l
+                     WHERE l.case_id IS NOT NULL AND (me.full OR NOT l.protected))::int AS "Cases",
+                   (SELECT count(*) FROM mcm.pep_record r
+                     WHERE r.person_id = p.id AND mcm.can_see_pep_record(@userId, r.id))::int AS "Records",
+                   (SELECT count(DISTINCT l.inquiry_id) FROM mcm.person_links(p.id) l
+                     WHERE l.inquiry_id IS NOT NULL
+                       AND (me.full OR (NOT l.protected AND mcm.can_see_inquiry(@userId, l.inquiry_id))))::int AS "Inquiries"
+              FROM mcm.person p CROSS JOIN me
+             WHERE EXISTS (SELECT 1 FROM mcm.pep d WHERE d.person_id = p.id)
+               AND mcm.can_see_pep_file(@userId, p.id)
+             ORDER BY mcm.is_pep(p.id) DESC, p.family_name, p.given_name, p.id
+            """, new { userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new PepListData(r.PersonId, r.Name, r.IsOpen, Utc(r.DesignatedAt), r.Cases, r.Records, r.Inquiries))];
     }
 
     public async Task DesignateAsync(Guid personId, string reason, CancellationToken ct = default)
@@ -219,6 +259,26 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
         public string? Lead { get; set; }
         public string Roles { get; set; } = string.Empty;
         public bool CanOpen { get; set; }
+        public DateTime OpenedAt { get; set; }
+        public DateTime? ClosedAt { get; set; }
+    }
+
+    private sealed class StatusRow2
+    {
+        public Guid CaseId { get; set; }
+        public DateTime ChangedAt { get; set; }
+        public bool Closed { get; set; }
+    }
+
+    private sealed class ListRow
+    {
+        public Guid PersonId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool IsOpen { get; set; }
+        public DateTime DesignatedAt { get; set; }
+        public int Cases { get; set; }
+        public int Records { get; set; }
+        public int Inquiries { get; set; }
     }
 
     private sealed class InquiryRow

@@ -14,6 +14,9 @@
             <NavLink class="app-nav-link" href="team">Team</NavLink>
         </Authorized>
     </AuthorizeView>
+    <AuthorizeView Roles="@($"{McmRoles.Director},{McmRoles.CaseWorker}")">
+        <NavLink class="app-nav-link" href="peps">PEP files</NavLink>
+    </AuthorizeView>
     <AuthorizeView Roles="@McmRoles.Administrator">
         <NavLink class="app-nav-link" href="admin/users">Users</NavLink>
         <NavLink class="app-nav-link" href="admin/access-requests">Access requests</NavLink>
