@@ -17,13 +17,13 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
              "mcm.person_organization", "mcm.professional_note"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
-            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link"]),
+            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
         [HistoryKinds.Task] = new("mcm.task", "mcm.can_see_task", null, []),
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
         [HistoryKinds.Case] = new("mcm.case_file", "mcm.can_see_case", "case_id",
             ["mcm.case_status_history", "mcm.case_assignment", "mcm.intake", "mcm.case_participant", "mcm.external_reference", "mcm.missing_person_profile", "mcm.case_tag",
-             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link"]),
+             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.publicity", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Referral] = new("mcm.referral", "mcm.can_see_referral", "referral_id", ["mcm.referral_status_history"]),
     };
 

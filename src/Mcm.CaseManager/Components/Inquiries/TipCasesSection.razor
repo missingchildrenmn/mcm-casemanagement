@@ -3,6 +3,7 @@
 @inject IDataPortal<TipCases> TipCasesPortal
 @inject IDataPortal<TipCaseCommand> CommandPortal
 @inject IDataPortal<CaseLookup> LookupPortal
+@inject NavigationManager Navigation
 
 @* TIP-5, TIP-8, TIP-11, TIP-13: the cases a tip is attached to, and attaching it through the limited case lookup. *@
 
@@ -95,17 +96,19 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private async Task<bool> LoadAsync()
     {
         error = null;
         try
         {
             data = await TipCasesPortal.PortalFetchAsync(TipId);
+            return true;
         }
         catch (DataPortalException ex)
         {
             data = null;
             error = UiMessages.For(ex, UiMessages.OpenFailed);
+            return false;
         }
     }
 
@@ -139,7 +142,9 @@
         try
         {
             _ = await CommandPortal.PortalExecuteAsync(TipId, caseId, attach);
-            await LoadAsync();
+            // Detaching the user's own case can take the tip out of their reach (TIP-12): leave it.
+            if (!await LoadAsync() && !attach)
+                Navigation.NavigateTo("inquiries");
         }
         catch (DataPortalException ex)
         {

@@ -36,6 +36,25 @@ CREATE TRIGGER tip_case_check_tip
     BEFORE INSERT ON mcm.tip_case
     FOR EACH ROW EXECUTE FUNCTION mcm.tip_case_check_tip();
 
+-- And a tip attached to a case stays a tip: who sees it depends on its cases, and another type
+-- would put it back in front of the whole intake team. Detach it first.
+CREATE FUNCTION mcm.inquiry_keep_attached_tip()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF NEW.type_id IS DISTINCT FROM OLD.type_id
+       AND EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = OLD.id) THEN
+        RAISE EXCEPTION 'A tip attached to a case stays a tip.' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER inquiry_keep_attached_tip
+    BEFORE UPDATE OF type_id ON mcm.inquiry
+    FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_keep_attached_tip();
+
 -- The tip is still within its intake window (TIP-12).
 CREATE FUNCTION mcm.tip_in_window(p_inquiry uuid)
 RETURNS boolean

@@ -140,4 +140,20 @@ public sealed class TipCaseTests
         var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(() => AttachAsync(host, help, caseId));
         Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
     }
+
+    [TestMethod]
+    public async Task AnAttachedTipStaysATip()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var caseId = await TestData.CreateCaseAsync();
+        var tip = await CreateInquiryAsync(director);
+        await using (var host = HostFor(await SignInAsync(director)))
+            _ = await AttachAsync(host, tip, caseId);
+
+        // Another type would put the case's tip back in front of the whole intake team.
+        await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
+        var ex = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(() => s.Connection.ExecuteAsync(s.Command(
+            "UPDATE mcm.inquiry SET type_id = (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request') WHERE id = @tip", new { tip })));
+        Assert.AreEqual("23514", ex.SqlState);
+    }
 }

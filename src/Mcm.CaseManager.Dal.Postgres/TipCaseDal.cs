@@ -29,8 +29,9 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
              ORDER BY tc.attached_at, c.number
             """, new { tipId, userId = s.UserId }, ct))).ToList();
         await s.CommitAsync(ct);
-        // During the window the intake team attaches to cases it can't see; it may still see and
-        // undo what it attached (TIP-7, TIP-8), but only the numbers of those it may open.
+        // During the window the intake team attaches to cases it can't see; any of the team may
+        // still see the numbers of the cases attached so far and undo them (TIP-7, TIP-8). After
+        // that, only the numbers of cases the user may open.
         var shown = rows.Where(r => r.CanSee || (inWindow.Value && r.CanDetach)).ToList();
         return new TipCasesData(tipId, inWindow.Value,
             [.. shown.Select(r => new TipCaseData(r.CaseId, r.Number, r.Status, r.AttachedByName, InquiryDal.Utc(r.AttachedAt), r.CanSee, r.CanDetach))],
@@ -98,7 +99,7 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
             throw new RecordNotFoundException("That case doesn't exist.");
         if (!state.May)
             throw new ChangeRefusedException(
-                "After a tip's first 48 hours, only a case worker with edit access to the case, or a Director, can attach it or detach it.");
+                "After a tip's intake window, only a case worker with edit access to the case, or a Director, can attach it or detach it.");
     }
 
     private sealed class Row
