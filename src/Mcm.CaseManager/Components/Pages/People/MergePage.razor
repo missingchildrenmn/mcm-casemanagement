@@ -1,0 +1,126 @@
+@page "/people/merge"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<MergePreview> PreviewPortal
+@inject IDataPortal<MergePeopleCommand> MergePortal
+@inject NavigationManager Navigation
+
+@* PER-6: two records of the same person become one, keeping all links and history. LINK-5:
+   merging never shares one family's details with another; each case keeps its own. *@
+
+<PageTitle>Merge records · MCM Case Manager</PageTitle>
+
+<h1>Merge two records of the same person</h1>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+@if (preview is null && error is null)
+{
+    <p>Loading…</p>
+}
+else if (preview is not null)
+{
+    <p class="text-muted">
+        Everything linked to the record you don't keep (cases, inquiries, tasks, files, contact methods, other names,
+        vehicles) moves to the one you keep. Its name becomes another name of the kept record, and the record itself stays
+        in the history. This can't be undone from the app.
+    </p>
+    <form class="merge-form" @onsubmit="MergeAsync">
+        <fieldset class="row g-3 mb-3">
+            <legend class="h6">Keep which record?</legend>
+            @foreach (var p in new[] { preview.PersonA, preview.PersonB })
+            {
+                <div class="col-md-6" @key="p.Id">
+                    <label class="card h-100 merge-choice @(kept == p.Id ? "border-primary" : "")">
+                        <div class="card-body">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="kept" checked="@(kept == p.Id)"
+                                       @onchange="() => kept = p.Id" />
+                                <span class="form-check-label fw-semibold">@p.Name</span>
+                                @if (p.IsTeamPerson)
+                                {
+                                    <span class="badge text-bg-info ms-1">MCM team</span>
+                                }
+                            </div>
+                            <dl class="small mb-0 mt-2">
+                                <dt>Born</dt><dd>@PersonText.Born(p.BirthDate, p.BirthYear)</dd>
+                                <dt>Other names</dt><dd>@(p.OtherNames.Length == 0 ? "—" : p.OtherNames)</dd>
+                                <dt>Cases</dt><dd>@(p.Cases.Length == 0 ? "—" : p.Cases)</dd>
+                                <dt>Inquiries, contact methods, files</dt><dd>@p.Inquiries, @p.ContactMethods, @p.Files</dd>
+                                @if (p.HasUser)
+                                {
+                                    <dt>App user</dt><dd>This record belongs to an app user.</dd>
+                                }
+                            </dl>
+                            <a class="small" href="people/@p.Id" target="_blank">Open the record</a>
+                        </div>
+                    </label>
+                </div>
+            }
+        </fieldset>
+        <div class="mb-3">
+            <label class="form-label" for="merge-reason">Why they are the same person</label>
+            <input id="merge-reason" class="form-control" maxlength="2000" @bind="reason" @bind:event="oninput" />
+        </div>
+        <button type="submit" class="btn btn-danger" disabled="@(busy || kept is null || string.IsNullOrWhiteSpace(reason))">
+            @(busy ? "Merging…" : "Merge the records")
+        </button>
+        <a class="btn btn-link" href="@(Back ?? "connections")">Cancel</a>
+    </form>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "a")] public Guid? A { get; set; }
+    [SupplyParameterFromQuery(Name = "b")] public Guid? B { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Back { get; set; }
+
+    private MergePreview? preview;
+    private string? error;
+    private Guid? kept;
+    private string? reason;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        preview = null;
+        if (A is not { } a || B is not { } b)
+        {
+            error = "Choose two records to merge.";
+            return;
+        }
+        try
+        {
+            preview = await PreviewPortal.PortalFetchAsync(a, b);
+            kept = null;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task MergeAsync()
+    {
+        if (busy || preview is null || kept is not { } keep || string.IsNullOrWhiteSpace(reason))
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var merged = keep == preview.PersonA.Id ? preview.PersonB.Id : preview.PersonA.Id;
+            _ = await MergePortal.PortalExecuteAsync(keep, merged, reason.Trim(), preview.CandidateId);
+            Navigation.NavigateTo($"people/{keep}");
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The records couldn't be merged.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

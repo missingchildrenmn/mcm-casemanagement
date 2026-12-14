@@ -48,6 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IVehicleDal, VehicleDal>();
         services.AddScoped<IRelatedCaseDal, RelatedCaseDal>();
         services.AddScoped<IMatchDal, MatchDal>();
+        services.AddScoped<IPersonMergeDal, PersonMergeDal>();
         services.AddScoped<IOrganizationDal, OrganizationDal>();
         services.AddScoped<IProfessionalDal, ProfessionalDal>();
         services.AddScoped<IReferralDal, ReferralDal>();
