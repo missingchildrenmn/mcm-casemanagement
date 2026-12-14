@@ -152,14 +152,20 @@ public sealed class RelationshipTests
         _ = await command.PortalExecuteAsync(sibling, merged, Relations.Sibling, "Synthetic: same school");
         _ = await command.PortalExecuteAsync(kept, merged, Relations.Relative, (string?)null);
         var parentOfMerged = await command.PortalExecuteAsync(parent, merged, Relations.ParentOf, (string?)null);
+        // Opposite ways round: the kept record's direction wins, so the merge can't contradict it.
+        var grandparent = await TestData.CreatePersonAsync("Sample", Unique("Grandparent"));
+        var keptChildOf = await command.PortalExecuteAsync(kept, grandparent, Relations.ChildOf, (string?)null);
+        _ = await command.PortalExecuteAsync(merged, grandparent, Relations.ParentOf, "Synthetic: entered the wrong way round");
 
         _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(kept, merged, "Synthetic: same child", (Guid?)null);
 
         var rows = (await host.GetDataPortal<PersonRelationships>().PortalFetchAsync(kept)).Relationships;
-        CollectionAssert.AreEquivalent(new[] { "sibling of", "child of" }, rows.Select(r => r.Label).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "sibling of", "child of", "child of" }, rows.Select(r => r.Label).ToArray());
+        Assert.AreEqual(keptChildOf.Id, rows.Single(r => r.OtherPersonId == grandparent).Id);
+        Assert.AreEqual("Synthetic: entered the wrong way round", rows.Single(r => r.OtherPersonId == grandparent).Notes);
         Assert.AreEqual(keptSibling.Id, rows.Single(r => r.Label == "sibling of").Id, "The kept record's row stays.");
         Assert.AreEqual("Synthetic: older\n\nSynthetic: same school", rows.Single(r => r.Label == "sibling of").Notes);
-        Assert.AreEqual(parentOfMerged.Id, rows.Single(r => r.Label == "child of").Id, "A relationship only the merged record had moves.");
+        Assert.AreEqual(parentOfMerged.Id, rows.Single(r => r.OtherPersonId == parent).Id, "A relationship only the merged record had moves.");
         Assert.AreEqual(0, await ScalarAsync<int>(
             "SELECT count(*) FROM mcm.person_relationship WHERE @merged IN (person_a_id, person_b_id)", new { merged }));
     }

@@ -2,8 +2,8 @@
 -- warning (TEAM-7). data-model.md "person_relationship".
 
 -- A relationship between two people, independent of any case. Parent and guardian read from A to B
--- (A is the parent of B); the others read both ways. Each is recorded once: a symmetric pair
--- doesn't care which person is A.
+-- (A is the parent of B); the others read both ways. Each kind is recorded once for a pair, in
+-- either order, so a parent relationship and its opposite can't both stand.
 CREATE TABLE mcm.person_relationship (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     person_a_id uuid NOT NULL REFERENCES mcm.person (id),
@@ -17,10 +17,7 @@ CREATE TABLE mcm.person_relationship (
     CHECK (person_a_id <> person_b_id)
 );
 CREATE UNIQUE INDEX person_relationship_pair
-    ON mcm.person_relationship (
-        (CASE WHEN kind IN ('parent', 'guardian') THEN person_a_id ELSE least(person_a_id, person_b_id) END),
-        (CASE WHEN kind IN ('parent', 'guardian') THEN person_b_id ELSE greatest(person_a_id, person_b_id) END),
-        kind);
+    ON mcm.person_relationship ((least(person_a_id, person_b_id)), (greatest(person_a_id, person_b_id)), kind);
 CREATE INDEX person_relationship_a ON mcm.person_relationship (person_a_id);
 CREATE INDEX person_relationship_b ON mcm.person_relationship (person_b_id);
 SELECT mcm.enable_standard_triggers('mcm.person_relationship');
@@ -65,8 +62,9 @@ AS $$
 $$;
 
 -- PER-6: as a merge begins (the merged record is marked, before its links move), the pair's own
--- relationships go, and a relationship the merged record shares with the kept one is folded into
--- the kept one's row (notes kept, up to the 2000-character limit), so the move can't make a duplicate or a self-relationship.
+-- relationships go, and a relationship of the same kind the merged record shares with the kept one
+-- (either way round) is folded into the kept one's row (notes kept, up to the 2000-character
+-- limit), so the move can't make a duplicate, a contradiction or a self-relationship.
 -- The change log keeps what was removed.
 CREATE FUNCTION mcm.person_merge_relationships()
 RETURNS trigger
@@ -89,10 +87,8 @@ BEGIN
                  WHERE v_merged IN (r.person_a_id, r.person_b_id)) m
           JOIN mcm.person_relationship k
             ON k.kind = m.kind AND v_kept IN (k.person_a_id, k.person_b_id)
-           AND CASE WHEN m.kind IN ('parent', 'guardian')
-                    THEN k.person_a_id = m.a AND k.person_b_id = m.b
-                    ELSE least(k.person_a_id, k.person_b_id) = least(m.a, m.b)
-                     AND greatest(k.person_a_id, k.person_b_id) = greatest(m.a, m.b) END
+           AND least(k.person_a_id, k.person_b_id) = least(m.a, m.b)
+           AND greatest(k.person_a_id, k.person_b_id) = greatest(m.a, m.b)
     ), folded AS (
         UPDATE mcm.person_relationship k SET notes = left(mcm.merge_text(k.notes, p.notes), 2000)
           FROM pairs p

@@ -141,8 +141,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                               WHERE cp.case_id = @caseId AND cp.person_id = u.person_id), '{}') AS "CaseRoles",
                    -- TEAM-7: they have a recorded relationship (PER-7) with someone who takes part.
                    coalesce((SELECT array_agg(x.label ORDER BY x.label) FROM (
-                              SELECT DISTINCT
-                                     CASE WHEN mcm.can_see_client_data(@userId, u.person_id) AND mcm.can_see_client_data(@userId, o.id)
+                              SELECT CASE WHEN mcm.can_see_client_data(@userId, u.person_id) AND mcm.can_see_client_data(@userId, o.id)
                                           THEN mcm.relationship_label(r.kind, r.person_a_id = u.person_id) || ' '
                                                || coalesce(nullif(concat_ws(' ', nullif(o.given_name, ''), nullif(o.family_name, '')), ''), '(no name)')
                                           ELSE '' END AS label
