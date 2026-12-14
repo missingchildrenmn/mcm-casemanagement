@@ -249,7 +249,7 @@ public sealed class MemberDal(DbSessionFactory sessions) : IMemberDal
                   FROM (SELECT extract(year FROM e.worked_on)::int AS year, sum(e.hours) AS hours
                           FROM mcm.time_entry e
                          WHERE e.person_id = @personId AND mcm.can_see_time(@userId, @personId)
-                           AND e.worked_on <= mcm.local_today()
+                           AND extract(year FROM e.worked_on) <= extract(year FROM mcm.local_today())
                          GROUP BY 1) y
             )
             SELECT on_date AS "On", kind AS "Kind", what AS "What", detail AS "Detail"

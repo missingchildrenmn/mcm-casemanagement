@@ -148,7 +148,7 @@ else
         {
             report = await ReportPortal.PortalFetchAsync(from.Date, to.Date, false);
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             error = UiMessages.For(ex, "The report couldn't be made. Check the dates and try again.");
         }
@@ -171,10 +171,9 @@ else
             await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
             await module.InvokeVoidAsync("saveText", $"volunteer-hours-{report.From:yyyy-MM-dd}-to-{report.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
         }
-        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or JSException)
         {
-            error = UiMessages.For(ex as DataPortalException, "The export didn't work. Try again; if it keeps failing, tell the administrator.")
-                ?? "The export didn't work. Try again; if it keeps failing, tell the administrator.";
+            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
         }
         finally
         {
