@@ -270,7 +270,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         if (record.IsTeam || await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT EXISTS (SELECT 1 FROM mcm.document_link WHERE document_id = @documentId AND team_record_id IS NOT NULL)",
                 new { documentId }, ct)))
-            throw new ChangeRefusedException("A file on a training, screening or reference stays only there.");
+            throw new ChangeRefusedException("A file on a team record or a consent form stays only there.");
     }
 
     private static async Task EnsureEditableAsync(DbSession s, Guid documentId, CancellationToken ct)

@@ -36,6 +36,9 @@ public sealed record RecordRef(string Kind, Guid Id)
     public const string Reference = "reference";
     public const string Incident = "incident";
 
+    /// <summary>A signed consent form on a case (PER-9): its files are the form and the signer's legal documents.</summary>
+    public const string Consent = "consent";
+
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId)
         => personId is { } p ? new(Person, p)
          : inquiryId is { } i ? new(Inquiry, i)
@@ -45,9 +48,12 @@ public sealed record RecordRef(string Kind, Guid Id)
     public static RecordRef? From(Guid? personId, Guid? inquiryId, Guid? caseId, string? teamKind, Guid? teamRecordId)
         => teamKind is not null && teamRecordId is { } t ? new(teamKind, t) : From(personId, inquiryId, caseId);
 
-    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident;
+    public static bool IsTeamKind(string? kind) => kind is Training or Screening or Reference or Incident or Consent;
 
-    /// <summary>A training, screening or reference of a team member.</summary>
+    /// <summary>
+    /// A record whose files stay only on it, kept in the link's record-file columns: a team
+    /// member's training, screening, reference or incident, or a case's consent form.
+    /// </summary>
     public bool IsTeam => IsTeamKind(Kind);
 
     public Guid? PersonId => Kind == Person ? Id : null;

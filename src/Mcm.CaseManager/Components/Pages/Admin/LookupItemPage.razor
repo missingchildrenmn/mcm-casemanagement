@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Business.Lists
 @using Mcm.CaseManager.Components.Lists
 @inject IDataPortal<LookupItemEdit> ItemPortal
+@inject IDataPortal<LookupAdminList> ListPortal
 @inject Csla.Blazor.ViewModel<LookupItemEdit> vm
 @inject NavigationManager Navigation
 
@@ -47,6 +48,11 @@ else
                          Hint="Sets the expiry date when a screening is cleared. Leave empty until MCM's policy sets one: then nothing expires automatically." />
             <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Required)" />
         }
+        @if (m.HasConsentService)
+        {
+            <ChoiceField Class="mb-3 col-md-6" Property="vm.GetPropertyInfo(() => m.ConsentServiceId)" Items="services"
+                         EmptyText="None: no consent needed" />
+        }
         @if (m.HasTeamFlag)
         {
             <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.IsTeam)" />
@@ -71,6 +77,7 @@ else
     private string? loadError;
     private string? saveError;
     private bool saving;
+    private IReadOnlyList<(string Value, string Display)> services = [];
 
     protected override void OnInitialized()
     {
@@ -92,6 +99,14 @@ else
             await vm.RefreshAsync(async () => await ItemPortal.PortalCreateAsync(List));
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        else if (vm.Model.HasConsentService)
+        {
+            // Services still offered, and the one this entry already names even if retired since.
+            var current = vm.Model.ConsentServiceId;
+            var list = await ListPortal.PortalFetchAsync(LookupLists.ConsentServices);
+            services = [.. list.Where(x => !x.Retired || x.Id.ToString() == current)
+                .Select(x => (x.Id.ToString(), x.Retired ? $"{x.Name} (retired)" : x.Name))];
+        }
     }
 
     private async Task SaveAsync()

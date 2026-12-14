@@ -22,7 +22,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
         [HistoryKinds.Case] = new("mcm.case_file", "mcm.can_see_case", "case_id",
             ["mcm.case_status_history", "mcm.case_assignment", "mcm.intake", "mcm.case_participant", "mcm.external_reference", "mcm.missing_person_profile", "mcm.case_tag",
-             "mcm.case_category_change", "mcm.case_closure_request", "mcm.document_link"]),
+             "mcm.case_category_change", "mcm.case_closure_request", "mcm.consent", "mcm.document_link"]),
     };
 
     /// <summary>

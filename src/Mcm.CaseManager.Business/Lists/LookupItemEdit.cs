@@ -63,6 +63,12 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
     [Display(Name = "Every team member needs it (flagged as missing otherwise)")]
     public partial bool Required { get; set; }
 
+    /// <summary>Activity types: the service needing signed consent it belongs to (CASE-27), as a Guid string.</summary>
+    [Display(Name = "Needs signed consent for")]
+    public partial string? ConsentServiceId { get; set; }
+
+    public bool HasConsentService => LookupLists.HasConsentService(List);
+
     public bool HasTrainingFields => List == LookupLists.TrainingTypes;
 
     public bool HasValidity => LookupLists.HasValidity(List);
@@ -95,6 +101,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(SortOrderProperty, 100);
         LoadProperty(IsTeamProperty, list == LookupLists.AffiliationTypes);
         LoadProperty(TrainingKindProperty, list == LookupLists.TrainingTypes ? "training" : null);
+        LoadProperty(ConsentServiceIdProperty, null);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -115,6 +122,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(TrainingKindProperty, data.TrainingKind);
         LoadProperty(ValidityMonthsProperty, data.ValidityMonths);
         LoadProperty(RequiredProperty, data.Required);
+        LoadProperty(ConsentServiceIdProperty, data.ConsentServiceId?.ToString());
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -137,7 +145,8 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         HasTeamFlag && ReadProperty(IsTeamProperty),
         HasTrainingFields ? (ReadProperty(TrainingKindProperty) == "certification" ? "certification" : "training") : null,
         HasValidity ? ReadProperty(ValidityMonthsProperty) : null,
-        HasRequiredFlag && ReadProperty(RequiredProperty));
+        HasRequiredFlag && ReadProperty(RequiredProperty),
+        HasConsentService && Guid.TryParse(ReadProperty(ConsentServiceIdProperty), out var service) ? service : null);
 
     /// <summary>A validity period, when given, is 1 to 240 months.</summary>
     private sealed class ValidityRule : BusinessRule
@@ -164,6 +173,7 @@ public static class ListText
         LookupLists.InquiryTypes => "Inquiry types",
         LookupLists.ActivityTypes => "Activity types",
         LookupLists.CaseCategories => "Case categories",
+        LookupLists.ConsentServices => "Services that need signed consent",
         LookupLists.Languages => "Languages",
         LookupLists.AffiliationTypes => "Positions (affiliation types)",
         LookupLists.Skills => "Skills",

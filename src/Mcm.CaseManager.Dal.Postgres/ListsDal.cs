@@ -50,6 +50,8 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
 
     private static string IsTeam(string list) => list == LookupLists.AffiliationTypes ? "is_team" : "false";
 
+    private static string ConsentService(string list) => LookupLists.HasConsentService(list) ? "consent_service_id" : "NULL::uuid";
+
     private static string TrainingColumns(string list) => list switch
     {
         LookupLists.TrainingTypes => "kind AS \"TrainingKind\", validity_months AS \"ValidityMonths\", false AS \"Required\"",
@@ -59,7 +61,8 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
 
     private static string Columns(string list) => $"""
         id AS "Id", name AS "Name", {Definition(list)} AS "Definition", sort_order AS "SortOrder", retired AS "Retired",
-        {Code(list)} AS "Code", xmin::text::bigint AS "Version", {IsTeam(list)} AS "IsTeam", {TrainingColumns(list)}
+        {Code(list)} AS "Code", xmin::text::bigint AS "Version", {IsTeam(list)} AS "IsTeam", {TrainingColumns(list)},
+        {ConsentService(list)} AS "ConsentServiceId"
         """;
 
     public async Task<IReadOnlyList<LookupItemData>> ListAsync(string list, CancellationToken ct = default)
@@ -107,6 +110,12 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definitionColumn += ", validity_months, required";
             definitionValue += ", @ValidityMonths, @Required";
         }
+        if (LookupLists.HasConsentService(list))
+        {
+            await EnsureServiceAsync(s, null, item.ConsentServiceId, list, ct);
+            definitionColumn += ", consent_service_id";
+            definitionValue += ", @ConsentServiceId";
+        }
         var row = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleAsync<(Guid, long)>(s.Command($"""
             INSERT INTO mcm.{list} (name, sort_order, retired{definitionColumn})
             VALUES (@Name, @SortOrder, @Retired{definitionValue})
@@ -141,6 +150,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definition += ", kind = coalesce(@TrainingKind, 'training'), validity_months = @ValidityMonths";
         if (list == LookupLists.ScreeningTypes)
             definition += ", validity_months = @ValidityMonths, required = @Required";
+        if (LookupLists.HasConsentService(list))
+        {
+            await EnsureServiceAsync(s, item.Id, item.ConsentServiceId, list, ct);
+            definition += ", consent_service_id = @ConsentServiceId";
+        }
         var version = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
             UPDATE mcm.{list}
                SET name = @Name, sort_order = @SortOrder, retired = @Retired{definition}
@@ -190,6 +204,18 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         return [.. rows];
     }
 
+    /// <summary>A retired service isn't offered, but an entry already naming it may keep it.</summary>
+    private static async Task EnsureServiceAsync(DbSession s, Guid? id, Guid? serviceId, string list, CancellationToken ct)
+    {
+        if (serviceId is null)
+            return;
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
+                SELECT EXISTS (SELECT 1 FROM mcm.consent_service WHERE id = @serviceId AND NOT retired)
+                    OR EXISTS (SELECT 1 FROM mcm.{list} WHERE id = @id AND consent_service_id = @serviceId)
+                """, new { id, serviceId }, ct)))
+            throw new ChangeRefusedException("Choose a service from the list.");
+    }
+
     private sealed class Row
     {
         public Guid Id { get; set; }
@@ -203,8 +229,9 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         public string? TrainingKind { get; set; }
         public int? ValidityMonths { get; set; }
         public bool Required { get; set; }
+        public Guid? ConsentServiceId { get; set; }
 
-        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths, Required);
+        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths, Required, ConsentServiceId);
     }
 }
 

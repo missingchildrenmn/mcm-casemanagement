@@ -48,11 +48,18 @@ else
         }
     </p>
 
-    @if (m.HasAdultSubject)
+    @if (m.AdultNeedsConsent)
     {
-        @* CASE-21. Consent forms come with publicity (8d), which will lift this once a current form is on file. *@
+        @* CASE-21: until a current form signed by someone with legal authority is on file. *@
         <div class="alert alert-warning adult-notice" role="note">
             <strong>Adult:</strong> no search assistance, posters, alerts or social media without a consent form signed by someone with legal authority.
+        </div>
+    }
+    else if (!m.HasCurrentConsent)
+    {
+        @* CASE-28 *@
+        <div class="alert alert-warning consent-notice" role="note">
+            <strong>No signed consent:</strong> no search assistance, flyers, alerts or social media.
         </div>
     }
 
@@ -263,6 +270,52 @@ else
                         {
                             <a class="ms-2 small" href="cases/@m.Id/references/@r.Id">Edit</a>
                         }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="mt-4 case-consents">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">Consent forms</h2>
+            @if (m.CanEdit)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="cases/@m.Id/consents/new">Record a consent form…</a>
+            }
+        </div>
+        @if (m.Consents.Count == 0)
+        {
+            <p class="text-muted mt-2">None on file. Search assistance, flyers and posters, alerts and social media need one (CASE-27).</p>
+        }
+        else
+        {
+            <ul class="list-unstyled mt-2 consent-list">
+                @foreach (var k in m.Consents)
+                {
+                    <li @key="k.Id" class="mb-2">
+                        <a href="consents/@k.Id" class="fw-semibold">For @k.SubjectName</a>,
+                        signed by @k.SignedByName (@Mcm.CaseManager.Dal.ConsentAuthorities.DisplayName(k.Authority))
+                        on @k.SignedOn.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture)
+                        @if (k.IsCurrent)
+                        {
+                            <span class="badge text-bg-success ms-1">Current</span>
+                        }
+                        else if (k.IsWithdrawn)
+                        {
+                            <span class="badge text-bg-secondary ms-1">Withdrawn</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-warning ms-1">Not yet current</span>
+                        }
+                        <div class="small text-muted">
+                            Covers: @(k.Services.Length > 0 ? k.Services : "—")
+                            @if (k.Missing is { } missing && !k.IsWithdrawn)
+                            {
+                                <span>&nbsp;· @missing</span>
+                            }
+                        </div>
                     </li>
                 }
             </ul>

@@ -51,6 +51,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         ArgumentNullException.ThrowIfNull(activity);
         await using var s = await sessions.BeginAsync(ct);
+        await EnsureConsentAsync(s, activity.CaseId, activity.TypeId, ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<InsertRow>(s.Command("""
             INSERT INTO mcm.activity (inquiry_id, case_id, type_id, occurred_at, duration_minutes, participants,
                                       narrative, next_steps, information_source, recorded_by)
@@ -69,6 +70,12 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
     {
         ArgumentNullException.ThrowIfNull(activity);
         await using var s = await sessions.BeginAsync(ct);
+        // Changing an activity to a type that needs consent is checked like a new one; an
+        // activity recorded under a form withdrawn since stays as it was (CASE-28).
+        var stored = await s.Connection.QuerySingleOrDefaultAsync<StoredRow>(s.Command(
+            "SELECT case_id AS \"CaseId\", type_id AS \"TypeId\" FROM mcm.activity WHERE id = @Id", activity, ct));
+        if (stored is not null && stored.TypeId != activity.TypeId)
+            await EnsureConsentAsync(s, stored.CaseId, activity.TypeId, ct);
         // The inquiry or case an activity belongs to never changes.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.activity
@@ -168,6 +175,37 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public string? RecordedByName { get; set; }
         public string? TypeName { get; set; }
         public long Version { get; set; }
+    }
+
+    /// <summary>
+    /// An activity whose type belongs to a service needing consent (search assistance) is
+    /// recorded only on a case with a current signed consent form covering it (CASE-28).
+    /// </summary>
+    private static async Task EnsureConsentAsync(DbSession s, Guid? caseId, Guid typeId, CancellationToken ct)
+    {
+        var check = await s.Connection.QuerySingleOrDefaultAsync<ConsentCheckRow>(s.Command("""
+            SELECT cs.name AS "Service", CASE WHEN @caseId::uuid IS NULL THEN false ELSE mcm.case_has_consent(@caseId, cs.id) END AS "Covered"
+              FROM mcm.activity_type t
+              JOIN mcm.consent_service cs ON cs.id = t.consent_service_id
+             WHERE t.id = @typeId
+            """, new { caseId, typeId }, ct));
+        if (check is null || check.Covered)
+            return;
+        throw new ChangeRefusedException(caseId is null
+            ? $"{check.Service} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
+            : $"No signed consent form covering {check.Service.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
+    }
+
+    private sealed class StoredRow
+    {
+        public Guid? CaseId { get; set; }
+        public Guid TypeId { get; set; }
+    }
+
+    private sealed class ConsentCheckRow
+    {
+        public string Service { get; set; } = string.Empty;
+        public bool Covered { get; set; }
     }
 
     private sealed class InsertRow

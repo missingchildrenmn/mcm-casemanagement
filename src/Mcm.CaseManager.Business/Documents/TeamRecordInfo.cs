@@ -29,7 +29,7 @@ public partial class TeamRecordInfo : ReadOnlyBase<TeamRecordInfo>
     [Fetch]
     private async Task Fetch(string kind, Guid id, [Inject] IDocumentDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
     {
-        if (!RecordRef.IsTeamKind(kind))
+        if (!RecordRef.IsTeamKind(kind) || kind == RecordRef.Consent)
             throw new ArgumentException("A training, screening or reference is needed.", nameof(kind));
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetTeamRecordAsync(new RecordRef(kind, id));
