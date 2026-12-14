@@ -69,6 +69,7 @@ public static class CaseTimelineKinds
     public const string Consent = "consent";
     public const string Publicity = "publicity";
     public const string Referral = "referral";
+    public const string Finding = "finding";
 
     // An inquiry's timeline (TIP-10) also has these.
     public const string Inquiry = "inquiry";

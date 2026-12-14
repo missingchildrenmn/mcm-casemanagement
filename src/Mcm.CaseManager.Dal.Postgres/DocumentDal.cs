@@ -40,7 +40,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         var links = await s.Connection.QueryAsync<LinkRow>(s.Command($"""
             SELECT l.person_id AS "PersonId", l.inquiry_id AS "InquiryId", l.case_id AS "CaseId",
                    l.team_kind AS "TeamKind", l.team_record_id AS "TeamRecordId",
-                   CASE WHEN l.team_kind IN ('consent', 'publicity') THEN mcm.case_record_case(l.team_kind, l.team_record_id)
+                   CASE WHEN l.team_kind IN ('consent', 'publicity', 'finding') THEN mcm.case_record_case(l.team_kind, l.team_record_id)
                         ELSE l.case_id END AS "CaseOf",
                    CASE WHEN l.team_record_id IS NOT NULL THEN mcm.team_record_label(l.team_kind, l.team_record_id)
                         ELSE {TaskDal.RecordLabelSql("l.person_id", "l.inquiry_id", "l.case_id")} END AS "Label"
@@ -226,7 +226,7 @@ public sealed class DocumentDal(DbSessionFactory sessions, IDocumentStore store)
         ArgumentNullException.ThrowIfNull(record);
         if (record.Kind == RecordRef.Case)
             return record.Id;
-        if (record.Kind is not (RecordRef.Consent or RecordRef.Publicity))
+        if (!RecordRef.IsCaseRecordKind(record.Kind))
             return null;
         await using var s = await sessions.BeginAsync(ct);
         var caseId = await s.Connection.ExecuteScalarAsync<Guid?>(s.Command(
