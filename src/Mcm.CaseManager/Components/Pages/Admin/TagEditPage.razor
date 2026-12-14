@@ -83,11 +83,18 @@ else
         }
     }
 
-    /// <summary>Where the tag can go: first- and second-level tags, never itself or below itself.</summary>
+    /// <summary>
+    /// Where the tag can go: never itself or below itself, and only where the tag with its own
+    /// sub-tags still fits in three levels.
+    /// </summary>
     private IEnumerable<TagInfo> Parents(TagEdit t)
-        => all!.Where(p => p.Depth < 3 && p.Id != t.Id
-                           && (t.IsNew || t.Path is null || !p.Path.StartsWith(t.Path + " › ", StringComparison.Ordinal))
-                           && (!p.Retired || p.Id == t.ParentId));
+    {
+        var below = t.IsNew || t.Path is null ? [] : all!.Where(x => x.Path.StartsWith(t.Path + " › ", StringComparison.Ordinal)).ToList();
+        var ownDepth = t.Path?.Split(" › ").Length ?? 1;
+        var height = below.Count == 0 ? 1 : below.Max(x => x.Depth) - ownDepth + 1;
+        return all!.Where(p => p.Depth + height <= 3 && p.Id != t.Id && !below.Contains(p)
+                               && (!p.Retired || p.Id == t.ParentId));
+    }
 
     protected override void OnInitialized()
     {

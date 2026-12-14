@@ -109,6 +109,14 @@ public sealed class ListsTests
         ex = await Assert.ThrowsAsync<DataPortalException>(() => fetchedTop.SaveAsync());
         Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
 
+        var named = await host.GetDataPortal<TagEdit>().PortalCreateAsync(Guid.Empty);
+        named.Name = "Medical › Other";
+        Assert.IsFalse(named.IsValid);
+        var dal = new Dal.Postgres.TagDal(TestDatabase.SessionsFor(admin));
+        await Assert.ThrowsAsync<ChangeRefusedException>(() => dal.InsertAsync(
+            new TagData(Guid.Empty, null, Unique("Medical › Other"), null, [], 100, false, string.Empty, 0, 0, 0)));
+        Assert.AreEqual(3, (await dal.GetAsync(leaf.Id))!.Depth);
+
         var sibling = await host.GetDataPortal<TagEdit>().PortalCreateAsync(middle.Id);
         sibling.Name = "asthma";
         ex = await Assert.ThrowsAsync<DataPortalException>(() => sibling.SaveAsync());
@@ -163,7 +171,8 @@ public sealed class ListsTests
         var same = await CheckAsync($"{word.ToUpperInvariant()}  disorder!", string.Empty, b.Id);
         Assert.IsTrue(same.Any(w => w.Kind == "same_name" && w.Id == existing.Id));
         var plural = await CheckAsync($"{word} Disorders", string.Empty, b.Id);
-        Assert.IsTrue(plural.Any(w => w.Kind == "same_name" && w.Id == existing.Id));
+        Assert.IsTrue(plural.Any(w => w.Kind == "similar_name" && w.Id == existing.Id));
+        Assert.IsFalse((await CheckAsync($"{word} Analysis", string.Empty, b.Id)).Any(w => w.Kind == "same_name"));
         var near = await CheckAsync($"{word} Disordr", string.Empty, b.Id);
         Assert.IsTrue(near.Any(w => w.Kind == "similar_name" && w.Id == existing.Id));
         var keyword = await CheckAsync($"{word}kw", string.Empty, b.Id);
@@ -193,7 +202,7 @@ public sealed class ListsTests
 
         var warnings = await host.GetDataPortal<NameWarningList>().PortalFetchAsync(
             LookupLists.ActivityTypes, Guid.Empty, Guid.Empty, $"{word} visits", string.Empty);
-        Assert.AreEqual(item.Id, warnings.Single(w => w.Kind == "same_name").Id);
+        Assert.AreEqual(item.Id, warnings.Single(w => w.Kind == "similar_name").Id);
         var own = await host.GetDataPortal<NameWarningList>().PortalFetchAsync(
             LookupLists.ActivityTypes, item.Id, Guid.Empty, item.Name, string.Empty);
         Assert.IsFalse(own.Any(w => w.Id == item.Id));

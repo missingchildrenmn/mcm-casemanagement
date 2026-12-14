@@ -28,7 +28,7 @@ internal static class ListAdmin
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.CheckViolation)
         {
             // A trigger's refusal (no constraint name) is already written for the user.
-            throw new ChangeRefusedException(ex.ConstraintName is null ? ex.MessageText : "A name is needed.");
+            throw new ChangeRefusedException(ex.ConstraintName is null ? ex.MessageText : "That name can't be used.");
         }
     }
 }
@@ -108,14 +108,14 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<NameWarningData>(s.Command($"""
-            SELECT CASE WHEN mcm.name_stem(name) = mcm.name_stem(@name)
+            SELECT CASE WHEN mcm.normalize_name(name) = mcm.normalize_name(@name)
                         THEN CASE WHEN retired THEN 'retired' ELSE 'same_name' END
                         ELSE 'similar_name' END AS "Kind",
                    id AS "Id", name AS "Path", retired AS "Retired"
               FROM mcm.{list}
              WHERE id IS DISTINCT FROM @id AND mcm.normalize_name(@name) <> ''
                AND (mcm.name_stem(name) = mcm.name_stem(@name)
-                    OR similarity(mcm.normalize_name(name), mcm.normalize_name(@name)) >= 0.5)
+                    OR public.similarity(mcm.normalize_name(name), mcm.normalize_name(@name)) >= 0.5)
              ORDER BY 1, name
             """, new { id, name }, ct));
         await s.CommitAsync(ct);
@@ -127,11 +127,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         LookupLists.Check(list);
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<DuplicateData>(s.Command($"""
-            SELECT CASE WHEN mcm.name_stem(a.name) = mcm.name_stem(b.name) THEN 'same_name' ELSE 'similar_name' END AS "Kind",
+            SELECT CASE WHEN mcm.normalize_name(a.name) = mcm.normalize_name(b.name) THEN 'same_name' ELSE 'similar_name' END AS "Kind",
                    a.id AS "FirstId", a.name AS "FirstPath", b.id AS "SecondId", b.name AS "SecondPath"
               FROM mcm.{list} a JOIN mcm.{list} b ON a.id < b.id
              WHERE mcm.name_stem(a.name) = mcm.name_stem(b.name)
-                OR similarity(mcm.normalize_name(a.name), mcm.normalize_name(b.name)) >= 0.5
+                OR public.similarity(mcm.normalize_name(a.name), mcm.normalize_name(b.name)) >= 0.5
              ORDER BY a.name, b.name
             """, null, ct));
         await s.CommitAsync(ct);
@@ -154,10 +154,13 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
 
 public sealed class TagDal(DbSessionFactory sessions) : ITagDal
 {
+    /// <summary>The tag columns; <c>@includeRetired</c> decides whether retired sub-tags are counted.</summary>
     private const string Columns = """
         t.id AS "Id", t.parent_id AS "ParentId", t.name AS "Name", t.definition AS "Definition", t.keywords AS "Keywords",
         t.sort_order AS "SortOrder", t.retired AS "Retired", mcm.tag_path(t.id) AS "Path",
-        (SELECT count(*) FROM mcm.tag c WHERE c.parent_id = t.id AND NOT c.retired)::int AS "ChildCount",
+        1 + (t.parent_id IS NOT NULL)::int
+          + EXISTS (SELECT 1 FROM mcm.tag p WHERE p.id = t.parent_id AND p.parent_id IS NOT NULL)::int AS "Depth",
+        (SELECT count(*) FROM mcm.tag c WHERE c.parent_id = t.id AND (@includeRetired OR NOT c.retired))::int AS "ChildCount",
         t.xmin::text::bigint AS "Version"
         """;
 
@@ -187,10 +190,10 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
                            CASE WHEN mcm.normalize_name(t.name) = q.n THEN 3
                                 WHEN mcm.normalize_name(t.name) LIKE q.n || '%' THEN 2.5
                                 WHEN mcm.normalize_name(t.name) LIKE '%' || q.n || '%' THEN 2
-                                ELSE similarity(mcm.normalize_name(t.name), q.n) END,
+                                ELSE public.similarity(mcm.normalize_name(t.name), q.n) END,
                            coalesce((SELECT max(CASE WHEN mcm.normalize_name(k) = q.n THEN 2.8
                                                      WHEN mcm.normalize_name(k) LIKE q.n || '%' THEN 2.2
-                                                     ELSE similarity(mcm.normalize_name(k), q.n) END)
+                                                     ELSE public.similarity(mcm.normalize_name(k), q.n) END)
                                        FROM unnest(t.keywords) k), 0)) AS score
                   FROM mcm.tag t, q
                  WHERE q.n <> '' AND NOT t.retired
@@ -202,7 +205,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
              WHERE x.score >= 0.4
              ORDER BY x.score DESC, mcm.tag_path(t.id)
              LIMIT @limit
-            """, new { text, limit }, ct));
+            """, new { text, limit, includeRetired = false }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => r.ToData())];
     }
@@ -226,7 +229,7 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
             return [];
         await using var s = await sessions.BeginAsync(ct);
         var rows = await s.Connection.QueryAsync<Row>(s.Command(
-            $"SELECT {Columns} FROM mcm.tag t WHERE t.id = ANY(@ids) ORDER BY mcm.tag_path(t.id)", new { ids = ids.ToArray() }, ct));
+            $"SELECT {Columns} FROM mcm.tag t WHERE t.id = ANY(@ids) ORDER BY mcm.tag_path(t.id)", new { ids = ids.ToArray(), includeRetired = true }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => r.ToData())];
     }
@@ -287,7 +290,9 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
                    r.tag_id AS "SecondId", r.path AS "SecondPath"
               FROM mcm.tag t
               CROSS JOIN LATERAL mcm.tag_redundancy(t.id, t.parent_id, t.name, t.keywords) r
-             ORDER BY least(t.id, r.tag_id), greatest(t.id, r.tag_id), t.id
+             ORDER BY least(t.id, r.tag_id), greatest(t.id, r.tag_id),
+                      array_position(ARRAY['retired', 'same_name', 'parent', 'child', 'name_is_keyword', 'keyword_is_name', 'similar_name'], r.kind),
+                      t.id
             """, null, ct));
         await s.CommitAsync(ct);
         return [.. rows.OrderBy(r => r.FirstPath, StringComparer.CurrentCultureIgnoreCase)];
@@ -317,10 +322,11 @@ public sealed class TagDal(DbSessionFactory sessions) : ITagDal
         public int SortOrder { get; set; }
         public bool Retired { get; set; }
         public string Path { get; set; } = string.Empty;
+        public int Depth { get; set; }
         public int ChildCount { get; set; }
         public long Version { get; set; }
 
         public TagData ToData() => new(Id, ParentId, Name, Definition, Keywords, SortOrder, Retired, Path,
-            Path.Split(" › ").Length, ChildCount, Version);
+            Depth, ChildCount, Version);
     }
 }

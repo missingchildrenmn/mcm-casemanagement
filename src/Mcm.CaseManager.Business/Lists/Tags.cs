@@ -50,6 +50,7 @@ public partial class TagEdit : BusinessBase<TagEdit>
         BusinessRules.AddRule(new Required(NameProperty) { MessageText = "A name is needed." });
         BusinessRules.AddRule(new MinValue<int>(SortOrderProperty, 0) { MessageText = "Use 0 or more." });
         BusinessRules.AddRule(new KeywordsRule(KeywordsProperty));
+        BusinessRules.AddRule(new RegExMatch(NameProperty, "^[^›]*$") { MessageText = "A tag name can't contain ›, which separates the levels of a path." });
     }
 
     [ObjectAuthorizationRules]
@@ -178,7 +179,7 @@ public enum TagQuery
 
 /// <summary>
 /// Tags for the picker (CASE-24) and the Administrator's screens. Anyone who works with records
-/// may read them; tag names and definitions hold no client data, so reading isn't access-logged.
+/// may read them. A search is access-logged, like every search (AUD-2).
 /// </summary>
 [DataPortalExtensions(Prefix = "Portal")]
 public partial class TagList : ReadOnlyListBase<TagList, TagInfo>
@@ -196,7 +197,7 @@ public partial class TagList : ReadOnlyListBase<TagList, TagInfo>
 
     [Fetch]
     private async Task Fetch(TagQuery query, string value, bool includeRetired, [Inject] ITagDal dal,
-        [Inject] IChildDataPortal<TagInfo> childPortal)
+        [Inject] IAuditDal audit, [Inject] IChildDataPortal<TagInfo> childPortal)
     {
         var rows = query switch
         {
@@ -212,6 +213,9 @@ public partial class TagList : ReadOnlyListBase<TagList, TagInfo>
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        if (query == TagQuery.Search)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "tag",
+                RecordIds: [.. rows.Select(r => r.Id)], Detail: "tag search"));
     }
 }
 

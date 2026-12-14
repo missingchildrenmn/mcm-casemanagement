@@ -28,6 +28,9 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
     [Display(Name = "Kind of activity")]
     public partial Guid TypeId { get; set; }
 
+    /// <summary>The saved type's name, shown even after the type is retired.</summary>
+    public partial string? TypeName { get; private set; }
+
     [Display(Name = "When")]
     public partial DateTimeOffset OccurredAt { get; set; }
 
@@ -100,6 +103,7 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         LoadProperty(CaseIdProperty, data.CaseId);
         LoadProperty(ParentNumberProperty, data.ParentNumber);
         LoadProperty(TypeIdProperty, data.TypeId);
+        LoadProperty(TypeNameProperty, data.TypeName);
         LoadProperty(OccurredAtProperty, data.OccurredAt);
         LoadProperty(DurationMinutesProperty, data.DurationMinutes);
         LoadProperty(ParticipantsProperty, data.Participants);

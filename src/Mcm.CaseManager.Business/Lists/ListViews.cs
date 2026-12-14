@@ -138,7 +138,7 @@ public partial class DuplicateList : ReadOnlyListBase<DuplicateList, DuplicateIn
 
     [Fetch]
     private async Task Fetch(string list, [Inject] ILookupAdminDal lookups, [Inject] ITagDal tags,
-        [Inject] IChildDataPortal<DuplicateInfo> childPortal)
+        [Inject] IAuditDal audit, [Inject] IChildDataPortal<DuplicateInfo> childPortal)
     {
         var rows = list == NameWarningList.Tags
             ? await tags.ListDuplicatesAsync()
@@ -149,5 +149,7 @@ public partial class DuplicateList : ReadOnlyListBase<DuplicateList, DuplicateIn
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Report, RecordType: list,
+            RecordIds: [.. rows.SelectMany(r => new[] { r.FirstId, r.SecondId }).Distinct()], Detail: "possible duplicates"));
     }
 }

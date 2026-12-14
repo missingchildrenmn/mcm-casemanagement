@@ -37,7 +37,8 @@ ALTER TABLE mcm.activity_type ADD COLUMN definition text;
 CREATE TABLE mcm.tag (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     parent_id   uuid REFERENCES mcm.tag (id),
-    name        text NOT NULL CHECK (btrim(name) <> ''),
+    -- " › " separates the levels of a tag's path, so it can't be part of a name.
+    name        text NOT NULL CHECK (btrim(name) <> '' AND strpos(name, ' › ') = 0),
     definition  text,
     keywords    text[] NOT NULL DEFAULT '{}',
     sort_order  integer NOT NULL DEFAULT 100,
@@ -126,17 +127,19 @@ AS $$
                                 '\s+', ' ', 'g'));
 $$;
 
--- A singular-ish form, so "Runaways" and "Runaway" count as the same name.
+-- A rough singular form of each word, so "Runaways" and "Runaway" are flagged as similar.
+-- Only plain plurals are trimmed (not "-ss", "-us", "-is" or short words), and a match on
+-- this form alone is reported as a similar name, never as the same name.
 CREATE FUNCTION mcm.name_stem(p_name text)
 RETURNS text
 LANGUAGE sql STABLE
 SET search_path = pg_catalog
 AS $$
-    SELECT CASE
-        WHEN n ~ 'ies$' AND length(n) > 4 THEN regexp_replace(n, 'ies$', 'y')
-        WHEN n ~ '[^s]s$' AND length(n) > 3 THEN regexp_replace(n, 's$', '')
-        ELSE n END
-      FROM (SELECT mcm.normalize_name(p_name) AS n) x;
+    SELECT string_agg(CASE
+               WHEN w ~ '[^aeiou]ies$' AND length(w) > 5 THEN regexp_replace(w, 'ies$', 'y')
+               WHEN w ~ '[^su]s$' AND w !~ 'is$' AND length(w) > 4 THEN regexp_replace(w, 's$', '')
+               ELSE w END, ' ' ORDER BY i)
+      FROM unnest(string_to_array(mcm.normalize_name(p_name), ' ')) WITH ORDINALITY AS x(w, i);
 $$;
 
 -- Everything that looks like the proposed tag: same name, a near name, a name matching a
@@ -165,11 +168,11 @@ AS $$
                    WHEN o.retired THEN 'retired'
                    ELSE 'same_name' END AS kind, o.id
           FROM others o, me
-         WHERE me.n <> '' AND (o.n = me.n OR o.s = me.s)
+         WHERE me.n <> '' AND o.n = me.n
         UNION
         SELECT 'similar_name', o.id
           FROM others o, me
-         WHERE me.n <> '' AND o.n <> me.n AND o.s <> me.s AND similarity(o.n, me.n) >= 0.5
+         WHERE me.n <> '' AND o.n <> me.n AND (o.s = me.s OR public.similarity(o.n, me.n) >= 0.5)
         UNION
         SELECT 'name_is_keyword', o.id
           FROM others o, me

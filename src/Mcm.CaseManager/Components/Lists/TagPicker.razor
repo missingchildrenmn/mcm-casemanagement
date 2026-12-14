@@ -179,6 +179,7 @@
         search = e.Value?.ToString() ?? string.Empty;
         var version = ++searchVersion;
         results = null;
+        error = null;
         if (string.IsNullOrWhiteSpace(search))
             return;
         try
@@ -189,7 +190,8 @@
         }
         catch (DataPortalException ex)
         {
-            error = UiMessages.For(ex, UiMessages.OpenFailed);
+            if (version == searchVersion)
+                error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
     }
 
