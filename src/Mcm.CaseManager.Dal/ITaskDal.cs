@@ -17,6 +17,16 @@ public interface ITaskDal
 
     Task<IReadOnlyList<TaskListItemData>> ListAsync(TaskListCriteria criteria, CancellationToken ct = default);
 
+    /// <summary>TASK-4: the people with open tasks the Director can see; empty for anyone else.</summary>
+    Task<IReadOnlyList<TaskOwnerData>> ListOwnersAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// TASK-4: gives a Director's visible open tasks of <paramref name="fromUserId"/> to
+    /// <paramref name="toUserId"/>. A task whose record the new owner can't see stays where it
+    /// is. Returns how many moved and how many stayed.
+    /// </summary>
+    Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, CancellationToken ct = default);
+
     /// <summary>The name or number of a linked record, if the user may see it.</summary>
     Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default);
 }
@@ -109,9 +119,19 @@ public enum TaskListKind
 
     /// <summary>All tasks on one record, open first.</summary>
     ForRecord,
+
+    /// <summary>
+    /// TASK-4: everyone's open tasks (or one owner's), for Directors; only tasks on records the
+    /// Director may see, as everywhere else.
+    /// </summary>
+    AllOpen,
 }
 
-public sealed record TaskListCriteria(TaskListKind Kind, RecordRef? Record = null, int Limit = 200);
+/// <param name="OwnerId">For <see cref="TaskListKind.AllOpen"/>: only this owner's tasks, or null for everyone's.</param>
+public sealed record TaskListCriteria(TaskListKind Kind, RecordRef? Record = null, int Limit = 200, Guid? OwnerId = null);
+
+/// <summary>TASK-4: someone with open tasks the Director can see, and how many are overdue.</summary>
+public sealed record TaskOwnerData(Guid UserId, string Name, int Open, int Overdue);
 
 public sealed record TaskListItemData(
     Guid Id,

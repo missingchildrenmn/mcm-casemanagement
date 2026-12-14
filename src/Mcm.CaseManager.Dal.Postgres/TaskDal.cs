@@ -120,6 +120,10 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
                 (t.person_id = @recordId AND @kind = 'person' OR t.inquiry_id = @recordId AND @kind = 'inquiry'
                  OR t.case_id = @recordId AND @kind = 'case' OR t.referral_id = @recordId AND @kind = 'referral')
                 """, "t.status <> 'open', t.due_on NULLS LAST, t.created_at"),
+            TaskListKind.AllOpen => ("""
+                t.status = 'open' AND mcm.user_has_role(@userId, 'director')
+                AND (@ownerId::uuid IS NULL OR t.owner_user_id = @ownerId)
+                """, "t.due_on NULLS LAST, o.display_name, CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, t.created_at"),
             _ => throw new ArgumentOutOfRangeException(nameof(criteria)),
         };
         if (criteria.Kind == TaskListKind.ForRecord && criteria.Record is null)
@@ -133,10 +137,61 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
              WHERE ({filter}) AND mcm.can_see_task(@userId, t.id)
              ORDER BY {order}
              LIMIT @limit
-            """, new { userId = s.UserId, recordId = criteria.Record?.Id, kind = criteria.Record?.Kind, limit = criteria.Limit }, ct));
+            """, new { userId = s.UserId, recordId = criteria.Record?.Id, kind = criteria.Record?.Kind, limit = criteria.Limit, ownerId = criteria.OwnerId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new TaskListItemData(r.Id, r.Title, r.OwnerUserId, r.OwnerName, Date(r.DueOn),
             r.Priority, r.Status, RecordRef.From(r.PersonId, r.InquiryId, r.CaseId), r.RecordLabel))];
+    }
+
+    public async Task<IReadOnlyList<TaskOwnerData>> ListOwnersAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        var rows = await s.Connection.QueryAsync<OwnerCountRow>(s.Command("""
+            SELECT o.id AS "UserId", o.display_name AS "Name", count(*)::int AS "Open",
+                   count(*) FILTER (WHERE t.due_on < mcm.local_today())::int AS "Overdue"
+              FROM mcm.task t
+              JOIN mcm.app_user o ON o.id = t.owner_user_id
+             WHERE t.status = 'open' AND mcm.user_has_role(@userId, 'director') AND mcm.can_see_task(@userId, t.id)
+             GROUP BY o.id, o.display_name
+             ORDER BY o.display_name
+            """, new { userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new TaskOwnerData(r.UserId, r.Name, r.Open, r.Overdue))];
+    }
+
+    public async Task<(int Moved, int Kept)> ReassignOpenAsync(Guid fromUserId, Guid toUserId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("Only a Director can reassign someone else's tasks.");
+        if (fromUserId == toUserId)
+            throw new ChangeRefusedException("Choose someone else to give the tasks to.");
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@toUserId, 'intake')", new { toUserId }, ct)))
+            throw new ChangeRefusedException("A task can only be given to someone on the intake team, a case worker or a Director.");
+        // Each task the Director can see moves if its new owner can see its record too; the rest
+        // stay, so nobody is given a task they couldn't open.
+        var moved = await s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.task t
+               SET owner_user_id = @toUserId
+             WHERE t.owner_user_id = @fromUserId AND t.status = 'open'
+               AND mcm.can_see_task(@userId, t.id)
+               AND (t.person_id IS NULL AND t.inquiry_id IS NULL AND t.case_id IS NULL
+                    OR mcm.can_see_link(@toUserId, t.person_id, t.inquiry_id, t.case_id))
+            """, new { userId = s.UserId, fromUserId, toUserId }, ct));
+        var kept = await s.Connection.ExecuteScalarAsync<int>(s.Command("""
+            SELECT count(*)::int FROM mcm.task t
+             WHERE t.owner_user_id = @fromUserId AND t.status = 'open' AND mcm.can_see_task(@userId, t.id)
+            """, new { userId = s.UserId, fromUserId }, ct));
+        await s.CommitAsync(ct);
+        return (moved, kept);
+    }
+
+    private sealed class OwnerCountRow
+    {
+        public Guid UserId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public int Open { get; set; }
+        public int Overdue { get; set; }
     }
 
     public async Task<string?> GetRecordLabelAsync(RecordRef record, CancellationToken ct = default)

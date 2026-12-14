@@ -108,6 +108,63 @@ public sealed class TaskTests
             Assert.AreEqual(unlinked, (await host.GetDataPortal<TaskEdit>().PortalFetchAsync(unlinked)).Id);
     }
 
+    /// <summary>TASK-4: Directors see everyone's open tasks and give someone's to someone else.</summary>
+    [TestMethod]
+    public async Task DirectorsSeeAndReassignEveryonesTasks()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var leaving = await TestData.CreateUserAsync("case_worker");
+        var staying = await TestData.CreateUserAsync("case_worker");
+        var outsider = await TestData.CreateUserAsync("intake");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, leaving);
+        await TestData.AssignAsync(caseId, staying);
+
+        Guid onCase, unlinked;
+        await using (var host = HostFor(await SignInAsync(leaving)))
+        {
+            var t = await host.GetDataPortal<TaskEdit>().PortalCreateForRecordAsync(RecordRef.Case, caseId);
+            t.Title = "Synthetic: call the family back";
+            t.DueOn = Today.AddDays(-1);
+            onCase = (await t.SaveAsync()).Id;
+            var u = await host.GetDataPortal<TaskEdit>().PortalCreateAsync();
+            u.Title = "Synthetic: return the binder";
+            unlinked = (await u.SaveAsync()).Id;
+        }
+
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var owners = await host.GetDataPortal<TaskOwnerList>().PortalFetchAsync();
+            var row = owners.Single(o => o.UserId == leaving);
+            Assert.AreEqual(2, row.Open);
+            Assert.AreEqual(1, row.Overdue);
+            var theirs = await host.GetDataPortal<TaskList>().PortalFetchAsync(leaving);
+            CollectionAssert.AreEquivalent(new[] { onCase, unlinked }, theirs.Select(t => t.Id).ToArray());
+            Assert.IsTrue((await host.GetDataPortal<TaskList>().PortalFetchAsync(Guid.Empty)).Any(t => t.Id == onCase));
+
+            // To someone who can't see the case: only the unlinked task moves.
+            var first = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, outsider);
+            Assert.AreEqual(1, first.Moved);
+            Assert.AreEqual(1, first.Kept);
+            var second = await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(leaving, staying);
+            Assert.AreEqual(1, second.Moved);
+            Assert.AreEqual(0, second.Kept);
+            Assert.AreEqual(0, (await host.GetDataPortal<TaskList>().PortalFetchAsync(leaving)).Count);
+        }
+        await using (var host = HostFor(await SignInAsync(staying)))
+            Assert.IsTrue((await host.GetDataPortal<TaskList>().PortalFetchAsync(TaskListKind.MyOpen, string.Empty, Guid.Empty)).Any(t => t.Id == onCase));
+
+        // Not for anyone else.
+        await using (var host = HostFor(await SignInAsync(staying)))
+        {
+            var ex = await Assert.ThrowsAsync<DataPortalException>(async () => await host.GetDataPortal<TaskList>().PortalFetchAsync(Guid.Empty));
+            Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
+            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () => await host.GetDataPortal<TaskOwnerList>().PortalFetchAsync());
+            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
+                await host.GetDataPortal<ReassignTasksCommand>().PortalExecuteAsync(outsider, staying));
+        }
+    }
+
     [TestMethod]
     public async Task ATaskCanOnlyGoToSomeoneWhoWorksWithRecords()
     {

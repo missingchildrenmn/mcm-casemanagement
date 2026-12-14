@@ -79,6 +79,32 @@ public partial class TaskList : ReadOnlyListBase<TaskList, TaskInfo>
                 Add(await childPortal.FetchChildAsync(row));
         }
         IsReadOnly = true;
+        await LogAsync(audit, kind, record, rows);
+    }
+
+    /// <summary>TASK-4: everyone's open tasks, or one owner's (<paramref name="ownerId"/>), for Directors.</summary>
+    [Fetch]
+    private async Task Fetch(
+        Guid ownerId,
+        [Inject] ITaskDal dal,
+        [Inject] IAuditDal audit,
+        [Inject] ApplicationContext applicationContext,
+        [Inject] IChildDataPortal<TaskInfo> childPortal)
+    {
+        if (!applicationContext.Principal.IsInRole(McmRoles.Director))
+            throw new Csla.Security.SecurityException("Everyone's tasks are for Directors.");
+        var rows = await dal.ListAsync(new TaskListCriteria(TaskListKind.AllOpen, Limit: 500, OwnerId: ownerId == Guid.Empty ? null : ownerId));
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+        await LogAsync(audit, TaskListKind.AllOpen, null, rows);
+    }
+
+    private static async Task LogAsync(IAuditDal audit, TaskListKind kind, RecordRef? record, IReadOnlyList<TaskListItemData> rows)
+    {
         if (rows.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(
                 AccessAction.Search, RecordType: "task", RecordIds: [.. rows.Select(r => r.Id)],
