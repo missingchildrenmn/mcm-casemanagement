@@ -50,6 +50,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMatchDal, MatchDal>();
         services.AddScoped<IPersonMergeDal, PersonMergeDal>();
         services.AddScoped<IPepDal, PepDal>();
+        services.AddScoped<IPepRecordDal, PepRecordDal>();
         services.AddScoped<IOrganizationDal, OrganizationDal>();
         services.AddScoped<IProfessionalDal, ProfessionalDal>();
         services.AddScoped<IReferralDal, ReferralDal>();

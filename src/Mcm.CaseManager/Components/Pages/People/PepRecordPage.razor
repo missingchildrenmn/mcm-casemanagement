@@ -1,0 +1,300 @@
+@page "/people/{PersonId:guid}/pep/records/new"
+@page "/pep-records/{RecordId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Business.Documents
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepRecordEdit> RecordPortal
+@inject IDataPortal<PepRecordPersonCommand> PeoplePortal
+@inject IDataPortal<DocumentList> DocumentPortal
+@inject Csla.Blazor.ViewModel<PepRecordEdit> vm
+@inject NavigationManager Navigation
+
+@* PEP-3: something outside MCM's caseload, on a PEP's file. PEP-4: accused is not convicted; what
+   it was matched on and how sure. PEP-14: shared with the file's readers or for Directors only. *@
+
+<PageTitle>Outside record · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Outside record</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="@(PersonId is { } p ? $"people/{p}/pep" : "people")">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>
+        @(m.IsNew ? "Add an outside record" : PepRecordText.Kind(m.Kind))
+        @if (!m.IsNew && m.LegalStatus is not null && PepRecordValues.NeedsLegalStatus(m.Kind))
+        {
+            <span class="badge text-bg-secondary align-middle ms-2 pep-legal-status">@PepRecordText.LegalStatus(m.LegalStatus)</span>
+        }
+        @if (!m.IsNew && m.MatchConfidence != "confirmed")
+        {
+            <span class="badge text-bg-warning align-middle ms-2 pep-unconfirmed">@Mcm.CaseManager.Business.Cases.FindingText.ConfidenceShort(m.MatchConfidence)</span>
+        }
+    </h1>
+    @if (!m.IsNew)
+    {
+        <p class="text-muted">On the PEP file of <a href="people/@m.PersonId/pep">@m.PersonName</a></p>
+    }
+
+    <form class="pep-record-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Kind)" Items="PepRecordText.Kinds" EmptyText="Choose…" />
+                @if (PepRecordValues.NeedsLegalStatus(m.Kind))
+                {
+                    @* PEP-4: accused is not convicted. *@
+                    <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.LegalStatus)" Items="PepRecordText.LegalStatuses" EmptyText="Choose…" />
+                }
+            </div>
+            <div class="row g-3">
+                <DateField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.RecordDate)" />
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Jurisdiction)" Hint="County, state or court." />
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.RecordNumber)" />
+            </div>
+            <TextField Property="vm.GetPropertyInfo(() => m.Description)" Rows="3" Hint="What the record says. Facts only, no conclusions." />
+            <fieldset class="mb-3 pep-match">
+                <legend class="h6">Matched on</legend>
+                <div class="d-flex flex-wrap gap-3">
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedName)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedDateOfBirth)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedAddress)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedPhoto)" />
+                    <CheckField Property="vm.GetPropertyInfo(() => m.MatchedOther)" />
+                </div>
+            </fieldset>
+            <div class="row g-3">
+                <ChoiceField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.MatchConfidence)" Items="Mcm.CaseManager.Business.Cases.FindingText.Confidence" EmptyText="Choose…" />
+                <ChoiceField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Source)" Items="PepRecordText.Sources" EmptyText="Choose…" />
+                <ChoiceField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Visibility)" Items="PepRecordText.Visibilities" />
+            </div>
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="people/@m.PersonId/pep">@(m.CanChange ? "Cancel" : "Back to the file")</a>
+        </div>
+    </form>
+
+    @if (!m.IsNew)
+    {
+        <section class="mt-4 pep-record-people">
+            <h2 class="h5">People involved</h2>
+            @if (m.People.Count == 0)
+            {
+                <p class="text-muted">None recorded.</p>
+            }
+            else
+            {
+                <ul class="list-unstyled">
+                    @foreach (var p in m.People)
+                    {
+                        <li @key="p.Id">
+                            @if (p.PersonId is { } pid)
+                            {
+                                <a href="people/@pid">@p.Name</a>
+                            }
+                            else
+                            {
+                                @p.Name
+                            }
+                            @if (p.Role is not null)
+                            {
+                                <span class="text-muted"> · @p.Role</span>
+                            }
+                            @if (m.CanChange)
+                            {
+                                <button type="button" class="btn btn-link btn-sm" disabled="@(busy || m.IsDirty)" @onclick="() => RemovePersonAsync(p.Id)">Remove</button>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            @if (m.CanChange && m.IsDirty)
+            {
+                <p class="small text-muted">Save your changes to the record first, then add or remove people.</p>
+            }
+            else if (m.CanChange)
+            {
+                <div class="border rounded p-2 pep-add-person">
+                    <PersonPicker Label="A person in MCM's records" SelectedId="newPersonId" SelectedName="@newPersonName"
+                                  OnChosen="c => { newPersonId = c.Id; newPersonName = c.Name; }" />
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small" for="pep-person-name">Or a name, for someone not in MCM's records</label>
+                            <input id="pep-person-name" class="form-control form-control-sm" maxlength="200" disabled="@(newPersonId is not null)"
+                                   @bind="newName" @bind:event="oninput" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small" for="pep-person-role">Their part (for example sibling, alleged victim)</label>
+                            <input id="pep-person-role" class="form-control form-control-sm" maxlength="200" @bind="newRole" @bind:event="oninput" />
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm mt-2"
+                            disabled="@(busy || (newPersonId is null && string.IsNullOrWhiteSpace(newName)))" @onclick="AddPersonAsync">Add</button>
+                </div>
+            }
+            @if (peopleError is not null)
+            {
+                <div class="alert alert-warning mt-2">@peopleError</div>
+            }
+        </section>
+
+        <section class="mt-4 pep-record-files">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Documents</h2>
+                @if (m.CanChange)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="documents/new?on=@RecordRef.PepRecord&record=@m.Id">Add a file</a>
+                }
+            </div>
+            @if (documentError is not null)
+            {
+                <div class="alert alert-warning mt-2">@documentError</div>
+            }
+            else if (documents is { Count: > 0 })
+            {
+                <DocumentTable Documents="documents" />
+            }
+            else if (documents is not null)
+            {
+                <p class="text-muted mt-2">None yet.</p>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid? PersonId { get; set; }
+    [Parameter] public Guid? RecordId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private string? documentError;
+    private string? peopleError;
+    private DocumentList? documents;
+    private bool busy;
+    private Guid? newPersonId;
+    private string? newPersonName;
+    private string? newName;
+    private string? newRole;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loadError = saveError = documentError = null;
+        documents = null;
+        await vm.RefreshAsync(async () => RecordId is { } id
+            ? await RecordPortal.PortalFetchAsync(id)
+            : await RecordPortal.PortalCreateAsync(PersonId ?? Guid.Empty));
+        if (vm.Model is null)
+        {
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+            return;
+        }
+        if (!vm.Model.IsNew)
+        {
+            try
+            {
+                documents = await DocumentPortal.PortalFetchAsync(RecordRef.PepRecord, vm.Model.Id);
+            }
+            catch (DataPortalException ex)
+            {
+                documentError = UiMessages.For(ex, "The files couldn't be loaded.");
+            }
+        }
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var wasNew = vm.Model.IsNew;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (wasNew)
+                // On to its own page, to add the people involved and the documents.
+                Navigation.NavigateTo($"pep-records/{vm.Model.Id}");
+            else
+                await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task AddPersonAsync()
+    {
+        // Reloading would lose unsaved edits to the record.
+        if (vm.Model is null || vm.Model.IsDirty)
+            return;
+        busy = true;
+        peopleError = null;
+        try
+        {
+            _ = await PeoplePortal.PortalExecuteAsync(vm.Model.Id, newPersonId, newPersonId is null ? newName : null, newRole);
+            newPersonId = null;
+            newPersonName = newName = newRole = null;
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            peopleError = UiMessages.For(ex, "That couldn't be added.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemovePersonAsync(Guid involvedId)
+    {
+        if (vm.Model is null || vm.Model.IsDirty)
+            return;
+        busy = true;
+        peopleError = null;
+        try
+        {
+            _ = await PeoplePortal.PortalExecuteAsync(vm.Model.Id, involvedId);
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            peopleError = UiMessages.For(ex, "That couldn't be removed.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

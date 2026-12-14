@@ -70,7 +70,7 @@ else
         record = null;
         documents = null;
         loadError = documentError = null;
-        if (Mcm.CaseManager.Dal.RecordRef.IsCaseRecordKind(Kind))
+        if (Mcm.CaseManager.Dal.RecordRef.IsCaseRecordKind(Kind) || Kind == Mcm.CaseManager.Dal.RecordRef.PepRecord)
         {
             Navigation.NavigateTo(RecordLinks.Href(Kind, Id), replace: true);
             return;
