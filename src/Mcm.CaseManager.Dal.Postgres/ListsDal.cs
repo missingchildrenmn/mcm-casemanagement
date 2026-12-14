@@ -110,6 +110,13 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         if (list == LookupLists.InquiryTypes && item.Retired && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT code IS NOT NULL FROM mcm.inquiry_type WHERE id = @Id", item, ct)))
             throw new ChangeRefusedException("This type has its own tab or review list, so it can be renamed but not retired.");
+        // Unticking "team" on a position someone has held would lift their protection, which
+        // must never depend on a later edit (TEAM-12).
+        if (list == LookupLists.AffiliationTypes && !item.IsTeam && await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT t.is_team AND EXISTS (SELECT 1 FROM mcm.person_affiliation a WHERE a.affiliation_type_id = t.id)
+                  FROM mcm.affiliation_type t WHERE t.id = @Id
+                """, item, ct)))
+            throw new ChangeRefusedException("Someone has held this team position, so it stays a team position: their history stays protected.");
         var definition = LookupLists.HasDefinition(list) ? ", definition = @Definition" : string.Empty;
         if (list == LookupLists.AffiliationTypes)
             definition += ", is_team = @IsTeam";

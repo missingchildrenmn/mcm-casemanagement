@@ -281,6 +281,76 @@ public sealed class TeamTests
         Assert.IsTrue((await intakeHost.GetDataPortal<PersonEdit>().PortalFetchAsync(person)).ClientDataVisible);
     }
 
+    /// <summary>TEAM-12: a position someone has held can't stop being a team position.</summary>
+    [TestMethod]
+    public async Task AHeldTeamPositionStaysATeamPosition()
+    {
+        var admin = await TestData.CreateUserAsync("administrator");
+        var name = Unique("Mentor ");
+        Guid typeId;
+        await using (var host = HostFor(await SignInAsync(admin)))
+        {
+            var item = await host.GetDataPortal<LookupItemEdit>().PortalCreateAsync(LookupLists.AffiliationTypes);
+            item.Name = name;
+            typeId = (await item.SaveAsync()).Id;
+        }
+        var person = await TestData.CreatePersonAsync("Nerissa", Unique("Quayle"));
+        await MakeTeamMemberAsync(person, position: name);
+
+        await using (var host = HostFor(await SignInAsync(admin)))
+        {
+            var item = await host.GetDataPortal<LookupItemEdit>().PortalFetchAsync(LookupLists.AffiliationTypes, typeId);
+            item.IsTeam = false;
+            var ex = await Assert.ThrowsAsync<DataPortalException>(() => item.SaveAsync());
+            Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+        }
+
+        await using var s = await TestDatabase.SessionsFor(admin).BeginAsync();
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => s.Connection.ExecuteAsync(s.Command(
+            "UPDATE mcm.affiliation_type SET is_team = false WHERE id = @typeId", new { typeId })));
+    }
+
+    /// <summary>TEAM-9: a team member's contacts and age from their time as a client stay hidden.</summary>
+    [TestMethod]
+    public async Task ATeamMembersClientContactsAndAgeStayHidden()
+    {
+        var family = Unique("Ravensworth");
+        var intake = await TestData.CreateUserAsync("intake");
+        Guid personId;
+        await using (var host = HostFor(await SignInAsync(intake)))
+        {
+            var person = await NewPersonAsync(host, "Ottilie", family);
+            person.BirthDate = new DateTime(1988, 7, 9);
+            await AddContactAsync(host, person, "phone", "612-555-0171", "unsafe", "Synthetic: never call");
+            await AddContactAsync(host, person, "phone", "612-555-0172", "safe", "Synthetic: texts only");
+            await AddContactAsync(host, person, "address", "1 Synthetic Way, Testville, MN", "safe");
+            personId = (await person.SaveAsync()).Id;
+        }
+        await MakeTeamMemberAsync(personId);
+
+        var colleague = await TestData.CreateUserAsync("intake");
+        await using var other = HostFor(await SignInAsync(colleague));
+        var seen = await other.GetDataPortal<PersonEdit>().PortalFetchAsync(personId);
+        Assert.AreEqual("612-555-0172", seen.ContactMethods.Single().Value);
+        Assert.IsNull(seen.ContactMethods.Single().Instructions);
+
+        var search = await other.GetDataPortal<PersonSearchList>().PortalFetchAsync("612-555-0171");
+        Assert.IsFalse(search.Any(r => r.Id == personId), "the unsafe number doesn't lead to them");
+
+        var candidate = await NewPersonAsync(other, "Ottilie", family);
+        candidate.BirthDate = new DateTime(1988, 7, 9);
+        var duplicates = await other.GetDataPortal<PersonDuplicateList>().PortalFetchAsync(candidate);
+        Assert.IsFalse(duplicates.Any(d => d.Id == personId), "a matching date of birth is not a reason the colleague may see");
+
+        // A Director, who may see it, is warned.
+        var director = await TestData.CreateUserAsync("director");
+        await using var directorHost = HostFor(await SignInAsync(director));
+        var check = await NewPersonAsync(directorHost, "Ottilie", family);
+        check.BirthDate = new DateTime(1988, 7, 9);
+        var seenByDirector = await directorHost.GetDataPortal<PersonDuplicateList>().PortalFetchAsync(check);
+        StringAssert.Contains(seenByDirector.Single(d => d.Id == personId).Reasons, "same date of birth");
+    }
+
     [TestMethod]
     public async Task PositionChangesShowInThePersonsHistory()
     {

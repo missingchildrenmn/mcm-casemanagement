@@ -78,8 +78,10 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
             """, new Dictionary<string, object?> { ["SkillId"] = skill.SkillId, ["Note"] = skill.Note }, ct);
 
     public Task UpdateSkillAsync(Guid personId, PersonSkillData skill, CancellationToken ct = default)
-        => ChangeAsync(personId, "UPDATE mcm.person_skill SET skill_id = @SkillId, note = @Note WHERE id = @Id AND person_id = @personId",
-            new Dictionary<string, object?> { ["Id"] = skill.Id, ["SkillId"] = skill.SkillId, ["Note"] = skill.Note }, ct);
+        // Only the note changes: a different skill is a new row, so two rows can't swap skills
+        // part-way through a save and trip the one-row-per-skill rule.
+        => ChangeAsync(personId, "UPDATE mcm.person_skill SET note = @Note WHERE id = @Id AND person_id = @personId",
+            new Dictionary<string, object?> { ["Id"] = skill.Id, ["Note"] = skill.Note }, ct);
 
     public Task DeleteSkillAsync(Guid personId, Guid id, CancellationToken ct = default)
         => ChangeAsync(personId, "DELETE FROM mcm.person_skill WHERE id = @Id AND person_id = @personId",
@@ -157,8 +159,8 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                   FROM mcm.person_affiliation a
                   JOIN mcm.affiliation_type t ON t.id = a.affiliation_type_id
                  WHERE t.is_team
-                   AND (a.started_on IS NULL OR a.started_on <= current_date)
-                   AND (a.ended_on IS NULL OR a.ended_on >= current_date)
+                   AND (a.started_on IS NULL OR a.started_on <= @today)
+                   AND (a.ended_on IS NULL OR a.ended_on >= @today)
             )
             SELECT p.id AS "PersonId", concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) AS "Name",
                    (SELECT string_agg(DISTINCT c.name, ', ') FROM current_team c WHERE c.person_id = p.id) AS "Positions",
@@ -167,7 +169,8 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                    (SELECT string_agg(k.name, ', ' ORDER BY k.sort_order, k.name)
                       FROM mcm.person_skill ps JOIN mcm.skill k ON k.id = ps.skill_id WHERE ps.person_id = p.id) AS "Skills",
                    (SELECT string_agg(cm.value, ', ' ORDER BY cm.is_preferred DESC, cm.created_at)
-                      FROM mcm.contact_method cm WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe') AS "Contacts"
+                      FROM mcm.contact_method cm
+                     WHERE cm.person_id = p.id AND cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email')) AS "Contacts"
               FROM mcm.person p
              WHERE p.merged_into IS NULL
                AND EXISTS (SELECT 1 FROM current_team c WHERE c.person_id = p.id)
@@ -175,7 +178,7 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
                         SELECT 1 FROM mcm.person_language pl
                          WHERE pl.person_id = p.id AND pl.language_id = @language AND (NOT @interpreters OR pl.can_interpret)))
                AND (@skill::uuid IS NULL OR EXISTS (SELECT 1 FROM mcm.person_skill ps WHERE ps.person_id = p.id AND ps.skill_id = @skill))
-               AND (@name::text IS NULL OR mcm.search_text(p.given_name || ' ' || p.family_name) LIKE '%' || mcm.search_text(@name) || '%')
+               AND (@name::text IS NULL OR mcm.search_text(p.given_name || ' ' || p.family_name) LIKE '%' || replace(replace(replace(mcm.search_text(@name), '\', '\\'), '%', '\%'), '_', '\_') || '%')
              ORDER BY p.family_name, p.given_name
             """, new
         {
@@ -183,6 +186,8 @@ public sealed class TeamDal(DbSessionFactory sessions) : ITeamDal
             interpreters = criteria.InterpretersOnly,
             skill = criteria.SkillId,
             name = string.IsNullOrWhiteSpace(criteria.Name) ? null : criteria.Name.Trim(),
+            // "Current" is judged by the date in Minnesota, as everywhere else.
+            today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue),
         }, ct));
         await s.CommitAsync(ct);
         return [.. rows];

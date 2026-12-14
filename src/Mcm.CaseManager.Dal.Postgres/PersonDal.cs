@@ -57,14 +57,22 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         await s.CommitAsync(ct);
 
         // For a team member, others see only directory details (TEAM-9): no date of birth,
-        // gender, notes or other names.
+        // gender, notes or other names, and only the contacts the directory shows (current phones
+        // and emails not marked unsafe, without instructions), so nothing from a time as a client.
         if (!row.ClientDataVisible)
             return new PersonData(row.Id, row.GivenName, row.FamilyName, null, null, null, row.InterpreterNeeded, null,
-                row.Version, [], [.. languages], [.. contacts], ClientDataVisible: false, CanEdit: row.CanEdit);
+                row.Version, [],
+                [.. languages.Select(l => l with { Notes = null })],
+                [.. contacts.Where(DirectoryContact).Select(c => c with { Instructions = null })],
+                ClientDataVisible: false, CanEdit: row.CanEdit);
         return new PersonData(row.Id, row.GivenName, row.FamilyName, AsDate(row.BirthDate), row.BirthYear,
             row.Gender, row.InterpreterNeeded, row.Notes, row.Version,
             [.. aliases], [.. languages], [.. contacts], CanEdit: row.CanEdit);
     }
+
+    /// <summary>The contacts the team directory shows; the same rule as <c>TeamDal.ListDirectoryAsync</c>.</summary>
+    internal static bool DirectoryContact(ContactMethodData c)
+        => c.IsCurrent && c.Safety != "unsafe" && c.Kind is "phone" or "email";
 
     public async Task<(Guid Id, long Version)> InsertAsync(PersonData person, CancellationToken ct = default)
     {
@@ -234,12 +242,14 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                             ELSE 0.5 + 0.45 * length(q.d)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'phone' AND length(q.d) >= 4 AND strpos(c.match_value, q.d) > 0
+                   AND (mcm.can_see_client_data(@userId, c.person_id) OR (c.is_current AND c.safety <> 'unsafe' AND c.kind IN ('phone', 'email')))
                 UNION ALL
                 SELECT c.person_id, 'email', c.value,
                        CASE WHEN c.match_value = q.t THEN 1.0
                             ELSE 0.4 + 0.5 * length(q.t)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'email' AND length(q.t) >= 3 AND strpos(c.match_value, q.t) > 0
+                   AND (mcm.can_see_client_data(@userId, c.person_id) OR (c.is_current AND c.safety <> 'unsafe' AND c.kind IN ('phone', 'email')))
             ),
             best AS (
                 SELECT DISTINCT ON (id) id, matched_on, matched_text, score
@@ -304,16 +314,20 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 SELECT p.id, p.given_name, p.family_name, p.birth_date, p.birth_year, c.name_score,
                        concat_ws('; ',
                            CASE WHEN @birthDate::date IS NOT NULL AND p.birth_date = @birthDate::date
+                                 AND mcm.can_see_client_data(@userId, p.id)
                                 THEN 'same date of birth' END,
-                           CASE WHEN NOT (@birthDate::date IS NOT NULL AND p.birth_date IS NOT NULL)
+                           CASE WHEN mcm.can_see_client_data(@userId, p.id)
+                                 AND NOT (@birthDate::date IS NOT NULL AND p.birth_date IS NOT NULL)
                                  AND abs(coalesce(extract(year FROM p.birth_date)::int, p.birth_year)
                                          - coalesce(extract(year FROM @birthDate::date)::int, @birthYear::int)) <= 1
                                 THEN 'about the same age' END,
                            CASE WHEN EXISTS (SELECT 1 FROM mcm.contact_method cm JOIN phones ON phones.d = cm.match_value
-                                              WHERE cm.person_id = p.id AND cm.kind = 'phone')
+                                              WHERE cm.person_id = p.id AND cm.kind = 'phone'
+                                                AND (mcm.can_see_client_data(@userId, p.id) OR (cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email'))))
                                 THEN 'same phone' END,
                            CASE WHEN EXISTS (SELECT 1 FROM mcm.contact_method cm JOIN emails ON emails.e = cm.match_value
-                                              WHERE cm.person_id = p.id AND cm.kind = 'email')
+                                              WHERE cm.person_id = p.id AND cm.kind = 'email'
+                                                AND (mcm.can_see_client_data(@userId, p.id) OR (cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email'))))
                                 THEN 'same email' END) AS reasons
                   FROM cand c
                   JOIN mcm.person p ON p.id = c.id

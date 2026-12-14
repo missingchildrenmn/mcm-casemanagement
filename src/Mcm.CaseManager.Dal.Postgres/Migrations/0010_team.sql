@@ -76,6 +76,27 @@ CREATE TABLE mcm.person_skill (
 );
 SELECT mcm.enable_standard_triggers('mcm.person_skill');
 
+-- A position someone has held stays a team position, so nobody's protection can be lifted by
+-- editing the list (TEAM-12). The data layer gives the friendly refusal; this is the backstop.
+CREATE FUNCTION mcm.affiliation_type_keep_team()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF OLD.is_team AND NOT NEW.is_team
+       AND EXISTS (SELECT 1 FROM mcm.person_affiliation a WHERE a.affiliation_type_id = OLD.id) THEN
+        RAISE EXCEPTION 'affiliation type % has been held and stays a team position', OLD.id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER affiliation_type_keep_team
+    BEFORE UPDATE OF is_team ON mcm.affiliation_type
+    FOR EACH ROW EXECUTE FUNCTION mcm.affiliation_type_keep_team();
+
 -- A user's own person record is mcm.app_user.person_id (0004), used for "nobody sees their
 -- own file" (TEAM-11).
 

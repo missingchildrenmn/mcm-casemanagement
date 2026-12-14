@@ -89,7 +89,11 @@ else
         }
     </dl>
 
-    @if (team is not null && (team.Affiliations.Count > 0 || team.Skills.Count > 0 || isDirector))
+    @if (teamError is not null)
+    {
+        <div class="alert alert-warning mt-4">@teamError</div>
+    }
+    else if (team is not null && (team.Affiliations.Count > 0 || team.Skills.Count > 0 || isDirector))
     {
         <section class="mt-4 team-section">
             <div class="d-flex align-items-center gap-2">
@@ -196,6 +200,7 @@ else
 
     private PersonEdit? person;
     private TeamDetailsEdit? team;
+    private string? teamError;
     private bool isDirector;
     private InquiryList? inquiries;
     private ActivityList? activities;
@@ -206,6 +211,7 @@ else
     {
         person = null;
         team = null;
+        teamError = null;
         inquiries = null;
         activities = null;
         error = null;
@@ -234,7 +240,7 @@ else
         }
         catch (DataPortalException ex)
         {
-            historyError = UiMessages.For(ex, "Their positions and skills couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+            teamError = UiMessages.For(ex, "Their positions and skills couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
         }
         if (!person.ClientDataVisible)
             return;

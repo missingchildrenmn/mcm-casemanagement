@@ -220,8 +220,11 @@ public partial class PersonSkillEdit : BusinessBase<PersonSkillEdit>
     [StringLength(500)]
     public partial string? Note { get; set; }
 
+    /// <summary>Chooses the skill of a new row; a saved row keeps its skill (remove it and add another).</summary>
     public void SetSkill(Guid id, string name, string? definition)
     {
+        if (!IsNew)
+            throw new InvalidOperationException("A saved skill row keeps its skill; remove it and add another.");
         SkillId = id;
         LoadProperty(SkillNameProperty, name);
         LoadProperty(SkillDefinitionProperty, definition);

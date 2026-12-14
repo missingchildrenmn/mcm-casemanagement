@@ -65,7 +65,10 @@ else
                 </div>
             }
             <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddPositionAsync">Add a position</button>
-            <div class="form-text">When someone leaves a position, set the end date instead of removing it: the history is kept.</div>
+            <div class="form-text">
+                When someone leaves a position, set the end date: they stay protected as a former team member.
+                Remove a position only if it was entered by mistake.
+            </div>
         </fieldset>
 
         <fieldset class="form-section">
@@ -79,7 +82,7 @@ else
                 <div class="row g-2 child-row" @key="s">
                     <div class="col-md-4">
                         <label class="form-label" for="@($"skill-{Key(s)}")">Skill</label>
-                        <select id="@($"skill-{Key(s)}")" class="form-select" value="@s.SkillId"
+                        <select id="@($"skill-{Key(s)}")" class="form-select" value="@s.SkillId" disabled="@(!s.IsNew)"
                                 @onchange="e => ChooseSkill(s, e.Value as string)">
                             <option value="@Guid.Empty">Choose…</option>
                             @foreach (var choice in Choices(skills, s.SkillId, s.SkillName))
@@ -146,6 +149,11 @@ else
             // Opening the person also writes the access-log entry for this screen.
             var person = await PersonPortal.PortalFetchAsync(Id);
             personName = person.FullName;
+            if (!person.CanEdit)
+            {
+                loadError = "Nobody can change their own positions and skills; ask another Director.";
+                return;
+            }
         }
         catch (DataPortalException ex)
         {
@@ -178,7 +186,7 @@ else
 
     private void ChooseSkill(PersonSkillEdit row, string? value)
     {
-        if (Guid.TryParse(value, out var id) && id != row.SkillId)
+        if (row.IsNew && Guid.TryParse(value, out var id) && id != row.SkillId)
             row.SetSkill(id, skills!.Find(id)?.Name ?? string.Empty, null);
     }
 
