@@ -146,6 +146,27 @@ public sealed class CaseLookupTests
     }
 
     [TestMethod]
+    public async Task AnOtherNameMatchesAsWellAsTheSubjectsOwn()
+    {
+        var lead = await TestData.CreateUserAsync("case_worker");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, lead, "edit", lead: true);
+        var stem = Unique("Vanterpool");
+        var subject = await TestData.CreatePersonAsync("Kayla", stem + "a");
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("INSERT INTO mcm.person_alias (person_id, name) VALUES (@subject, @alias)",
+                new { subject, alias = "Kay " + stem + "o" }));
+            await s.CommitAsync();
+        }
+        await using var host = HostFor(await SignInAsync(lead));
+        await AddAsync(host, caseId, subject, ParticipantRoles.Subject);
+
+        var found = (await host.GetDataPortal<CaseLookup>().PortalFetchAsync("Kay " + stem + "o", string.Empty, false)).Single(c => c.Id == caseId);
+        Assert.AreEqual("other name", found.MatchedOn, "the exact other name wins over a weaker match on the subject's own name");
+    }
+
+    [TestMethod]
     public async Task OnlyRecordRolesMayLookCasesUp()
     {
         var admin = await TestData.CreateUserAsync("administrator");

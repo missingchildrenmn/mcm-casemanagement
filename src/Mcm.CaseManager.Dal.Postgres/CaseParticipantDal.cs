@@ -91,12 +91,12 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, participant.CaseId, ct);
         var current = await s.Connection.QuerySingleOrDefaultAsync<CurrentRow>(s.Command(
-            "SELECT person_id AS \"PersonId\", is_tip_contact AS \"IsTipContact\" FROM mcm.case_participant WHERE id = @Id AND case_id = @CaseId",
+            "SELECT person_id AS \"PersonId\", is_tip_contact AS \"IsTipContact\", role AS \"Role\" FROM mcm.case_participant WHERE id = @Id AND case_id = @CaseId",
             participant, ct))
             ?? throw new RecordNotFoundException("That participant isn't on this case any more.");
         var personId = current.PersonId;
         await CheckRoleAndAgeAsync(s, participant with { PersonId = personId }, ct);
-        await CheckTipContactAsync(s, participant with { PersonId = personId }, current.IsTipContact, ct);
+        await CheckTipContactAsync(s, participant with { PersonId = personId }, current, ct);
         await EnsureKeepsConsentPeopleAsync(s, participant.CaseId, participant.Id, participant.Role, ct);
         // A hand-set age group decides who is an adult (CASE-18), and so which forms count.
         var before = await ConsentChecks.CoveredServicesAsync(s, participant.CaseId, ct);
@@ -398,13 +398,16 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     /// or a Director may add others or turn one off. A tip contact is law enforcement or a
     /// professional (someone with an organization connection, PRO-1).
     /// </summary>
-    /// <param name="stored">The participant's saved setting, or null for a new participant.</param>
-    private static async Task CheckTipContactAsync(DbSession s, CaseParticipantUpdate p, bool? stored, CancellationToken ct)
+    /// <param name="stored">The participant as saved, or null for a new participant.</param>
+    private static async Task CheckTipContactAsync(DbSession s, CaseParticipantUpdate p, CurrentRow? stored, CancellationToken ct)
     {
-        var usual = stored ?? p.Role == "law_enforcement";
+        var usual = stored?.IsTipContact ?? p.Role == "law_enforcement";
         if (p.IsTipContact != usual && !await CanChooseTipContactsAsync(s, p.CaseId, ct))
             throw new ChangeRefusedException("Only the case's lead contact or a Director can choose its tip contacts.");
-        if (p.IsTipContact && p.Role != "law_enforcement" && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+        // Checked as someone becomes a tip contact, or stops being law enforcement while one, so
+        // an unrelated edit of an existing tip contact isn't refused.
+        var becomes = p.IsTipContact && (stored is null || !stored.IsTipContact || stored.Role == "law_enforcement");
+        if (becomes && p.Role != "law_enforcement" && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT mcm.is_professional(@PersonId)", new { p.PersonId }, ct)))
             throw new ChangeRefusedException("A tip contact is a law-enforcement contact or a professional: add their organization to their record first.");
     }
@@ -413,6 +416,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     {
         public Guid PersonId { get; set; }
         public bool IsTipContact { get; set; }
+        public string Role { get; set; } = string.Empty;
     }
 
     private static async Task EnsureCanEditAsync(DbSession s, Guid caseId, CancellationToken ct)

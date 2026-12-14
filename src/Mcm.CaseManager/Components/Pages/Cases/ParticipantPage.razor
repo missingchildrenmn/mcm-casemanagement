@@ -46,7 +46,7 @@ else
         <CheckField Property="vm.GetPropertyInfo(() => m.IsTipContact)"
                     Hint="@(m.CanChooseTipContacts
                         ? "Usually the detective or officer handling the case; on by default for a law-enforcement contact. Shown in the case lookup with their work contact details."
-                        : "On for a law-enforcement contact. Only the lead contact or a Director can change it.")" />
+                        : "Chosen by the case's lead contact or a Director; a law-enforcement contact is one by default.")" />
         <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="3" />
 
         @if (m.Role == ParticipantRoles.Subject && !m.IsNew)

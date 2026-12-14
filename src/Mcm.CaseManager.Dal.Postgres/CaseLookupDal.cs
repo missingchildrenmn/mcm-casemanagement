@@ -63,7 +63,8 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
                 SELECT DISTINCT ON (case_id) case_id, rank, score, matched_on
                   FROM hits
                  WHERE score >= @threshold
-                 ORDER BY case_id, rank, score DESC
+                 -- A subject's own name and their other names count alike: the better match wins.
+                 ORDER BY case_id, least(rank, 2), score DESC, rank
             )
             SELECT c.id AS "Id", c.number AS "Number", c.status AS "Status", b.matched_on AS "MatchedOn",
                    mcm.can_see_case(@userId, c.id) AS "CanSee",
@@ -82,16 +83,21 @@ public sealed class CaseLookupDal(DbSessionFactory sessions) : ICaseLookupDal
 
         var shown = matches.Where(m => m.CanSee || !m.Protected).Select(m => m.Id).ToArray();
         var contacts = shown.Length == 0 ? [] : (await s.Connection.QueryAsync<ContactRow>(s.Command($"""
-            SELECT cp.case_id AS "CaseId", {NameSql} AS "Name", g.name AS "Organization", o.title AS "Title",
+            -- One entry per tip contact, with all their current organization connections.
+            SELECT cp.case_id AS "CaseId", min({NameSql}) AS "Name",
+                   string_agg(DISTINCT g.name, '; ') AS "Organization", string_agg(DISTINCT o.title, '; ') AS "Title",
                    (SELECT array_agg(m.value ORDER BY m.kind DESC, m.value) FROM mcm.contact_method m
-                     WHERE m.person_id = p.id AND m.person_organization_id = o.id AND m.is_current
-                       AND m.safety <> 'unsafe' AND m.kind IN ('phone', 'email')) AS "WorkContacts"
+                     JOIN mcm.person_organization w ON w.id = m.person_organization_id
+                     WHERE m.person_id = cp.person_id AND m.is_current AND m.safety <> 'unsafe' AND m.kind IN ('phone', 'email')
+                       AND (w.from_on IS NULL OR w.from_on <= mcm.local_today()) AND (w.to_on IS NULL OR w.to_on >= mcm.local_today())) AS "WorkContacts"
               FROM mcm.case_participant cp
               JOIN mcm.person p ON p.id = cp.person_id
-              LEFT JOIN mcm.person_organization o ON o.person_id = p.id AND (o.to_on IS NULL OR o.to_on >= mcm.local_today())
+              LEFT JOIN mcm.person_organization o ON o.person_id = p.id
+                    AND (o.from_on IS NULL OR o.from_on <= mcm.local_today()) AND (o.to_on IS NULL OR o.to_on >= mcm.local_today())
               LEFT JOIN mcm.organization g ON g.id = o.organization_id
              WHERE cp.case_id = ANY(@shown) AND cp.is_tip_contact AND (cp.to_on IS NULL OR cp.to_on >= mcm.local_today())
-             ORDER BY p.family_name, p.given_name, g.name
+             GROUP BY cp.case_id, cp.person_id
+             ORDER BY min(p.family_name), min(p.given_name)
             """, new { shown }, ct))).ToList();
         await s.CommitAsync(ct);
 
