@@ -5,12 +5,21 @@
 ALTER TABLE mcm.activity_type ADD COLUMN code text UNIQUE;
 -- A type the Administrator already added under that name keeps its activities as they are; the
 -- application's own then gets a name of its own.
-INSERT INTO mcm.activity_type (name, sort_order, definition, code)
-SELECT n.name, 6,
-       'A tip passed to law enforcement or another agency: who it went to, how, and any reference number they gave.',
-       'passed_to_agency'
-  FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM mcm.activity_type WHERE name = 'Passed to agency')
-                    THEN 'Passed to agency (tip)' ELSE 'Passed to agency' END AS name) n;
+DO $$
+DECLARE
+    v_name text := 'Passed to agency';
+    v_n    integer := 1;
+BEGIN
+    WHILE EXISTS (SELECT 1 FROM mcm.activity_type WHERE name = v_name) LOOP
+        v_n := v_n + 1;
+        v_name := 'Passed to agency (' || v_n || ')';
+    END LOOP;
+    INSERT INTO mcm.activity_type (name, sort_order, definition, code)
+    VALUES (v_name, 6,
+            'A tip passed to law enforcement or another agency: who it went to, how, and any reference number they gave.',
+            'passed_to_agency');
+END
+$$;
 
 -- The agency, the person spoken to (someone connected to it, PRO-1), how, and the agency's
 -- reference number. Only on a "passed to agency" activity, which always names the agency.

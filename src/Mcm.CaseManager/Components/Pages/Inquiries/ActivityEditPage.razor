@@ -136,8 +136,10 @@ else
     private static IReadOnlyList<(string Value, string Display)> Choices(IReadOnlyList<(string Value, string Display)> list, string? current, string? currentName)
     {
         var items = list.ToList();
+        // A person this user may not see is kept, named only "(not shown)".
         if (!string.IsNullOrEmpty(current) && items.All(i => i.Value != current))
-            items.Insert(0, (current, (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
+            items.Insert(0, (current, currentName == "(not shown)" ? currentName
+                : (string.IsNullOrWhiteSpace(currentName) ? "Unknown" : currentName) + " (no longer on the list)"));
         return items;
     }
 

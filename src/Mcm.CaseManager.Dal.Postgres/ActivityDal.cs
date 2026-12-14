@@ -44,7 +44,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.agency_person_id AS "AgencyPersonId",
                    CASE WHEN mcm.can_see_person(@userId, ap.id)
                         THEN nullif(concat_ws(' ', nullif(ap.given_name, ''), nullif(ap.family_name, '')), '') END AS "AgencyPersonName",
-                   a.agency_method AS "AgencyMethod", a.agency_reference AS "AgencyReference"
+                   a.agency_method AS "AgencyMethod", a.agency_reference AS "AgencyReference",
+                   coalesce((SELECT tp.source_protected FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = a.inquiry_id), false) AS "SourceProtected"
               FROM mcm.activity a
               JOIN mcm.activity_type ty ON ty.id = a.type_id
               LEFT JOIN mcm.organization ag ON ag.id = a.agency_organization_id
@@ -67,7 +68,8 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             row.AgencyOrganizationId is { } agency
                 ? new ActivityAgencyData(agency, row.AgencyPersonId, row.AgencyMethod, row.AgencyReference,
                     row.AgencyOrganizationName, row.AgencyPersonId is null ? null : row.AgencyPersonName ?? "(not shown)")
-                : null);
+                : null,
+            row.SourceProtected);
     }
 
     public async Task<(Guid Id, long Version)> InsertAsync(ActivityData activity, CancellationToken ct = default)
@@ -276,6 +278,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public string? AgencyPersonName { get; set; }
         public string? AgencyMethod { get; set; }
         public string? AgencyReference { get; set; }
+        public bool SourceProtected { get; set; }
     }
 
     /// <summary>

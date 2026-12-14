@@ -59,7 +59,9 @@ public sealed record ActivityData(
     long Version,
     string? TypeName = null,
     ActivityInterpreterData? Interpreter = null,
-    ActivityAgencyData? Agency = null);
+    ActivityAgencyData? Agency = null,
+    // On a tip whose source is protected (TIP-2): a reminder when passing it on.
+    bool SourceProtected = false);
 
 /// <summary>
 /// A tip passed to an agency (TIP-3): the agency, the person spoken to if known (someone

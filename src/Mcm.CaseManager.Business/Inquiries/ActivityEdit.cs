@@ -115,9 +115,46 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         BusinessRules.AddRule(new Dependency(InterpreterPersonIdProperty, InterpreterNameProperty));
         BusinessRules.AddRule(new AgencyRule(AgencyOrganizationIdProperty, TypeIdProperty, AgencyTypeIdProperty));
         BusinessRules.AddRule(new Dependency(TypeIdProperty, AgencyOrganizationIdProperty));
+        BusinessRules.AddRule(new AgencyOnlyRule(TypeIdProperty, AgencyTypeIdProperty,
+            AgencyOrganizationIdProperty, AgencyPersonIdProperty, AgencyMethodProperty, AgencyReferenceProperty));
         BusinessRules.AddRule(new PersonOrganizationEdit.GuidChoiceRule(AgencyOrganizationIdProperty, required: false, "Choose the agency from the list."));
         BusinessRules.AddRule(new PersonOrganizationEdit.GuidChoiceRule(AgencyPersonIdProperty, required: false, "Choose the person from the list."));
         BusinessRules.AddRule(new OneOfRule(AgencyMethodProperty, InquiryValues.AgencyMethods, allowEmpty: true, "Choose how it was passed on."));
+    }
+
+    /// <summary>
+    /// Another kind of activity has no agency: what was entered for one is cleared when the type
+    /// changes, so a hidden field can't hold up the save (and the data layer drops it anyway).
+    /// </summary>
+    private sealed class AgencyOnlyRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _agencyType;
+        private readonly Csla.Core.IPropertyInfo[] _fields;
+
+        public AgencyOnlyRule(Csla.Core.IPropertyInfo type, Csla.Core.IPropertyInfo agencyType, params Csla.Core.IPropertyInfo[] fields)
+            : base(type)
+        {
+            _agencyType = agencyType;
+            _fields = fields;
+            InputProperties.Add(type);
+            InputProperties.Add(agencyType);
+            foreach (var field in fields)
+            {
+                InputProperties.Add(field);
+                AffectedProperties.Add(field);
+            }
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_agencyType] is Guid agency && context.InputPropertyValues[PrimaryProperty!] is Guid type && type == agency)
+                return;
+            foreach (var field in _fields)
+            {
+                if (context.InputPropertyValues[field] is not null)
+                    context.AddOutValue(field, null);
+            }
+        }
     }
 
     /// <summary>A tip passed to an agency names the agency (TIP-3).</summary>
@@ -225,7 +262,7 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
     }
 
     [Fetch]
-    private async Task Fetch(Guid id, [Inject] IActivityDal dal, [Inject] IInquiryDal inquiries, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+    private async Task Fetch(Guid id, [Inject] IActivityDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<ConnectionChoiceList> choicePortal)
     {
         await using var session = await sessions.BeginAsync();
@@ -263,8 +300,7 @@ public partial class ActivityEdit : BusinessBase<ActivityEdit>
         LoadProperty(AgencyReferenceProperty, data.Agency?.Reference);
         LoadProperty(AgencyOrganizationNameProperty, data.Agency?.OrganizationName);
         LoadProperty(AgencyPersonNameProperty, data.Agency?.PersonName);
-        if (data.InquiryId is { } inquiryId)
-            LoadProperty(SourceProtectedProperty, (await inquiries.GetAsync(inquiryId))?.Tip?.SourceProtected == true);
+        LoadProperty(SourceProtectedProperty, data.SourceProtected);
         await LoadAgencyTypeAsync(dal, choicePortal, id);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "activity", RecordIds: [id], CaseId: data.CaseId));
         await session.CommitAsync();

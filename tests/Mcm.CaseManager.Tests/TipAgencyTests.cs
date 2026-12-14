@@ -86,6 +86,15 @@ public sealed class TipAgencyTests
         await using var host = HostFor(await SignInAsync(intake));
         var a = await host.GetDataPortal<ActivityEdit>().PortalCreateForInquiryAsync(tip);
         Assert.IsFalse(a.SourceProtected);
+
+        // Switching away from "passed to agency" clears what was entered for it, so it can't block the save.
+        a.TypeId = a.AgencyTypeId!.Value;
+        a.AgencyReference = new string('x', 300);
+        Assert.IsFalse(a.IsValid);
+        a.TypeId = (await host.GetDataPortal<LookupList>().PortalFetchAsync(LookupKind.ActivityTypes)).First(t => t.Code is null).Id;
+        Assert.IsTrue(string.IsNullOrEmpty(a.AgencyReference));
+        Assert.IsTrue(a.IsValid);
+
         a.TypeId = a.AgencyTypeId!.Value;
         a.AgencyOrganizationId = agency.ToString();
         a.AgencyPersonId = stranger.ToString();
