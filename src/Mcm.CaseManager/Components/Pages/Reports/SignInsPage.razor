@@ -1,0 +1,138 @@
+@page "/reports/sign-ins"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Audit
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<SignInHistory> HistoryPortal
+@inject IDataPortal<AuditUserList> UserPortal
+
+<PageTitle>Sign-in history · MCM Case Manager</PageTitle>
+
+<h1>Sign-in history</h1>
+<p class="text-muted">Who signed in, when, on what kind of device, and how each session ended.</p>
+
+<form class="row g-2 align-items-end mb-3" @onsubmit="RunAsync">
+    <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="s-user">Who</label>
+        <select id="s-user" class="form-select" @bind="userId">
+            <option value="@Guid.Empty">Everyone</option>
+            @foreach (var u in users ?? [])
+            {
+                <option value="@u.Id">@u.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="s-from">From</label>
+        <input id="s-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="s-to">To</label>
+        <input id="s-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-primary" disabled="@running">Show</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (sessions is null)
+{
+    <p>Loading…</p>
+}
+else if (sessions.Count == 0)
+{
+    <p class="text-muted">No sign-ins in this period.</p>
+}
+else
+{
+    @if (sessions.Count >= AuditLimits.SignIns)
+    {
+        <div class="alert alert-info small">Only the newest @AuditLimits.SignIns sign-ins are shown, so the summary covers those. Choose a shorter period to see everything.</div>
+    }
+    <h2 class="h5">By person</h2>
+    <table class="table table-sm small">
+        <thead><tr><th>Who</th><th>Last sign-in</th><th class="text-end">Sign-ins</th><th class="text-end">Typical session</th></tr></thead>
+        <tbody>
+            @foreach (var g in sessions.GroupBy(s => s.UserId).OrderBy(g => g.First().Who, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var lengths = g.Where(s => s.Duration is not null).Select(s => s.Duration!.Value).Order().ToList();
+                <tr>
+                    <td>@g.First().Who</td>
+                    <td>@InquiryText.DateTime(g.Max(s => s.SignedInAt))</td>
+                    <td class="text-end">@g.Count()</td>
+                    <td class="text-end">@(lengths.Count == 0 ? "—" : Length(lengths[lengths.Count / 2]))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <h2 class="h5">Sessions</h2>
+    <div class="table-responsive">
+        <table class="table table-sm small">
+            <thead><tr><th>Signed in</th><th>Who</th><th>Device</th><th>Ended</th><th>How</th><th class="text-end">Length</th></tr></thead>
+            <tbody>
+                @foreach (var s in sessions)
+                {
+                    <tr>
+                        <td class="text-nowrap">@InquiryText.DateTime(s.SignedInAt)</td>
+                        <td>@s.Who</td>
+                        <td>@s.Device</td>
+                        <td class="text-nowrap">@(s.EndedAt is { } end ? InquiryText.DateTime(end) : "—")</td>
+                        <td>@(s.HowEnded ?? "Not recorded (still open, or the browser was closed)")</td>
+                        <td class="text-end">@(s.Duration is { } d ? Length(d) : "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<LookupInfo>? users;
+    private Guid userId;
+    private DateTime? from = McmTime.LocalDate(DateTimeOffset.UtcNow).AddDays(-30).ToDateTime(TimeOnly.MinValue);
+    private DateTime? to;
+    private SignInHistory? sessions;
+    private bool running;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            users = await UserPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        running = true;
+        error = null;
+        try
+        {
+            sessions = await HistoryPortal.PortalFetchAsync(userId, AuditSearchPage.Day(from), AuditSearchPage.Day(to));
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+
+    private static string Length(TimeSpan d)
+        => d.TotalMinutes < 1 ? "under a minute"
+            : d.TotalHours < 1 ? $"{(int)d.TotalMinutes} min"
+            : $"{(int)d.TotalHours} h {d.Minutes} min";
+}

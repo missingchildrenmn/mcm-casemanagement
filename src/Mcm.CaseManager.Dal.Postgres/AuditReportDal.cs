@@ -1,0 +1,344 @@
+using Dapper;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Dal.Postgres;
+
+/// <summary>Reads the audit logs for the History view, the audit search and the access and sign-in reports.</summary>
+public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
+{
+    /// <summary>For each kind: its table, its visibility check, and the tables of rows that belong to it.</summary>
+    private sealed record KindInfo(string Table, string CanSee, string? ParentColumn, string[] Children);
+
+    private static readonly Dictionary<string, KindInfo> Kinds = new()
+    {
+        [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_person", "person_id",
+            ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link"]),
+        [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
+            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.document_link"]),
+        [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
+        [HistoryKinds.Task] = new("mcm.task", "mcm.can_see_task", null, []),
+        [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),
+    };
+
+    /// <summary>
+    /// The ids of a record and of the rows that belong to it. A child row's parent is found from
+    /// its insert entry, which always holds the whole row (an update holds only what changed).
+    /// </summary>
+    private static string RowsSql(KindInfo k) => k.ParentColumn is null
+        ? "SELECT @table AS table_name, @id AS record_id"
+        : $"""
+          SELECT @table AS table_name, @id AS record_id
+          UNION
+          SELECT x.table_name, x.record_id FROM audit.change_log x
+           WHERE x.table_name = ANY(@children) AND x.operation = 'insert' AND x.new_values ->> '{k.ParentColumn}' = @idText
+             -- A file link to a record the reader can't see (a protected tip, a case) stays hidden.
+             AND (x.table_name <> 'mcm.document_link'
+                  OR mcm.can_see_link(@userId, (x.new_values ->> 'person_id')::uuid, (x.new_values ->> 'inquiry_id')::uuid,
+                                      (x.new_values ->> 'case_id')::uuid))
+          """;
+
+    public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)
+    {
+        var k = Kinds[HistoryKinds.Check(kind)];
+        await using var s = await sessions.BeginAsync(ct);
+        // The record must exist (a person merged into another is no longer shown) and be visible.
+        var exists = kind == HistoryKinds.Person ? "id = @id AND merged_into IS NULL" : "id = @id";
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                $"SELECT EXISTS (SELECT 1 FROM {k.Table} WHERE {exists}) AND {k.CanSee}(@userId, @id)",
+                new { userId = s.UserId, id }, ct)))
+        {
+            await s.CommitAsync(ct);
+            return null;
+        }
+        var rows = await s.Connection.QueryAsync<ChangeRow>(s.Command($"""
+            WITH rows AS ({RowsSql(k)})
+            SELECT c.id AS "Id", c.at AS "At", c.table_name AS "Table", c.record_id AS "RecordId", c.operation AS "Operation",
+                   u.display_name AS "UserName", c.db_login AS "DbLogin",
+                   c.old_values::text AS "OldValues", c.new_values::text AS "NewValues"
+              FROM audit.change_log c
+              JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
+              LEFT JOIN mcm.app_user u ON u.id = c.user_id
+             ORDER BY c.id
+            """, new { table = k.Table, id, idText = id.ToString(), children = k.Children, userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new ChangeEntryData(r.Id, InquiryDal.Utc(r.At), r.Table, r.RecordId, r.Operation,
+            r.UserName, r.DbLogin, r.OldValues, r.NewValues))];
+    }
+
+    public async Task<IReadOnlyList<AccessEntryData>> GetViewersAsync(string kind, Guid id, CancellationToken ct = default)
+    {
+        var k = Kinds[HistoryKinds.Check(kind)];
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureDirectorAsync(s, ct);
+        var rows = await s.Connection.QueryAsync<AccessRow>(s.Command($"""
+            SELECT a.id AS "Id", a.at AS "At", u.display_name AS "UserName", a.action AS "Action",
+                   a.record_type AS "RecordType", a.detail AS "Detail"
+              FROM audit.access_log a
+              LEFT JOIN mcm.app_user u ON u.id = a.user_id
+             WHERE a.record_ids @> ARRAY[@id]::uuid[] AND a.action IN ('view', 'view-file', 'download')
+               AND {k.CanSee}(@userId, @id)
+             ORDER BY a.id DESC
+             LIMIT @limit
+            """, new { userId = s.UserId, id, limit = AuditLimits.Viewers }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new AccessEntryData(r.Id, InquiryDal.Utc(r.At), r.UserName, r.Action, r.RecordType, r.Detail))];
+    }
+
+    private const string SearchColumns = """
+        "Log", "Id", "At", "UserId", "UserName", "What", "Subject", "RecordIds", "CaseId", "Detail"
+        """;
+
+    /// <summary>Access-log rows, shaped like search rows.</summary>
+    private const string AccessRowsSql = """
+        SELECT 'access' AS "Log", a.id AS "Id", a.at AS "At", a.user_id AS "UserId", u.display_name AS "UserName",
+               a.action AS "What", a.record_type AS "Subject", coalesce(a.record_ids, '{}') AS "RecordIds",
+               a.case_id AS "CaseId",
+               CASE WHEN @isDirector OR a.action IN ('sign-in', 'sign-out', 'session-timeout') THEN a.detail END AS "Detail"
+          FROM audit.access_log a
+          LEFT JOIN mcm.app_user u ON u.id = a.user_id
+        """;
+
+    /// <summary>Change-log rows, shaped like search rows: for an update, the changed fields' names only.</summary>
+    private const string ChangeRowsSql = """
+        SELECT 'change' AS "Log", c.id AS "Id", c.at AS "At", c.user_id AS "UserId",
+               coalesce(u.display_name, c.db_login) AS "UserName",
+               c.operation AS "What", c.table_name AS "Subject",
+               CASE WHEN c.record_id IS NULL THEN '{}'::uuid[] ELSE ARRAY[c.record_id] END AS "RecordIds",
+               NULL::uuid AS "CaseId",
+               CASE WHEN c.operation = 'update'
+                    THEN (SELECT string_agg(k, ', ' ORDER BY k) FROM jsonb_object_keys(c.new_values) k
+                           WHERE k NOT IN ('updated_at', 'updated_by')) END AS "Detail"
+          FROM audit.change_log c
+          LEFT JOIN mcm.app_user u ON u.id = c.user_id
+        """;
+
+    public async Task<IReadOnlyList<AuditSearchRowData>> SearchAsync(AuditSearchCriteria criteria, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(criteria);
+        var changeAction = criteria.Action is "insert" or "update" or "delete";
+        var includeAccess = criteria.Log is null or "access" && !changeAction;
+        var includeChange = criteria.Log is null or "change" && (criteria.Action is null || changeAction);
+        await using var s = await sessions.BeginAsync(ct);
+        // The Administrator may search, but an access entry's detail (search words, for example)
+        // can hold client data, so only Directors see it.
+        var isDirector = await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct));
+        if (!isDirector && !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'administrator')", new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("Only Directors and the Administrator can search the audit logs.");
+
+        var parts = new List<string>();
+        if (includeAccess)
+            parts.Add($"""
+                {AccessRowsSql}
+                 WHERE (@user::uuid IS NULL OR a.user_id = @user) AND (@record::uuid IS NULL OR a.record_ids @> ARRAY[@record::uuid] OR a.case_id = @record)
+                   AND (@action::text IS NULL OR a.action = @action)
+                   AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to)
+                """);
+        if (includeChange)
+            parts.Add($"""
+                {ChangeRowsSql}
+                 WHERE (@user::uuid IS NULL OR c.user_id = @user) AND (@record::uuid IS NULL OR c.record_id = @record)
+                   AND (@action::text IS NULL OR c.operation = @action)
+                   AND (@from::timestamptz IS NULL OR c.at >= @from) AND (@to::timestamptz IS NULL OR c.at < @to)
+                """);
+        if (parts.Count == 0)
+        {
+            await s.CommitAsync(ct);
+            return [];
+        }
+        var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""
+            SELECT {SearchColumns} FROM ({string.Join("\nUNION ALL\n", parts.Select(p => $"({p})"))}) x
+             ORDER BY "At" DESC, "Id" DESC
+             LIMIT @limit
+            """, new
+        {
+            user = criteria.UserId,
+            record = criteria.RecordId,
+            action = criteria.Action,
+            from = criteria.From?.UtcDateTime,
+            to = criteria.To?.UtcDateTime,
+            limit = Math.Clamp(criteria.Limit, 1, 1000),
+            isDirector,
+        }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => r.ToData())];
+    }
+
+    public async Task<IReadOnlyList<AuditSearchRowData>> GetRecordAccessReportAsync(string kind, Guid id, DateTimeOffset? from,
+        DateTimeOffset? to, Guid? userId, CancellationToken ct = default)
+    {
+        if (kind is not (HistoryKinds.Person or HistoryKinds.Inquiry))
+            throw new ArgumentException("The access report is for a person or an inquiry.", nameof(kind));
+        var k = Kinds[kind];
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureDirectorAsync(s, ct);
+        // The record, the rows that belong to it, and the records that hang off it: for an inquiry
+        // its activities, tasks and files; for a person their tasks and files.
+        // From the change log as well as the current tables, so something unlinked or moved
+        // later still counts: every row's insert entry holds the record it was made under.
+        var column = kind == HistoryKinds.Inquiry ? "inquiry_id" : "person_id";
+        var related = $"""
+            UNION SELECT x.table_name, x.record_id FROM audit.change_log x
+             WHERE x.table_name IN ('mcm.activity', 'mcm.task') AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+            UNION SELECT 'mcm.document', (x.new_values ->> 'document_id')::uuid FROM audit.change_log x
+             WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert' AND x.new_values ->> '{column}' = @idText
+            UNION SELECT 'mcm.task', t.id FROM mcm.task t WHERE t.{column} = @id
+            UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l WHERE l.{column} = @id
+            """ + (kind == HistoryKinds.Inquiry ? "\nUNION SELECT 'mcm.activity', a.id FROM mcm.activity a WHERE a.inquiry_id = @id" : string.Empty);
+        var rows = await s.Connection.QueryAsync<SearchRow>(s.Command($"""
+            WITH rows AS ({RowsSql(k)} {related}),
+                 ids AS (SELECT array_agg(DISTINCT record_id) AS all_ids FROM rows)
+            SELECT {SearchColumns} FROM (
+                ({AccessRowsSql}, ids
+                  WHERE a.record_ids && ids.all_ids AND (@user::uuid IS NULL OR a.user_id = @user)
+                    AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to))
+                UNION ALL
+                ({ChangeRowsSql}
+                  JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
+                  WHERE (@user::uuid IS NULL OR c.user_id = @user)
+                    AND (@from::timestamptz IS NULL OR c.at >= @from) AND (@to::timestamptz IS NULL OR c.at < @to))
+            ) x
+            ORDER BY "At" DESC, "Id" DESC
+            LIMIT @limit
+            """, new
+        {
+            table = k.Table,
+            id,
+            idText = id.ToString(),
+            children = k.Children,
+            user = userId,
+            from = from?.UtcDateTime,
+            to = to?.UtcDateTime,
+            limit = AuditLimits.AccessReport,
+            isDirector = true,
+            userId = s.UserId,
+        }, ct));
+        await s.CommitAsync(ct);
+        // The newest entries are kept when there are too many; they are shown in date order.
+        return [.. rows.Reverse().Select(r => r.ToData())];
+    }
+
+    public async Task<IReadOnlyList<SignInSessionData>> GetSignInsAsync(Guid? userId, DateTimeOffset? from, DateTimeOffset? to,
+        CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureDirectorAsync(s, ct);
+        var rows = await s.Connection.QueryAsync<SignInRow>(s.Command("""
+            SELECT a.user_id AS "UserId", u.display_name AS "UserName", a.session_id AS "SessionId", a.at AS "SignedInAt",
+                   e.at AS "EndedAt", e.action AS "EndedBy", a.detail AS "Device"
+              FROM audit.access_log a
+              LEFT JOIN mcm.app_user u ON u.id = a.user_id
+              LEFT JOIN LATERAL (
+                  SELECT x.at, x.action FROM audit.access_log x
+                   WHERE x.session_id = a.session_id AND x.action IN ('sign-out', 'session-timeout') AND x.at >= a.at
+                   ORDER BY x.at LIMIT 1) e ON a.session_id IS NOT NULL
+             WHERE a.action = 'sign-in' AND (@user::uuid IS NULL OR a.user_id = @user)
+               AND (@from::timestamptz IS NULL OR a.at >= @from) AND (@to::timestamptz IS NULL OR a.at < @to)
+             ORDER BY a.at DESC
+             LIMIT @limit
+            """, new { user = userId, from = from?.UtcDateTime, to = to?.UtcDateTime, limit = AuditLimits.SignIns }, ct));
+        await s.CommitAsync(ct);
+        return [.. rows.Select(r => new SignInSessionData(r.UserId, r.UserName, r.SessionId, InquiryDal.Utc(r.SignedInAt),
+            r.EndedAt is { } end ? InquiryDal.Utc(end) : null, r.EndedBy, r.Device))];
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetLabelsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+            return new Dictionary<Guid, string>();
+        await using var s = await sessions.BeginAsync(ct);
+        var rows = await s.Connection.QueryAsync<(Guid Id, string Label)>(s.Command("""
+            SELECT id, display_name FROM mcm.app_user WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.language WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.inquiry_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.activity_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.case_category WHERE id = ANY(@ids)
+            UNION ALL SELECT id, mcm.tag_path(id) FROM mcm.tag WHERE id = ANY(@ids)
+            UNION ALL SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) FROM mcm.person
+                       WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)
+            UNION ALL SELECT id, number FROM mcm.inquiry WHERE id = ANY(@ids) AND mcm.can_see_inquiry(@userId, id)
+            UNION ALL SELECT id, number FROM mcm.case_file WHERE id = ANY(@ids) AND mcm.can_see_case(@userId, id)
+            UNION ALL SELECT id, file_name FROM mcm.document WHERE id = ANY(@ids) AND mcm.can_see_document(@userId, id)
+            """, new { ids = ids.ToArray(), userId = s.UserId }, ct));
+        await s.CommitAsync(ct);
+        var labels = new Dictionary<Guid, string>();
+        foreach (var (id, label) in rows)
+            labels.TryAdd(id, label);
+        return labels;
+    }
+
+    public async Task<IReadOnlyList<LookupData>> ListUsersAsync(CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'director') OR mcm.user_has_role(@userId, 'administrator')",
+                new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("Only Directors and the Administrator can see this.");
+        var rows = await s.Connection.QueryAsync<LookupData>(s.Command("""
+            SELECT id AS "Id", display_name || CASE WHEN status <> 'active' THEN ' (no longer active)' ELSE '' END AS "Name",
+                   NULL::text AS "Code"
+              FROM mcm.app_user ORDER BY status <> 'active', display_name
+            """, null, ct));
+        await s.CommitAsync(ct);
+        return [.. rows];
+    }
+
+    private static async Task EnsureDirectorAsync(DbSession s, CancellationToken ct)
+    {
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("Only Directors can see this.");
+    }
+
+    private sealed class ChangeRow
+    {
+        public long Id { get; set; }
+        public DateTime At { get; set; }
+        public string Table { get; set; } = string.Empty;
+        public Guid? RecordId { get; set; }
+        public string Operation { get; set; } = string.Empty;
+        public string? UserName { get; set; }
+        public string DbLogin { get; set; } = string.Empty;
+        public string? OldValues { get; set; }
+        public string? NewValues { get; set; }
+    }
+
+    private sealed class AccessRow
+    {
+        public long Id { get; set; }
+        public DateTime At { get; set; }
+        public string? UserName { get; set; }
+        public string Action { get; set; } = string.Empty;
+        public string? RecordType { get; set; }
+        public string? Detail { get; set; }
+    }
+
+    private sealed class SearchRow
+    {
+        public string Log { get; set; } = string.Empty;
+        public long Id { get; set; }
+        public DateTime At { get; set; }
+        public Guid? UserId { get; set; }
+        public string? UserName { get; set; }
+        public string What { get; set; } = string.Empty;
+        public string? Subject { get; set; }
+        public Guid[] RecordIds { get; set; } = [];
+        public Guid? CaseId { get; set; }
+        public string? Detail { get; set; }
+
+        public AuditSearchRowData ToData() => new(Log, Id, InquiryDal.Utc(At), UserId, UserName, What, Subject, RecordIds, CaseId, Detail);
+    }
+
+    private sealed class SignInRow
+    {
+        public Guid? UserId { get; set; }
+        public string? UserName { get; set; }
+        public string? SessionId { get; set; }
+        public DateTime SignedInAt { get; set; }
+        public DateTime? EndedAt { get; set; }
+        public string? EndedBy { get; set; }
+        public string? Device { get; set; }
+    }
+}

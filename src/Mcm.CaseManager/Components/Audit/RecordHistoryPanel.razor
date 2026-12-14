@@ -1,0 +1,168 @@
+@*
+    A record's History (AUD-6), loaded on request so opening a record doesn't also log a history
+    view. Directors can also see who has opened the record.
+*@
+@using Mcm.CaseManager.Business.Audit
+@inject IDataPortal<RecordHistory> HistoryPortal
+@inject IDataPortal<RecordViewers> ViewersPortal
+
+<section class="record-history mt-4" aria-label="History">
+    <h2>History</h2>
+    @if (history is null)
+    {
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadHistoryAsync" disabled="@loading">
+            @(loading ? "Loading…" : "Show the history of changes")
+        </button>
+    }
+    else
+    {
+        <button type="button" class="btn btn-link btn-sm p-0 mb-2" @onclick="LoadHistoryAsync" disabled="@loading">Refresh</button>
+    }
+    @if (history is { Count: 0 })
+    {
+        <p class="text-muted">No changes recorded.</p>
+    }
+    else if (history is not null)
+    {
+        <ol class="history-list list-unstyled">
+            @foreach (var entry in history.GroupBy(h => h.EntryId).Reverse())
+            {
+                var first = entry.First();
+                <li class="history-entry" @key="entry.Key">
+                    <div class="history-head">
+                        <span class="fw-semibold">@first.What</span>
+                        <span class="text-muted small">by @first.Who, @InquiryText.DateTime(first.At)</span>
+                    </div>
+                    @if (entry.Any(h => h.Field is not null))
+                    {
+                        <dl class="history-fields">
+                            @foreach (var h in entry.Where(h => h.Field is not null))
+                            {
+                                <dt>@h.Field</dt>
+                                <dd>
+                                    @if (first.What.StartsWith("Changed", StringComparison.Ordinal))
+                                    {
+                                        <span class="history-old">@(h.OldValue ?? "(empty)")</span>
+                                        <span aria-hidden="true"> → </span>
+                                        <span class="visually-hidden"> changed to </span>
+                                        <span>@(h.NewValue ?? "(empty)")</span>
+                                    }
+                                    else
+                                    {
+                                        <span>@(h.NewValue ?? h.OldValue ?? "(empty)")</span>
+                                    }
+                                </dd>
+                            }
+                        </dl>
+                    }
+                </li>
+            }
+        </ol>
+    }
+
+    <AuthorizeView Roles="@McmRoles.Director">
+        <div class="mt-3">
+            @if (viewers is null)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="LoadViewersAsync" disabled="@loading">Who has opened this</button>
+            }
+            else
+            {
+                <h3 class="h6">Who has opened this</h3>
+                @if (viewers.Count == 0)
+                {
+                    <p class="text-muted small">Nobody yet.</p>
+                }
+                else
+                {
+                    <table class="table table-sm small">
+                        <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+                        <tbody>
+                            @foreach (var v in viewers)
+                            {
+                                <tr><td>@InquiryText.DateTime(v.At)</td><td>@v.Who</td><td>@v.What</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (viewers.Count >= AuditLimits.Viewers)
+                    {
+                        <p class="small text-muted">Showing the newest @AuditLimits.Viewers. The access report has the rest.</p>
+                    }
+                }
+            }
+            @if (AccessReportHref is not null)
+            {
+                <a class="btn btn-link btn-sm" href="@AccessReportHref">Access report</a>
+            }
+        </div>
+    </AuthorizeView>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-warning mt-2">@error</div>
+    }
+</section>
+
+@code {
+    /// <summary>person, inquiry, activity, task or document.</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+
+    private RecordHistory? history;
+    private RecordViewers? viewers;
+    private bool loading;
+    private string? error;
+
+    private string? AccessReportHref => Kind is "person" or "inquiry" ? $"reports/access?on={Kind}&record={Id}" : null;
+
+    private string? shownKey;
+
+    protected override void OnParametersSet()
+    {
+        // Keep what was loaded while the same record is shown; start over for another record.
+        var key = $"{Kind}|{Id}";
+        if (key == shownKey)
+            return;
+        shownKey = key;
+        history = null;
+        viewers = null;
+        error = null;
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            history = await HistoryPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadViewersAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            viewers = await ViewersPortal.PortalFetchAsync(Kind, Id);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

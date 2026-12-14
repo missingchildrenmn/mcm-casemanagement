@@ -632,6 +632,22 @@ Reports built on the two logs:
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
 
+Built in stage 5 (`AuditReportDal`, no schema change):
+
+- **History** (AUD-6) for a person, inquiry, activity, task or file: the change-log entries of
+  the record and of the rows that belong to it (aliases, languages, contact methods; status
+  history and detail tabs; file links). A child row's parent is found from its insert entry,
+  which always holds the whole row. Anyone who can see the record sees its history; ids in
+  the values are shown as names only where the reader can see them. Directors also see who
+  opened the record.
+- **Audit search** (AUD-4) for Directors and the Administrator: both logs by user, record,
+  action and date. Change rows list the changed fields' names, never their values, so the
+  Administrator (who has no record access) sees no client data there.
+- **Access report** (AUD-9) for a person or inquiry, Directors only: both logs for the record,
+  its rows, and the activities, tasks and files that hang off it. The case version comes with
+  cases (stage 8).
+- Opening a history, a who-viewed list, a search or a report writes its own access-log entry.
+
 Why not log reads in the database (for example with pgAudit): the database sees SQL
 statements, not "Sam opened case 26-1212-02", and doesn't know which application user is
 behind a query; and pgAudit writes statement text, which can contain client data, to the

@@ -1,0 +1,107 @@
+@page "/reports/access"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Audit
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<RecordAccessReport> ReportPortal
+@inject IDataPortal<AuditUserList> UserPortal
+
+<PageTitle>Access report · MCM Case Manager</PageTitle>
+
+<h1>Access report</h1>
+@if (On is "person" or "inquiry" && Record is { } recordId)
+{
+    <p>
+        Everyone who opened or did anything with this @On@(On == "inquiry" ? " (and its activities, tasks and files)" : " (and their tasks and files)"),
+        oldest first. <RecordLink Kind="@On" Id="recordId" Label="Back to the record" />
+    </p>
+
+    <form class="row g-2 align-items-end mb-3" @onsubmit="RunAsync">
+        <div class="col-sm-6 col-lg-3">
+            <label class="form-label" for="r-user">Who</label>
+            <select id="r-user" class="form-select" @bind="userId">
+                <option value="@Guid.Empty">Anyone</option>
+                @foreach (var u in users ?? [])
+                {
+                    <option value="@u.Id">@u.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-sm-6 col-lg-2">
+            <label class="form-label" for="r-from">From</label>
+            <input id="r-from" type="date" class="form-control" @bind="from" />
+        </div>
+        <div class="col-sm-6 col-lg-2">
+            <label class="form-label" for="r-to">To</label>
+            <input id="r-to" type="date" class="form-control" @bind="to" />
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary" disabled="@running">Show</button>
+        </div>
+    </form>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    else if (rows is null)
+    {
+        <p>Loading…</p>
+    }
+    else
+    {
+        <AuditRowsTable Rows="rows" Limit="AuditLimits.AccessReport" />
+    }
+}
+else
+{
+    <div class="alert alert-warning">Open this report from a person's or an inquiry's History.</div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "on")] public string? On { get; set; }
+    [SupplyParameterFromQuery(Name = "record")] public Guid? Record { get; set; }
+
+    private IReadOnlyList<LookupInfo>? users;
+    private Guid userId;
+    private DateTime? from;
+    private DateTime? to;
+    private RecordAccessReport? rows;
+    private bool running;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (On is not ("person" or "inquiry") || Record is null)
+            return;
+        try
+        {
+            users ??= await UserPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (On is null || Record is not { } recordId)
+            return;
+        running = true;
+        error = null;
+        try
+        {
+            rows = await ReportPortal.PortalFetchAsync(On, recordId, userId, AuditSearchPage.Day(from), AuditSearchPage.Day(to));
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+}

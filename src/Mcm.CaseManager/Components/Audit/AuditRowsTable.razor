@@ -1,0 +1,48 @@
+@* The rows of an audit search or access report. *@
+@using Mcm.CaseManager.Business.Audit
+
+@if (Rows.Count == 0)
+{
+    <p class="text-muted">Nothing found.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm small audit-table">
+            <thead>
+                <tr><th>When</th><th>Who</th><th>Log</th><th>What</th><th>On</th><th>Record</th><th>Detail</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Rows)
+                {
+                    <tr @key="(r.Log, r.Id)">
+                        <td class="text-nowrap">@InquiryText.DateTime(r.At)</td>
+                        <td>@r.Who</td>
+                        <td>@(r.Log == "change" ? "Change" : "Access")</td>
+                        <td>@r.What</td>
+                        <td>@r.Subject</td>
+                        <td class="audit-ids">@Ids(r.RecordIds)</td>
+                        <td>@r.Detail</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (Limit is { } limit && Rows.Count >= limit)
+    {
+        <p class="small text-muted">Showing the newest @limit. Narrow the search to see older entries.</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AuditRowInfo> Rows { get; set; } = [];
+
+    [Parameter] public int? Limit { get; set; }
+
+    /// <summary>Long id lists (a search's results) are shortened.</summary>
+    private static string Ids(string ids)
+    {
+        var list = ids.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        return list.Length <= 2 ? ids : $"{string.Join(", ", list.Take(2))} and {list.Length - 2} more";
+    }
+}
