@@ -62,7 +62,8 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         await using var s = await sessions.BeginAsync(ct);
         // Only a new owner is checked, so a task of someone who has left can still be finished.
         var current = await s.Connection.QuerySingleOrDefaultAsync<OwnerRow>(s.Command("""
-            SELECT owner_user_id AS "OwnerUserId", person_id AS "PersonId", inquiry_id AS "InquiryId", case_id AS "CaseId"
+            SELECT owner_user_id AS "OwnerUserId", person_id AS "PersonId", inquiry_id AS "InquiryId", case_id AS "CaseId",
+                   status AS "Status"
               FROM mcm.task WHERE id = @Id
             """, new { task.Id }, ct));
         if (current is not null && current.OwnerUserId != task.OwnerUserId)
@@ -87,8 +88,10 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
                 ? new ConcurrencyException("Someone else saved this task after you opened it. Reload to see their changes, then make yours again.")
                 : new RecordNotFoundException("This task doesn't exist, or you can't change it.");
         }
-        // A take-down task done records the publicity's end date (CASE-30).
-        await PublicityDal.EndFromTaskAsync(s, task.Id, ct);
+        // A take-down task done records the publicity's end date (CASE-30): only as it is done,
+        // so editing it later never ends publicity running again since.
+        if (current?.Status == "open" && task.Status == "done")
+            await PublicityDal.EndFromTaskAsync(s, task.Id, ct);
         await s.CommitAsync(ct);
         return version.Value;
     }
@@ -166,6 +169,7 @@ public sealed class TaskDal(DbSessionFactory sessions) : ITaskDal
         public Guid? PersonId { get; set; }
         public Guid? InquiryId { get; set; }
         public Guid? CaseId { get; set; }
+        public string? Status { get; set; }
     }
 
     internal static DateOnly? Date(DateTime? value) => value is { } d ? DateOnly.FromDateTime(d) : null;

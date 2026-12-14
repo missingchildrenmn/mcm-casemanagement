@@ -23,14 +23,15 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
             SELECT p.id AS "Id", pt.name AS "TypeName", cs.name AS "Service", p.where_ran AS "WhereRan",
                    p.started_on AS "StartedOn", p.ended_on AS "EndedOn", a.display_name AS "ApprovedBy", p.approved_at AS "ApprovedAt",
                    {FileCountSql} AS "FileCount",
-                   (SELECT t.id FROM mcm.task t WHERE t.publicity_id = p.id AND t.status = 'open' ORDER BY t.id LIMIT 1) AS "OpenTakeDownTaskId"
+                   (SELECT t.id FROM mcm.task t WHERE t.publicity_id = p.id AND t.status = 'open' AND mcm.can_see_task(@userId, t.id)
+                     ORDER BY t.id LIMIT 1) AS "OpenTakeDownTaskId"
               FROM mcm.publicity p
               JOIN mcm.publicity_type pt ON pt.id = p.type_id
               LEFT JOIN mcm.consent_service cs ON cs.id = pt.consent_service_id
               LEFT JOIN mcm.app_user a ON a.id = p.approved_by
              WHERE p.case_id = @caseId
              ORDER BY p.ended_on IS NOT NULL, p.started_on DESC, p.id DESC
-            """, new { caseId }, ct));
+            """, new { caseId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PublicitySummaryData(r.Id, r.TypeName, r.Service, r.WhereRan, DateOnly.FromDateTime(r.StartedOn),
             r.EndedOn is { } end ? DateOnly.FromDateTime(end) : null, r.ApprovedBy, Utc(r.ApprovedAt), r.FileCount, r.OpenTakeDownTaskId))];
@@ -101,16 +102,17 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         if (restarted)
             await CheckRunningAsync(s, clean, ct);
         await CheckTypeAsync(s, clean, restarted ? null : stored.TypeId, ct);
-        // Approval was for this kind of publicity: a different type needs approving again.
+        // Approval was for this kind of publicity and this run: a different type, or running it
+        // again, needs approving again.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.publicity
-               SET approved_by = CASE WHEN type_id = @TypeId THEN approved_by END,
-                   approved_at = CASE WHEN type_id = @TypeId THEN approved_at END,
+               SET approved_by = CASE WHEN type_id = @TypeId AND NOT @restarted THEN approved_by END,
+                   approved_at = CASE WHEN type_id = @TypeId AND NOT @restarted THEN approved_at END,
                    type_id = @TypeId, where_ran = @WhereRan, started_on = @StartedOn::date, ended_on = @EndedOn::date,
                    source = @Source, notes = @Notes
              WHERE id = @Id AND case_id = @CaseId AND xmin::text::bigint = @Version
             RETURNING xmin::text::bigint
-            """, Args(clean, s.UserId), ct))
+            """, Args(clean, s.UserId, restarted), ct))
             ?? throw new ConcurrencyException("Someone else saved this publicity record after you opened it. Reload to see their changes, then make yours again.");
         // Ended by hand: a take-down task still open for it is done with (CASE-30).
         if (clean.EndedOn is not null)
@@ -146,14 +148,18 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         await s.CommitAsync(ct);
     }
 
-    /// <summary>Completing a take-down task records the end date (CASE-30); used by the task data class.</summary>
+    /// <summary>
+    /// Completing a take-down task records the end date (CASE-30), when the user may change the
+    /// case; used by the task data class only as the task moves from open to done.
+    /// </summary>
     internal static Task EndFromTaskAsync(DbSession s, Guid taskId, CancellationToken ct)
         => s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.publicity p
                SET ended_on = greatest(p.started_on, (now() AT TIME ZONE 'America/Chicago')::date)
               FROM mcm.task t
              WHERE t.id = @taskId AND t.publicity_id = p.id AND t.status = 'done' AND p.ended_on IS NULL
-            """, new { taskId }, ct));
+               AND mcm.can_edit_case(@userId, p.case_id)
+            """, new { taskId, userId = s.UserId }, ct));
 
     // --- Helpers ---
 
@@ -233,7 +239,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
             throw new RecordNotFoundException("That case doesn't exist, or you can't change it.");
     }
 
-    private static DynamicParameters Args(PublicityUpdate p, Guid? userId)
+    private static DynamicParameters Args(PublicityUpdate p, Guid? userId, bool restarted = false)
     {
         var args = new DynamicParameters(new
         {
@@ -248,6 +254,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
             p.Version,
         });
         args.Add("userId", userId);
+        args.Add("restarted", restarted);
         return args;
     }
 

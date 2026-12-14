@@ -101,6 +101,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
     {
         ArgumentNullException.ThrowIfNull(person);
         await using var s = await sessions.BeginAsync(ct);
+        // A birth date decides who is an adult (CASE-18), and so which consent forms count.
+        var before = await ConsentChecks.CoveredForSubjectAsync(s, person.Id, ct);
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.person
                SET given_name = @GivenName, family_name = @FamilyName, birth_date = @BirthDate::date,
@@ -119,6 +121,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 ? new ConcurrencyException("Someone else saved this person after you opened it. Reload to see their changes, then make yours again.")
                 : new RecordNotFoundException("This person doesn't exist, or you can't change them.");
         }
+        foreach (var (caseId, covered) in before)
+            await ConsentChecks.TakeDownLostAsync(s, caseId, covered, "A consent form no longer counts after the person's birth date changed (CASE-30).", ct);
         await s.CommitAsync(ct);
         return version.Value;
     }

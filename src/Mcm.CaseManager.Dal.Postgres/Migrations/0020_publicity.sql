@@ -63,7 +63,10 @@ REVOKE DELETE ON mcm.publicity FROM mcm_app;
 -- A take-down task (CASE-30) is a case task that names the publicity to take down; completing
 -- it records the publicity's end date.
 ALTER TABLE mcm.task ADD COLUMN publicity_id uuid REFERENCES mcm.publicity (id),
-    ADD CONSTRAINT task_publicity_on_case CHECK (publicity_id IS NULL OR case_id IS NOT NULL);
+    -- A task to stop a service done as activities (search assistance), for the same rule.
+    ADD COLUMN stop_service_id uuid REFERENCES mcm.consent_service (id),
+    ADD CONSTRAINT task_publicity_on_case CHECK (publicity_id IS NULL OR case_id IS NOT NULL),
+    ADD CONSTRAINT task_stop_on_case CHECK (stop_service_id IS NULL OR (case_id IS NOT NULL AND publicity_id IS NULL));
 CREATE INDEX task_publicity_idx ON mcm.task (publicity_id);
 
 -- ---------------------------------------------------------------------------------------------

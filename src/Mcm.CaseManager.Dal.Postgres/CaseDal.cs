@@ -104,6 +104,8 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT mcm.can_edit_case(@userId, @id)", new { userId = s.UserId, id = update.Id }, ct)))
             throw new RecordNotFoundException("That case doesn't exist, or you can't change it.");
+        // The missing date decides who is an adult (CASE-18), and so which forms count.
+        var before = await ConsentChecks.CoveredServicesAsync(s, update.Id, ct);
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.case_file
                SET missing_since = @MissingSince, reported_on = @ReportedOn, located_on = @LocatedOn
@@ -111,6 +113,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             RETURNING xmin::text::bigint
             """, update, ct))
             ?? throw new ConcurrencyException("Someone else saved this case after you opened it. Reload to see their changes, then make yours again.");
+        await ConsentChecks.TakeDownLostAsync(s, update.Id, before, "A consent form no longer counts after the case's dates changed (CASE-30).", ct);
         await s.CommitAsync(ct);
         return version;
     }

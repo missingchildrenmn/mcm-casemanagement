@@ -200,7 +200,7 @@ public sealed class PublicityTests
             Assert.IsTrue(close.Closed);
         }
         var tasks = await TakeDownTasksAsync(caseId);
-        Assert.HasCount(1, tasks, "Only the post that needed consent is taken down; shared public information isn't.");
-        Assert.AreEqual(editor, tasks.Single().Owner, "The lead contact gets it (CASE-26).");
+        Assert.HasCount(2, tasks, "Closing takes down everything still running, shared public information too.");
+        Assert.IsTrue(tasks.All(t => t.Owner == editor && t.PublicityId is not null), "The lead contact gets them (CASE-26).");
     }
 }

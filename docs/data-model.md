@@ -411,11 +411,13 @@ legal document, and `verified_by` set (CASE-20).
 
 Take-down tasks (CASE-30, built in 0020): withdrawing a consent, or closing the case, creates in the same
 transaction a `task` for the lead contact (the user when there is none) for each `publicity` row
-with no `ended_on` whose type needs consent for a service no longer covered (all of them on
+with no `ended_on` whose type needs consent for a service no longer covered (every running record on
 closing), linked to the case and naming the publicity in `task.publicity_id`, plus one to stop
-each service that activity types belong to (search assistance): on withdrawal each one the form
+each service that activity types belong to (search assistance, `task.stop_service_id`, never two open at once): on withdrawal each one the form
 covered that no other current form does, on closing each one activities were recorded under.
-A publicity row with an open take-down task gets no second one. Completing such a task sets the
+The same happens when a form is edited to cover less, or stops counting because a case date, a
+birth date or a hand-set age group changes who is an adult. A publicity row with an open take-down
+task gets no second one. Completing such a task (open to done, by someone who may change the case) sets the
 publicity row's `ended_on`; ending the publicity by hand completes its open take-down task.
 "Shared public information" names no service, so it needs no consent.
 
