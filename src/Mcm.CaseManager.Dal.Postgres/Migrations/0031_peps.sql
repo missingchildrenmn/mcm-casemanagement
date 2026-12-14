@@ -35,7 +35,7 @@ BEGIN
     IF NEW.closed_at IS NULL AND NEW.person_id IS DISTINCT FROM OLD.person_id
        AND EXISTS (SELECT 1 FROM mcm.pep p WHERE p.person_id = NEW.person_id AND p.closed_at IS NULL AND p.id <> NEW.id) THEN
         NEW.closed_at := now();
-        NEW.closed_by := nullif(current_setting('app.user_id', true), '')::uuid;
+        NEW.closed_by := coalesce(nullif(current_setting('app.user_id', true), '')::uuid, NEW.designated_by);
         NEW.close_reason := 'Merged into another record of the same person, which is designated.';
     END IF;
     RETURN NEW;
@@ -71,6 +71,10 @@ CREATE TABLE mcm.pep_link (
     person_id   uuid NOT NULL REFERENCES mcm.person (id),
     case_id     uuid REFERENCES mcm.case_file (id),
     inquiry_id  uuid REFERENCES mcm.inquiry (id),
+    -- Only a protected tip source makes this link (TIP-2): told to the Directors alone.
+    protected   boolean NOT NULL DEFAULT false,
+    -- The tip that made a case link, when it was a tip attached to the case.
+    via_inquiry_id uuid REFERENCES mcm.inquiry (id),
     linked_at   timestamptz NOT NULL DEFAULT now(),
     created_at  timestamptz NOT NULL,
     created_by  uuid,
@@ -136,9 +140,9 @@ AS $$
        AND mcm.can_see_person(p_user, p_person)
 $$;
 
--- PEP-6: who sees the file: Directors (all of it), and whoever is assigned to a case the person
--- is linked to (the shared part). Never the person themself; a protected tip source's link
--- counts only for those who may see the source.
+-- PEP-6: who sees the file: Directors (all of it, closed or open), and while the designation is
+-- open whoever is assigned to a case the person is linked to (the shared part). Never the person
+-- themself; a protected tip source's link counts only for the Directors.
 CREATE FUNCTION mcm.can_see_pep_file(p_user uuid, p_person uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -149,18 +153,19 @@ AS $$
        AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = p_person AND p.merged_into IS NULL)
        AND p_person IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = p_user)
        AND (mcm.user_has_role(p_user, 'director')
-            OR EXISTS (SELECT 1 FROM mcm.person_links(p_person) l
-                         JOIN mcm.case_assignment a ON a.case_id = l.case_id AND a.user_id = p_user AND a.ended_at IS NULL
-                        WHERE NOT l.protected
-                          AND mcm.user_has_role(p_user, 'case_worker')
-                          AND mcm.can_see_case(p_user, l.case_id)))
+            OR (mcm.is_pep(p_person)
+                AND mcm.user_has_role(p_user, 'case_worker')
+                AND EXISTS (SELECT 1 FROM mcm.person_links(p_person) l
+                              JOIN mcm.case_assignment a ON a.case_id = l.case_id AND a.user_id = p_user AND a.ended_at IS NULL
+                             WHERE NOT l.protected AND mcm.can_see_case(p_user, l.case_id))))
 $$;
 
 -- PEP-5: a PEP was linked to a case or an inquiry. The case's lead and assigned workers and the
 -- Directors are told (naming the person's other cases), and so are the leads of the person's
 -- other open cases (naming this one). A link only a protected tip source makes is told to the
--- Directors alone (TIP-2). Nobody is told about their own record.
-CREATE FUNCTION mcm.pep_linked(p_person uuid, p_case uuid, p_inquiry uuid, p_protected boolean)
+-- Directors alone (TIP-2). Nobody is told about their own record. Once per person and record in
+-- a transaction, unless a protected link is followed by an unprotected one.
+CREATE FUNCTION mcm.pep_linked(p_person uuid, p_case uuid, p_inquiry uuid, p_protected boolean, p_via uuid DEFAULT NULL)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog
@@ -172,13 +177,14 @@ BEGIN
     IF p_person IS NULL OR NOT mcm.is_pep(p_person) THEN
         RETURN;
     END IF;
-    -- Once per person and record in a transaction (a merge moves several rows at once).
     IF EXISTS (SELECT 1 FROM mcm.pep_link l
                 WHERE l.person_id = p_person AND l.linked_at = now()
-                  AND l.case_id IS NOT DISTINCT FROM p_case AND l.inquiry_id IS NOT DISTINCT FROM p_inquiry) THEN
+                  AND l.case_id IS NOT DISTINCT FROM p_case AND l.inquiry_id IS NOT DISTINCT FROM p_inquiry
+                  AND (p_protected OR NOT l.protected)) THEN
         RETURN;
     END IF;
-    INSERT INTO mcm.pep_link (person_id, case_id, inquiry_id) VALUES (p_person, p_case, p_inquiry)
+    INSERT INTO mcm.pep_link (person_id, case_id, inquiry_id, protected, via_inquiry_id)
+    VALUES (p_person, p_case, p_inquiry, p_protected, p_via)
     RETURNING id INTO v_link;
     INSERT INTO mcm.alert (user_id, kind, record_type, record_id)
     SELECT DISTINCT u.id, 'pep_linked', 'pep_link', v_link
@@ -197,21 +203,32 @@ BEGIN
 END
 $$;
 
+-- Whether a row's person changed because of a merge (PER-6): the old person is now merged into
+-- the new one. A merge is told about once, as a whole (mcm.person_merge_pep_check), not row by row.
+CREATE FUNCTION mcm.is_merge_move(p_old uuid, p_new uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog
+AS $$
+    SELECT p_old IS NOT NULL AND p_new IS NOT NULL
+       AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = p_old AND p.merged_into = p_new)
+$$;
+
 CREATE FUNCTION mcm.case_participant_pep_check()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    IF TG_OP = 'INSERT' OR NEW.person_id IS DISTINCT FROM OLD.person_id THEN
-        -- Only a new link to the case: another part the person already had on it (from before
-        -- this transaction; rows stamped now were changed by it) means they were there already.
-        -- A merge (PER-6) that brings a PEP's duplicate's cases to them is a new link.
-        IF NOT EXISTS (SELECT 1 FROM mcm.case_participant cp
-                        WHERE cp.case_id = NEW.case_id AND cp.person_id = NEW.person_id AND cp.id <> NEW.id
-                          AND cp.updated_at < now()) THEN
-            PERFORM mcm.pep_linked(NEW.person_id, NEW.case_id, NULL, false);
-        END IF;
+    IF TG_OP = 'UPDATE' AND (NEW.person_id IS NOT DISTINCT FROM OLD.person_id OR mcm.is_merge_move(OLD.person_id, NEW.person_id)) THEN
+        RETURN NULL;
+    END IF;
+    -- Only a new link: a part the person already had on the case before this transaction
+    -- means they were there already.
+    IF NOT EXISTS (SELECT 1 FROM mcm.case_participant cp
+                    WHERE cp.case_id = NEW.case_id AND cp.person_id = NEW.person_id AND cp.id <> NEW.id
+                      AND cp.created_at < now()) THEN
+        PERFORM mcm.pep_linked(NEW.person_id, NEW.case_id, NULL, false);
     END IF;
     RETURN NULL;
 END
@@ -220,28 +237,82 @@ CREATE TRIGGER case_participant_pep_check
     AFTER INSERT OR UPDATE OF person_id ON mcm.case_participant
     FOR EACH ROW EXECUTE FUNCTION mcm.case_participant_pep_check();
 
+-- Run at commit (deferred): an inquiry is saved before its tip details, and whether the caller is
+-- a protected source (TIP-2) is known only then. The caller is read again then, so a caller
+-- corrected in the same transaction isn't told about.
 CREATE FUNCTION mcm.inquiry_pep_check()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 BEGIN
-    IF TG_OP = 'INSERT' OR NEW.caller_person_id IS DISTINCT FROM OLD.caller_person_id THEN
+    IF TG_OP = 'UPDATE' AND (NEW.caller_person_id IS NOT DISTINCT FROM OLD.caller_person_id
+                             OR mcm.is_merge_move(OLD.caller_person_id, NEW.caller_person_id)) THEN
+        RETURN NULL;
+    END IF;
+    IF NEW.caller_person_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM mcm.inquiry i WHERE i.id = NEW.id AND i.caller_person_id = NEW.caller_person_id) THEN
         PERFORM mcm.pep_linked(NEW.caller_person_id, NULL, NEW.id,
             EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = NEW.id AND tp.source_protected));
     END IF;
     RETURN NULL;
 END
 $$;
--- Run at commit: an inquiry is saved before its tip details, and whether the caller is a
--- protected source (TIP-2) is known only then.
 CREATE CONSTRAINT TRIGGER inquiry_pep_check
     AFTER INSERT OR UPDATE OF caller_person_id ON mcm.inquiry
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_pep_check();
 
--- TIP-2: a source protected later is no longer named to anyone but the Directors: their
--- earlier alerts about the caller turning up are settled.
+CREATE FUNCTION mcm.inquiry_help_request_pep_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.subject_person_id IS NOT DISTINCT FROM OLD.subject_person_id
+                             OR mcm.is_merge_move(OLD.subject_person_id, NEW.subject_person_id)) THEN
+        RETURN NULL;
+    END IF;
+    PERFORM mcm.pep_linked(NEW.subject_person_id, NULL, NEW.inquiry_id, false);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER inquiry_help_request_pep_check
+    AFTER INSERT OR UPDATE OF subject_person_id ON mcm.inquiry_help_request
+    FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_help_request_pep_check();
+
+-- A tip attached to a case links its caller and subject to that case: once per person, and
+-- protected only when being the tip's protected source is their only part in it.
+CREATE FUNCTION mcm.tip_case_pep_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+    r record;
+BEGIN
+    FOR r IN
+        SELECT x.person, bool_and(x.protected) AS protected
+          FROM (SELECT i.caller_person_id AS person,
+                       EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected) AS protected
+                  FROM mcm.inquiry i WHERE i.id = NEW.inquiry_id AND i.caller_person_id IS NOT NULL
+                UNION ALL
+                SELECT h.subject_person_id, false
+                  FROM mcm.inquiry_help_request h WHERE h.inquiry_id = NEW.inquiry_id AND h.subject_person_id IS NOT NULL) x
+         GROUP BY x.person
+    LOOP
+        PERFORM mcm.pep_linked(r.person, NEW.case_id, NULL, r.protected, NEW.inquiry_id);
+    END LOOP;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER tip_case_pep_check
+    AFTER INSERT ON mcm.tip_case
+    FOR EACH ROW EXECUTE FUNCTION mcm.tip_case_pep_check();
+
+-- TIP-2: a source protected later is no longer named to anyone but the Directors: the alerts
+-- about the caller's links that this tip made (to the tip itself and, as the tip's source, to
+-- the cases it is attached to) are settled for everyone else.
 CREATE FUNCTION mcm.inquiry_tip_pep_protect()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -254,7 +325,10 @@ BEGIN
           JOIN mcm.inquiry i ON i.id = NEW.inquiry_id
          WHERE a.kind = 'pep_linked' AND a.record_type = 'pep_link' AND a.record_id = l.id AND a.read_at IS NULL
            AND l.person_id = i.caller_person_id
-           AND (l.inquiry_id = NEW.inquiry_id OR l.case_id IN (SELECT tc.case_id FROM mcm.tip_case tc WHERE tc.inquiry_id = NEW.inquiry_id))
+           AND (l.inquiry_id = NEW.inquiry_id
+                OR (l.via_inquiry_id = NEW.inquiry_id
+                    AND NOT EXISTS (SELECT 1 FROM mcm.inquiry_help_request h
+                                     WHERE h.inquiry_id = NEW.inquiry_id AND h.subject_person_id = l.person_id)))
            AND NOT EXISTS (SELECT 1 FROM mcm.app_user_role r WHERE r.user_id = a.user_id AND r.role = 'director');
     END IF;
     RETURN NULL;
@@ -264,47 +338,92 @@ CREATE TRIGGER inquiry_tip_pep_protect
     AFTER INSERT OR UPDATE OF source_protected ON mcm.inquiry_tip
     FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_tip_pep_protect();
 
-CREATE FUNCTION mcm.inquiry_help_request_pep_check()
+-- PEP-5: someone newly assigned to a case a PEP is linked to is told (a case opened from an
+-- intake gets its participants before anyone is assigned).
+CREATE FUNCTION mcm.case_assignment_pep_check()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
-AS $$
-BEGIN
-    IF TG_OP = 'INSERT' OR NEW.subject_person_id IS DISTINCT FROM OLD.subject_person_id THEN
-        PERFORM mcm.pep_linked(NEW.subject_person_id, NULL, NEW.inquiry_id, false);
-    END IF;
-    RETURN NULL;
-END
-$$;
-CREATE TRIGGER inquiry_help_request_pep_check
-    AFTER INSERT OR UPDATE OF subject_person_id ON mcm.inquiry_help_request
-    FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_help_request_pep_check();
-
--- A tip attached to a case links its caller and subject to that case.
-CREATE FUNCTION mcm.tip_case_pep_check()
-RETURNS trigger
-LANGUAGE plpgsql
-SET search_path = pg_catalog
+SET jit = off
 AS $$
 DECLARE
     r record;
+    v_link uuid;
 BEGIN
-    -- Once per person: protected only when being the tip's protected source is their only part.
+    IF NEW.ended_at IS NOT NULL OR (TG_OP = 'UPDATE' AND OLD.ended_at IS NULL) THEN
+        RETURN NULL;
+    END IF;
     FOR r IN
-        SELECT x.person, bool_and(x.protected) AS protected
-          FROM (SELECT i.caller_person_id AS person,
-                       EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected) AS protected
-                  FROM mcm.inquiry i WHERE i.id = NEW.inquiry_id AND i.caller_person_id IS NOT NULL
-                UNION ALL
-                SELECT h.subject_person_id, false
-                  FROM mcm.inquiry_help_request h WHERE h.inquiry_id = NEW.inquiry_id AND h.subject_person_id IS NOT NULL) x
-         GROUP BY x.person
+        SELECT DISTINCT pl.person_id
+          FROM (SELECT cp.person_id FROM mcm.case_participant cp WHERE cp.case_id = NEW.case_id
+                UNION
+                SELECT x.person FROM mcm.tip_case tc
+                  CROSS JOIN LATERAL (
+                        SELECT i.caller_person_id AS person FROM mcm.inquiry i
+                         WHERE i.id = tc.inquiry_id
+                           AND NOT EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected)
+                        UNION
+                        SELECT h.subject_person_id FROM mcm.inquiry_help_request h WHERE h.inquiry_id = tc.inquiry_id) x
+                 WHERE tc.case_id = NEW.case_id) pl(person_id)
+          JOIN mcm.app_user u ON u.id = NEW.user_id
+         WHERE pl.person_id IS NOT NULL AND mcm.is_pep(pl.person_id)
+           AND u.status = 'active' AND u.person_id IS DISTINCT FROM pl.person_id
     LOOP
-        PERFORM mcm.pep_linked(r.person, NEW.case_id, NULL, r.protected);
+        SELECT l.id INTO v_link FROM mcm.pep_link l
+         WHERE l.person_id = r.person_id AND l.case_id = NEW.case_id AND NOT l.protected AND l.linked_at = now();
+        IF v_link IS NULL THEN
+            INSERT INTO mcm.pep_link (person_id, case_id) VALUES (r.person_id, NEW.case_id) RETURNING id INTO v_link;
+        END IF;
+        INSERT INTO mcm.alert (user_id, kind, record_type, record_id)
+        SELECT NEW.user_id, 'pep_linked', 'pep_link', v_link
+         WHERE NOT EXISTS (SELECT 1 FROM mcm.alert a WHERE a.user_id = NEW.user_id AND a.record_id = v_link);
+        v_link := NULL;
     END LOOP;
     RETURN NULL;
 END
 $$;
-CREATE TRIGGER tip_case_pep_check
-    AFTER INSERT ON mcm.tip_case
-    FOR EACH ROW EXECUTE FUNCTION mcm.tip_case_pep_check();
+CREATE TRIGGER case_assignment_pep_check
+    AFTER INSERT OR UPDATE OF ended_at ON mcm.case_assignment
+    FOR EACH ROW EXECUTE FUNCTION mcm.case_assignment_pep_check();
+
+-- PER-6, PEP-5: a merge where one record is a PEP and the other isn't brings the other's links to
+-- the PEP; each that is new to the PEP is told about, once, as a merge begins (when the merged
+-- record is marked, before anything moves).
+CREATE FUNCTION mcm.person_merge_pep_check()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+SET jit = off
+AS $$
+DECLARE
+    v_pep   uuid;
+    v_other uuid;
+    r       record;
+BEGIN
+    IF mcm.is_pep(NEW.merged_into) = mcm.is_pep(NEW.id) THEN
+        RETURN NULL;
+    END IF;
+    IF mcm.is_pep(NEW.merged_into) THEN
+        v_pep := NEW.merged_into;
+        v_other := NEW.id;
+    ELSE
+        v_pep := NEW.id;
+        v_other := NEW.merged_into;
+    END IF;
+    FOR r IN
+        SELECT o.case_id, o.inquiry_id, bool_and(o.protected) AS protected
+          FROM mcm.person_links(v_other) o
+         WHERE NOT EXISTS (SELECT 1 FROM mcm.person_links(v_pep) p
+                            WHERE p.case_id IS NOT DISTINCT FROM o.case_id AND p.inquiry_id IS NOT DISTINCT FROM o.inquiry_id)
+         GROUP BY o.case_id, o.inquiry_id
+    LOOP
+        PERFORM mcm.pep_linked(v_pep, r.case_id, r.inquiry_id, r.protected);
+    END LOOP;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER person_merge_pep_check
+    AFTER UPDATE OF merged_into ON mcm.person
+    FOR EACH ROW
+    WHEN (OLD.merged_into IS NULL AND NEW.merged_into IS NOT NULL)
+    EXECUTE FUNCTION mcm.person_merge_pep_check();

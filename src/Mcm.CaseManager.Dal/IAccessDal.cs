@@ -236,4 +236,5 @@ public sealed record AlertData(
     string? RecordLabel,
     DateTime RaisedAt,
     DateTime? ReadAt,
-    Guid? PersonId = null);
+    Guid? PersonId = null,
+    IReadOnlyList<Guid>? LookedUpCaseIds = null);

@@ -743,6 +743,10 @@ public partial class AlertList : ReadOnlyListBase<AlertList, AlertInfo>
             .Select(r => r.RecordId!.Value).Distinct()];
         if (cases.Length > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: cases, Detail: "alerts"));
+        // PEP-5: the numbers of cases the user can't open, named on PEP alerts, are case lookups.
+        Guid[] lookedUp = [.. rows.Where(r => r.RecordLabel is not null).SelectMany(r => r.LookedUpCaseIds ?? []).Distinct()];
+        if (lookedUp.Length > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.CaseLookup, RecordType: "case", RecordIds: lookedUp, Detail: "pep alerts"));
         using (LoadListMode)
         {
             foreach (var row in rows)

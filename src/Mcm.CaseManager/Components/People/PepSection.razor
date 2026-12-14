@@ -18,7 +18,12 @@
             }
         </div>
     }
-    else if (status.CanDesignate)
+    else if (status.CanSeeFile)
+    {
+        @* A closed designation: the file and its history stay for the Directors. *@
+        <p class="small"><a href="people/@PersonId/pep">Open the PEP file (designation closed)</a></p>
+    }
+    @if (!status.IsPep && status.CanDesignate && !status.CanSeeFile)
     {
         @if (open)
         {
@@ -34,7 +39,7 @@
             <p><button type="button" class="btn btn-outline-secondary btn-sm pep-open" @onclick="() => open = true">Designate as a PEP…</button></p>
         }
     }
-    else if (status.RequestCases.Count > 0)
+    else if (!status.IsPep && !status.CanDesignate && status.RequestCases.Count > 0)
     {
         @if (sent)
         {

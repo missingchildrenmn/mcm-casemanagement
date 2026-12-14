@@ -659,16 +659,21 @@ Directors. Never changed or deleted.
 the person has an open designation; the alerts (kind `pep_linked`) point at it, and the case
 numbers they name are read when shown, for users who may see the file. The case's lead and
 assigned workers, the Directors, and the leads of the person's other open cases are told; a link
-only a protected tip source makes (TIP-2) is told to the Directors alone, and nobody is told about
-their own record.
+only a protected tip source makes (TIP-2) is told to the Directors alone (and alerts about a caller
+are settled for everyone else when the tip's source is protected later), and nobody is told about
+their own record. The inquiry check runs at commit, when the tip's details are saved too. Someone
+assigned to a case later is told about the PEPs already on it. A merge (PER-6) where one record
+is a PEP tells about each link the other record brings that is new to the PEP, once, instead of
+row by row. Alerts name an inquiry only to whoever may see it, and the case numbers they name
+that the user can't open are logged as case lookups.
 
 `mcm.person_links(person)` lists what a person is linked to (PEP-2): cases they take part in,
 inquiries they called about or are the subject of, and the cases those tips are attached to,
 marking links only a protected source makes. `mcm.can_see_pep_flag` (anyone with a record role
 who may see the person, never the person themself: PEP-6, PEP-10) decides who sees the "PEP" badge
 in search, duplicate warnings ("possible match with a PEP", PEP-7), the person picker, inquiries
-and the person's page; `mcm.can_see_pep_file` (Directors, and case workers assigned to a linked
-case) decides who opens the file. Each view of the file is access-logged against the person (PEP-9).
+and the person's page; `mcm.can_see_pep_file` (Directors; and, while the designation is open, case
+workers assigned to a linked case) decides who opens the file. Each view of the file is access-logged against the person (PEP-9).
 
 **pep_record**: PEP, kind (missing-person incident outside MCM's caseload,
 allegation, charge, conviction, protection order, other), date, jurisdiction, record number,

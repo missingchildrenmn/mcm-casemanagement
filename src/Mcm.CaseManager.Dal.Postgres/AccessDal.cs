@@ -509,7 +509,10 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                         -- user may see the file.
                         WHEN a.record_type = 'pep_link'
                         THEN (SELECT concat(coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)'), ': ',
-                                            coalesce('case ' || c.number, 'inquiry ' || i.number),
+                                            coalesce('case ' || c.number,
+                                                     -- An inquiry's number only to whoever may see it.
+                                                     CASE WHEN mcm.user_has_role(@me, 'director') OR mcm.can_see_inquiry(@me, i.id)
+                                                          THEN 'inquiry ' || i.number ELSE 'an inquiry' END),
                                             (SELECT '; their other cases: ' || string_agg(DISTINCT oc.number, ', ')
                                                FROM mcm.person_links(l.person_id) ol
                                                JOIN mcm.case_file oc ON oc.id = ol.case_id
@@ -522,11 +525,23 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                                WHERE l.id = a.record_id AND mcm.can_see_pep_file(@me, l.person_id)
                                  -- TIP-2: a link only a protected source makes is named to the Directors alone.
                                  AND (mcm.user_has_role(@me, 'director')
-                                      OR EXISTS (SELECT 1 FROM mcm.person_links(l.person_id) pl
-                                                  WHERE NOT pl.protected
-                                                    AND (pl.inquiry_id = l.inquiry_id OR pl.case_id = l.case_id)))) END AS "RecordLabel",
+                                      OR (NOT l.protected
+                                          AND EXISTS (SELECT 1 FROM mcm.person_links(l.person_id) pl
+                                                       WHERE NOT pl.protected
+                                                         AND (pl.inquiry_id = l.inquiry_id OR pl.case_id = l.case_id))))) END AS "RecordLabel",
                    CASE WHEN a.record_type = 'person' THEN a.record_id
                         WHEN a.record_type = 'pep_link' THEN (SELECT l.person_id FROM mcm.pep_link l WHERE l.id = a.record_id) END AS "PersonId",
+                   -- The cases a PEP alert names that the user can't open: logged as case lookups.
+                   CASE WHEN a.record_type = 'pep_link' THEN
+                        ARRAY(SELECT DISTINCT x.case_id
+                                FROM mcm.pep_link l
+                                CROSS JOIN LATERAL (SELECT l.case_id
+                                                    UNION
+                                                    SELECT ol.case_id FROM mcm.person_links(l.person_id) ol
+                                                     WHERE NOT ol.protected OR mcm.user_has_role(@me, 'director')) x
+                               WHERE l.id = a.record_id AND x.case_id IS NOT NULL
+                                 AND mcm.can_see_pep_file(@me, l.person_id)
+                                 AND NOT mcm.can_see_case(@me, x.case_id)) END AS "LookedUpCaseIds",
                    a.raised_at AS "RaisedAt", a.read_at AS "ReadAt"
               FROM mcm.alert a
              WHERE a.user_id = @me
@@ -535,7 +550,8 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
              LIMIT 50
             """, new { me = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new AlertData(r.Id, r.Kind, r.RecordType, r.RecordId, r.RecordLabel, r.RaisedAt, r.ReadAt, r.PersonId))];
+        return [.. rows.Select(r => new AlertData(r.Id, r.Kind, r.RecordType, r.RecordId, r.RecordLabel, r.RaisedAt, r.ReadAt, r.PersonId,
+            r.LookedUpCaseIds ?? []))];
     }
 
     public async Task MarkAlertReadAsync(Guid alertId, CancellationToken ct = default)
@@ -699,5 +715,6 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
         public DateTime RaisedAt { get; set; }
         public DateTime? ReadAt { get; set; }
         public Guid? PersonId { get; set; }
+        public Guid[]? LookedUpCaseIds { get; set; }
     }
 }

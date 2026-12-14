@@ -132,6 +132,48 @@ public sealed class PepTests
         await DesignateAsync(director, pep, designate: false);
         Assert.IsFalse(await FlagAsync(intake, pep));
         Assert.IsNotNull(await FileAsync(director, pep));
+        Assert.IsNull(await FileAsync(leadA, pep), "A closed designation's file is for the Directors.");
+    }
+
+    [TestMethod]
+    public async Task SomeoneAssignedLaterIsToldToo()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var leadA = await TestData.CreateUserAsync("case_worker");
+        var later = await TestData.CreateUserAsync("case_worker");
+        var pep = await TestData.CreatePersonAsync("Sloane", Unique("Laterfam"));
+        var caseA = await CaseWithAsync(pep, leadA);
+        await DesignateAsync(director, pep);
+        await TestData.AssignAsync(caseA, later);
+        var alerts = await PepAlertsAsync(later);
+        Assert.AreEqual(1, alerts.Length, "PEP-5: a newly assigned worker learns the PEP is on their case.");
+    }
+
+    [TestMethod]
+    public async Task AMergeThatBringsCasesToAPepIsToldOnce()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var leadC = await TestData.CreateUserAsync("case_worker");
+        var pep = await TestData.CreatePersonAsync("Arden", Unique("Mergefam"));
+        var duplicate = await TestData.CreatePersonAsync("Arden", Unique("Mergefam"));
+        await DesignateAsync(director, pep);
+        // The duplicate is on case C twice; the PEP record isn't on it.
+        var caseC = await CaseWithAsync(duplicate, leadC);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseC, @duplicate, 'relative')", new { caseC, duplicate }));
+            await s.CommitAsync();
+        }
+        Assert.AreEqual(0, (await PepAlertsAsync(leadC)).Length);
+
+        // The PEP's record is the one merged away: its designation moves to the kept record.
+        await using (var host = HostFor(await SignInAsync(director)))
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(duplicate, pep, "Synthetic: same person", (Guid?)null);
+
+        Assert.AreEqual(1, (await PepAlertsAsync(leadC)).Length, "C's team learns a PEP is on their case, once.");
+        Assert.AreEqual(1, (await PepAlertsAsync(director)).Length);
+        Assert.IsTrue(await ScalarAsync<bool>("SELECT mcm.is_pep(@duplicate)", new { duplicate }));
     }
 
     [TestMethod]
