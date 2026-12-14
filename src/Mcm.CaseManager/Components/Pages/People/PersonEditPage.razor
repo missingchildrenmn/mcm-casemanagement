@@ -68,6 +68,11 @@ else
             </div>
             <TextField Property="vm.GetPropertyInfo(() => p.Notes)" Rows="4"
                        Hint="Facts only: what was seen, said or documented. No labels or opinions about the person." />
+            @* PER-8 *@
+            <CheckField Class="mb-2 dnd-field" Property="vm.GetPropertyInfo(() => p.DoNotDisclose)"
+                        Hint="Their whereabouts and contact details must not be shared with anyone, for example an adult who doesn't want to be found." />
+            <TextField Property="vm.GetPropertyInfo(() => p.DoNotDiscloseReason)" Rows="2"
+                       Hint="With do not disclose: who asked, and when. Facts only. Cleared when the box isn't ticked." />
         </fieldset>
 
         <fieldset class="form-section">
@@ -154,7 +159,7 @@ else
                     @foreach (var d in duplicates)
                     {
                         <li>
-                            <a href="people/@d.Id" target="_blank">@d.FullName</a>
+                            <a href="people/@d.Id" target="_blank">@d.FullName</a><DoNotDiscloseBadge DoNotDisclose="d.DoNotDisclose" />
                             (born @PersonText.Born(d.BirthDate, d.BirthYear)): @d.Reasons
                             @if (d.IsPep)
                             {

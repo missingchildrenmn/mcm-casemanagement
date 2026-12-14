@@ -50,7 +50,7 @@ else if (results is not null)
                         <tr>
                             <td>
                                 <a class="fw-semibold" href="people/@p.Id">@p.FullName</a>
-                                <PepBadge IsPep="p.IsPep" />
+                                <PepBadge IsPep="p.IsPep" /><DoNotDiscloseBadge DoNotDisclose="p.DoNotDisclose" />
                             </td>
                             <td class="text-nowrap">@PersonText.Born(p.BirthDate, p.BirthYear)</td>
                             <td>

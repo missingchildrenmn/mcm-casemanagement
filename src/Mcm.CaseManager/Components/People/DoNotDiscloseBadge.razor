@@ -1,0 +1,10 @@
+@* PER-8: the person's whereabouts and contact details must not be shared. Shown wherever the person
+   is shown, to users who may see the person's client data (mcm.shows_do_not_disclose). *@
+@if (DoNotDisclose)
+{
+    <span class="badge text-bg-danger ms-1 dnd-badge" title="Don't share this person's whereabouts or contact details">Do not disclose</span>
+}
+
+@code {
+    [Parameter] public bool DoNotDisclose { get; set; }
+}

@@ -1,0 +1,40 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PepStatus> StatusPortal
+
+@* The flags shown next to a person's name where the page doesn't load them itself: PEP (PEP-6: the
+   intake team and case workers see that a person is a PEP, not the file) and do-not-disclose (PER-8). *@
+@if (ShowPep)
+{
+    <PepBadge IsPep="isPep" />
+}
+<DoNotDiscloseBadge DoNotDisclose="doNotDisclose" />
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    /// <summary>False where the page is about the person's PEP file, so the badge would repeat it.</summary>
+    [Parameter] public bool ShowPep { get; set; } = true;
+
+    private bool isPep;
+    private bool doNotDisclose;
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == PersonId)
+            return;
+        loadedFor = PersonId;
+        try
+        {
+            var status = await StatusPortal.PortalFetchAsync(PersonId);
+            isPep = status.IsPep;
+            doNotDisclose = status.DoNotDisclose;
+        }
+        catch (DataPortalException)
+        {
+            // A flag the user can't be shown is simply not shown.
+            isPep = false;
+            doNotDisclose = false;
+        }
+    }
+}

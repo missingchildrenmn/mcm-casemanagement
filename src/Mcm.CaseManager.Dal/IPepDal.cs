@@ -34,7 +34,9 @@ public static class PepLimits
 /// <param name="CanSeeFile">May open the file (PEP-6).</param>
 /// <param name="CanDesignate">A Director who may designate or close (PEP-1).</param>
 /// <param name="RequestCases">Cases this user can see that the person is linked to, to ask about (PEP-1).</param>
-public sealed record PepStatusData(bool IsPep, bool CanSeeFile, bool CanDesignate, IReadOnlyList<PepCaseChoice> RequestCases);
+/// <param name="DoNotDisclose">PER-8: the person's whereabouts and contact details aren't shared (shown with client data).</param>
+public sealed record PepStatusData(bool IsPep, bool CanSeeFile, bool CanDesignate, IReadOnlyList<PepCaseChoice> RequestCases,
+    bool DoNotDisclose = false);
 
 public sealed record PepCaseChoice(Guid CaseId, string Number);
 

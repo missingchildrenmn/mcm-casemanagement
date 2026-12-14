@@ -10,7 +10,8 @@ namespace Mcm.CaseManager.Business.People;
 
 /// <summary>
 /// A person, with their other names, languages and contact methods (PER-1, PER-2, PER-11).
-/// Nothing here labels a person (PER-10): notes are factual and there is no "flag" field.
+/// Nothing here labels a person (PER-10): notes are factual. The one flag, do-not-disclose (PER-8),
+/// is an instruction about the person's details, not a judgment about them.
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -42,6 +43,14 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
     [Display(Name = "Notes")]
     [StringLength(4000)]
     public partial string? Notes { get; set; }
+
+    /// <summary>PER-8: the person's whereabouts and contact details must not be shared.</summary>
+    [Display(Name = "Do not disclose")]
+    public partial bool DoNotDisclose { get; set; }
+
+    [Display(Name = "Why")]
+    [StringLength(2000)]
+    public partial string? DoNotDiscloseReason { get; set; }
 
     /// <summary>Row version, so a stale copy can't overwrite someone else's save.</summary>
     public partial long Version { get; private set; }
@@ -138,6 +147,8 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         LoadProperty(GenderProperty, data.Gender);
         LoadProperty(InterpreterNeededProperty, data.InterpreterNeeded);
         LoadProperty(NotesProperty, data.Notes);
+        LoadProperty(DoNotDiscloseProperty, data.DoNotDisclose);
+        LoadProperty(DoNotDiscloseReasonProperty, data.DoNotDiscloseReason);
         LoadProperty(VersionProperty, data.Version);
         LoadProperty(ClientDataVisibleProperty, data.ClientDataVisible);
         LoadProperty(CanEditProperty, data.CanEdit);
@@ -184,7 +195,10 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         ReadProperty(InterpreterNeededProperty),
         string.IsNullOrWhiteSpace(ReadProperty(NotesProperty)) ? null : ReadProperty(NotesProperty)!.Trim(),
         ReadProperty(VersionProperty),
-        [], [], []);
+        [], [], [],
+        DoNotDisclose: ReadProperty(DoNotDiscloseProperty),
+        DoNotDiscloseReason: ReadProperty(DoNotDiscloseProperty) && !string.IsNullOrWhiteSpace(ReadProperty(DoNotDiscloseReasonProperty))
+            ? ReadProperty(DoNotDiscloseReasonProperty)!.Trim() : null);
 
     /// <summary>At most one primary language, and each language listed once (PER-11).</summary>
     private sealed class LanguagesRule : BusinessRule

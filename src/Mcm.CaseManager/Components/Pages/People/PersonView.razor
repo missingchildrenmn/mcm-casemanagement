@@ -29,7 +29,7 @@ else if (person is null)
 else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h1 class="mb-0 me-auto">@person.FullName</h1>
+        <h1 class="mb-0 me-auto">@person.FullName<DoNotDiscloseBadge DoNotDisclose="person.DoNotDisclose && person.ClientDataVisible" /></h1>
         @if (person.CanEdit)
         {
             <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
@@ -48,6 +48,18 @@ else
             @(team?.IsTeamMember == true
                 ? "This person is on the MCM team. Only their directory details are shown here."
                 : "Only directory details are shown here.")
+        </div>
+    }
+
+    @if (person.DoNotDisclose && person.ClientDataVisible)
+    {
+        @* PER-8 *@
+        <div class="alert alert-danger dnd-notice" role="note">
+            <strong>Do not disclose.</strong> Don't share this person's whereabouts or contact details with anyone.
+            @if (!string.IsNullOrWhiteSpace(person.DoNotDiscloseReason))
+            {
+                <div class="small mt-1">Why: @person.DoNotDiscloseReason</div>
+            }
         </div>
     }
 

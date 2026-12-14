@@ -30,7 +30,8 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
         var row = await s.Connection.QuerySingleOrDefaultAsync<StatusRow>(s.Command($"""
             SELECT mcm.can_see_pep_flag(@userId, p.id) AS "IsPep",
                    mcm.can_see_pep_file(@userId, p.id) AS "CanSeeFile",
-                   {MayDesignateSql} AS "CanDesignate"
+                   {MayDesignateSql} AS "CanDesignate",
+                   mcm.shows_do_not_disclose(@userId, p.id) AS "DoNotDisclose"
               FROM mcm.person p
              WHERE p.id = @personId AND p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
             """, new { personId, userId = s.UserId }, ct));
@@ -43,7 +44,7 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
         var cases = row.IsPep ? [] : (await s.Connection.QueryAsync<PepCaseChoice>(s.Command(RequestCasesSql,
             new { personId, userId = s.UserId }, ct))).ToList();
         await s.CommitAsync(ct);
-        return new PepStatusData(row.IsPep, row.CanSeeFile, row.CanDesignate, cases);
+        return new PepStatusData(row.IsPep, row.CanSeeFile, row.CanDesignate, cases, row.DoNotDisclose);
     }
 
     public async Task<PepFileData?> GetFileAsync(Guid personId, CancellationToken ct = default)
@@ -231,6 +232,7 @@ public sealed class PepDal(DbSessionFactory sessions) : IPepDal
         public bool IsPep { get; set; }
         public bool CanSeeFile { get; set; }
         public bool CanDesignate { get; set; }
+        public bool DoNotDisclose { get; set; }
     }
 
     private sealed class HeadRow
