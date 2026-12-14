@@ -9,7 +9,7 @@ public static class RecordLinks
     {
         RecordRef.Person => $"people/{id}",
         RecordRef.Inquiry => $"inquiries/{id}",
-        RecordRef.Training or RecordRef.Screening or RecordRef.Reference => $"team-records/{kind}/{id}",
+        RecordRef.Training or RecordRef.Screening or RecordRef.Reference or RecordRef.Incident => $"team-records/{kind}/{id}",
         _ => string.Empty,
     };
 
@@ -21,6 +21,7 @@ public static class RecordLinks
         RecordRef.Training => "training",
         RecordRef.Screening => "screening",
         RecordRef.Reference => "reference",
+        RecordRef.Incident => "incident or reprimand",
         _ => "record",
     };
 }

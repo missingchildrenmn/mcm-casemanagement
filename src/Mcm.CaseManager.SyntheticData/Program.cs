@@ -14,10 +14,10 @@ await using var dataSource = NpgsqlDataSource.Create(connectionString);
 try
 {
     var result = await new SyntheticDataGenerator(dataSource).RunAsync();
-    Console.WriteLine(result.Users == 0 && result.People == 0 && result.Inquiries == 0 && result.Tasks == 0 && result.Tags == 0 && result.TeamMembers == 0 && result.Trainings == 0 && result.Screenings == 0 && result.References == 0
-        ? "The database already has users, people, inquiries, tasks, tags, team members, trainings and screenings; nothing added."
+    Console.WriteLine(result.Users == 0 && result.People == 0 && result.Inquiries == 0 && result.Tasks == 0 && result.Tags == 0 && result.TeamMembers == 0 && result.Trainings == 0 && result.Screenings == 0 && result.References == 0 && result.Incidents == 0 && result.Milestones == 0
+        ? "The database already has users, people, inquiries, tasks, tags, team members, trainings, screenings, incidents and milestones; nothing added."
         : $"Added {result.Users} synthetic users, {result.Cases} cases, {result.Assignments} assignments, {result.People} people, " +
-          $"{result.Inquiries} inquiries, {result.Activities} activities, {result.Tasks} tasks, {result.Files} files, {result.Tags} tags, {result.TeamMembers} team members, {result.Trainings} trainings, {result.Screenings} screenings and {result.References} references.");
+          $"{result.Inquiries} inquiries, {result.Activities} activities, {result.Tasks} tasks, {result.Files} files, {result.Tags} tags, {result.TeamMembers} team members, {result.Trainings} trainings, {result.Screenings} screenings, {result.References} references, {result.Incidents} incidents and {result.Milestones} milestones.");
     return 0;
 }
 catch (InvalidOperationException ex)

@@ -1,0 +1,103 @@
+@page "/people/{Id:guid}/timeline"
+@page "/me/timeline"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Team
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<MemberTimeline> TimelinePortal
+@inject IDataPortal<PersonEdit> PersonPortal
+
+<PageTitle>Timeline · MCM Case Manager</PageTitle>
+
+@* TEAM-28, TEAM-30: one date-ordered view per team member, from what is already recorded. *@
+<h1>@(Own ? "My timeline" : string.IsNullOrEmpty(personName) ? "Timeline" : $"Timeline: {personName}")</h1>
+@if (Own)
+{
+    <p class="text-muted">Your positions, trainings, certifications and milestones at MCM.</p>
+}
+else if (isDirector && canEdit)
+{
+    <p class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary btn-sm" href="people/@Id/incidents">Incidents and reprimands</a>
+        <a class="btn btn-outline-primary btn-sm" href="people/@Id/milestones">Milestones</a>
+        <a class="btn btn-outline-primary btn-sm" href="people/@Id/screenings">Screenings and references</a>
+        <a class="btn btn-link btn-sm" href="people/@Id">Back to the person</a>
+    </p>
+}
+
+@if (error is not null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else if (timeline is null)
+{
+    <p>Loading…</p>
+}
+else if (timeline.Count == 0)
+{
+    <p class="text-muted">Nothing recorded yet.</p>
+}
+else
+{
+    <table class="table table-sm align-middle timeline-table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th></th>
+                <th>What</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var e in timeline)
+            {
+                <tr>
+                    <td class="text-nowrap">@e.On.ToString("d")</td>
+                    <td><span class="badge @TimelineText.KindClass(e.Kind)">@TimelineText.Kind(e.Kind)</span></td>
+                    <td>@e.What</td>
+                    <td class="small text-muted">@e.Detail</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private bool Own => Id is null;
+    private MemberTimeline? timeline;
+    private string personName = string.Empty;
+    private bool isDirector;
+    private bool canEdit;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        timeline = null;
+        error = null;
+        personName = string.Empty;
+        canEdit = false;
+        if (AuthenticationState is not null)
+            isDirector = (await AuthenticationState).User.IsInRole(McmRoles.Director);
+        try
+        {
+            if (Id is { } id && isDirector)
+            {
+                var person = await PersonPortal.PortalFetchAsync(id);
+                personName = person.FullName;
+                canEdit = person.CanEdit;
+            }
+            timeline = await TimelinePortal.PortalFetchAsync(Id ?? Guid.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        catch (Csla.Security.SecurityException)
+        {
+            error = UiMessages.NotAllowed;
+        }
+    }
+}

@@ -87,6 +87,8 @@ public enum TeamChoiceKind
     Positions,
     Skills,
     Languages,
+    IncidentTypes,
+    MilestoneTypes,
 }
 
 /// <summary>
@@ -109,6 +111,7 @@ public partial class TeamChoiceList : ReadOnlyListBase<TeamChoiceList, LookupInf
         TeamChoiceKind kind,
         [Inject] ITeamDal team,
         [Inject] IPersonDal people,
+        [Inject] IMemberDal members,
         [Inject] IChildDataPortal<LookupInfo> childPortal)
     {
         var rows = kind switch
@@ -116,6 +119,8 @@ public partial class TeamChoiceList : ReadOnlyListBase<TeamChoiceList, LookupInf
             TeamChoiceKind.Positions => await team.ListAffiliationTypesAsync(),
             TeamChoiceKind.Skills => await team.ListSkillsAsync(),
             TeamChoiceKind.Languages => [.. (await people.ListLanguagesAsync()).Select(l => new LookupData(l.Id, l.Name, null))],
+            TeamChoiceKind.IncidentTypes => await members.ListIncidentTypesAsync(),
+            TeamChoiceKind.MilestoneTypes => await members.ListMilestoneTypesAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         using (LoadListMode)

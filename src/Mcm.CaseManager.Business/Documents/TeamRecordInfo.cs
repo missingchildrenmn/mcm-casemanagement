@@ -45,7 +45,11 @@ public partial class TeamRecordInfo : ReadOnlyBase<TeamRecordInfo>
         LoadProperty(LabelProperty, data.Label);
         LoadProperty(PersonIdProperty, data.PersonId);
         LoadProperty(CanAddFilesProperty, data.CanAddFiles);
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: kind, RecordIds: [id, data.PersonId]));
+        // An incident's view names only the incident, so a Director on the team can't find views
+        // of their own incidents by searching for their person id (TEAM-27). The person's access
+        // report still finds it through the incident.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: kind,
+            RecordIds: kind == RecordRef.Incident ? [id] : [id, data.PersonId]));
         await session.CommitAsync();
     }
 }

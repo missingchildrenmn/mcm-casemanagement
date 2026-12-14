@@ -169,6 +169,8 @@ public static class ListText
         LookupLists.Skills => "Skills",
         LookupLists.TrainingTypes => "Trainings and certifications",
         LookupLists.ScreeningTypes => "Screening types",
+        LookupLists.IncidentTypes => "Incident and reprimand types",
+        LookupLists.MilestoneTypes => "Milestone types",
         _ => list,
     };
 

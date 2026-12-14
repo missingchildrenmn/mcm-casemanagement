@@ -344,6 +344,10 @@ public static class AuditText
         ["mcm.person_screening"] = "screening",
         ["mcm.screening_type"] = "screening (list entry)",
         ["mcm.person_reference"] = "reference",
+        ["mcm.person_incident"] = "incident or reprimand",
+        ["mcm.incident_type"] = "incident type (list entry)",
+        ["mcm.person_milestone"] = "milestone",
+        ["mcm.milestone_type"] = "milestone type (list entry)",
         ["mcm.setting"] = "setting",
     };
 
@@ -396,6 +400,15 @@ public static class AuditText
         ["checked_on"] = "Checked",
         ["team_kind"] = "Team record kind",
         ["team_record_id"] = "Team record",
+        ["incident_type_id"] = "Type",
+        ["milestone_type_id"] = "Milestone",
+        ["occurred_on"] = "Date",
+        ["reported_by"] = "Reported by",
+        ["action_taken"] = "Action taken",
+        ["follow_up"] = "Follow-up and resolution",
+        ["resolved_on"] = "Resolved",
+        ["informed_on"] = "Member told",
+        ["acknowledged_on"] = "Member acknowledged",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>
