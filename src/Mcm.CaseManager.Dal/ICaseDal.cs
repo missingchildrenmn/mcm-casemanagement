@@ -2,7 +2,8 @@ namespace Mcm.CaseManager.Dal;
 
 /// <summary>
 /// Cases. Every method filters by case-level access in SQL for the current user
-/// (requirements CASE-8, SEC-2): a case the user may not see is never returned.
+/// (requirements CASE-8, SEC-2): a case the user may not see is never returned. Changing
+/// assignments needs the Director role, checked in SQL.
 /// </summary>
 public interface ICaseDal
 {
@@ -11,6 +12,41 @@ public interface ICaseDal
 
     /// <summary>One case, or null if it doesn't exist or the current user may not see it.</summary>
     Task<CaseSummaryData?> GetVisibleAsync(Guid caseId, CancellationToken ct = default);
+
+    /// <summary>The case record (CASE-3), or null if it doesn't exist or the user may not see it.</summary>
+    Task<CaseDetailData?> GetAsync(Guid caseId, CancellationToken ct = default);
+
+    /// <summary>Saves the key dates; needs edit access to the case.</summary>
+    Task<long> UpdateAsync(CaseUpdateData update, CancellationToken ct = default);
+
+    // --- Assignments (Directors, CASE-8, CASE-26) ---
+
+    /// <summary>Active users with the case worker role, and whether each is already on the case.</summary>
+    Task<IReadOnlyList<AssignmentCandidateData>> ListCandidatesAsync(Guid caseId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Assigns a user with edit or read-only access. The first edit assignment of an open case
+    /// without a lead becomes the lead (CASE-26); <paramref name="makeLead"/> makes this one the lead.
+    /// </summary>
+    Task<Guid> AssignAsync(Guid caseId, Guid userId, string access, bool makeLead, CancellationToken ct = default);
+
+    /// <summary>
+    /// Ends an assignment (kept, with its end time). Ending the lead of an open case that keeps
+    /// other assignments needs <paramref name="newLeadAssignmentId"/>, an edit assignment.
+    /// </summary>
+    Task EndAssignmentAsync(Guid caseId, Guid assignmentId, Guid? newLeadAssignmentId, CancellationToken ct = default);
+
+    /// <summary>Makes an edit assignment the lead (CASE-26).</summary>
+    Task SetLeadAsync(Guid caseId, Guid assignmentId, CancellationToken ct = default);
+
+    /// <summary>Changes edit or read-only access; the lead keeps edit access.</summary>
+    Task SetAccessAsync(Guid caseId, Guid assignmentId, string access, CancellationToken ct = default);
+}
+
+public static class CaseAccess
+{
+    public const string Edit = "edit";
+    public const string Read = "read";
 }
 
 public sealed record CaseSummaryData(
@@ -21,3 +57,52 @@ public sealed record CaseSummaryData(
     DateTimeOffset? ClosedAt,
     string? LeadDisplayName,
     bool CanEdit);
+
+public sealed record CaseDetailData(
+    Guid Id,
+    string Number,
+    string Status,
+    DateTime OpenedAt,
+    DateTime? ClosedAt,
+    string OpeningCategory,
+    string CurrentCategory,
+    string? ClosingCategory,
+    DateOnly? MissingSince,
+    DateOnly? ReportedOn,
+    DateOnly? LocatedOn,
+    string? ClosureReason,
+    Guid? InquiryId,
+    string? InquiryNumber,
+    bool CanEdit,
+    bool IsDirector,
+    long Version,
+    IReadOnlyList<CaseAssignmentData> Assignments,
+    IReadOnlyList<CaseStatusChangeData> StatusHistory);
+
+public sealed record CaseAssignmentData(
+    Guid Id,
+    Guid UserId,
+    string UserName,
+    string Access,
+    bool IsLead,
+    DateTime AssignedAt,
+    string? AssignedBy,
+    DateTime? EndedAt);
+
+public sealed record CaseStatusChangeData(
+    string? FromStatus,
+    string ToStatus,
+    string? Reason,
+    DateTime ChangedAt,
+    string? ChangedBy);
+
+public sealed record CaseUpdateData(Guid Id, long Version, DateOnly? MissingSince, DateOnly? ReportedOn, DateOnly? LocatedOn);
+
+/// <param name="PersonId">The user's own person record (PER-12), for skills, languages and screenings.</param>
+public sealed record AssignmentCandidateData(
+    Guid UserId,
+    string Name,
+    Guid? PersonId,
+    IReadOnlyList<string> Skills,
+    IReadOnlyList<string> Languages,
+    bool IsAssigned);

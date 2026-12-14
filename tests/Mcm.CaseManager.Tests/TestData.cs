@@ -26,8 +26,11 @@ public static class TestData
         await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
         var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
             """
-            INSERT INTO mcm.case_file (number, status, opened_at, closed_at)
-            VALUES (@number, @status, now() - interval '10 days', CASE WHEN @status = 'closed' THEN now() END)
+            WITH category AS (SELECT id FROM mcm.case_category ORDER BY sort_order, name LIMIT 1)
+            INSERT INTO mcm.case_file (number, status, opened_at, closed_at, opening_category_id, current_category_id, closing_category_id)
+            SELECT @number, @status, now() - interval '10 days', CASE WHEN @status = 'closed' THEN now() END,
+                   category.id, category.id, CASE WHEN @status = 'closed' THEN category.id END
+              FROM category
             RETURNING id
             """,
             new { number = $"T-{Guid.NewGuid():N}"[..14] + n, status }));

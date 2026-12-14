@@ -99,6 +99,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 
         var caseWorkers = users.Where(u => u.Roles.Contains("case_worker")).Select(u => u.Id).ToList();
         var readOnlyWorker = caseWorkers[^1];
+        var categories = (await connection.QueryAsync<Guid>(new CommandDefinition(
+            "SELECT id FROM mcm.case_category WHERE NOT retired ORDER BY sort_order, name", transaction: tx, cancellationToken: ct))).ToList();
         var perDay = new Dictionary<DateOnly, int>();
         var assignments = 0;
         for (var i = 0; i < caseCount; i++)
@@ -111,10 +113,24 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 
             var caseId = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
                 """
-                INSERT INTO mcm.case_file (number, status, opened_at, closed_at)
-                VALUES (@number, @status, @opened, @closed) RETURNING id
+                INSERT INTO mcm.case_file (number, status, opened_at, closed_at, opening_category_id, current_category_id,
+                                           closing_category_id, missing_since, reported_on)
+                VALUES (@number, @status, @opened, @closed, @category, @category,
+                        CASE WHEN @status = 'closed' THEN @category END, @missingSince, @reportedOn) RETURNING id
                 """,
-                new { number, status = closed is null ? "open" : "closed", opened, closed }, tx, cancellationToken: ct));
+                new
+                {
+                    number, status = closed is null ? "open" : "closed", opened, closed,
+                    category = categories[i % categories.Count],
+                    missingSince = day.AddDays(-faker.Random.Int(1, 20)),
+                    reportedOn = day.AddDays(-faker.Random.Int(0, 1)),
+                }, tx, cancellationToken: ct));
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_at)
+                VALUES (@caseId, NULL, 'open', 'Opened (synthetic)', @opened)
+                """,
+                new { caseId, opened }, tx, cancellationToken: ct));
 
             var lead = caseWorkers[i % (caseWorkers.Count - 1)];
             await connection.ExecuteAsync(new CommandDefinition(

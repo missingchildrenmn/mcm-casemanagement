@@ -318,6 +318,15 @@ to be provided), decision (accept, decline, refer), decision reason, recorded by
 intake team decides together, so there is no separate approval step. The model allows more
 than one intake per inquiry; policy can limit it to one.
 
+Built in stage 8a (migration `0016_intakes_cases.sql`): `intake` (inquiry, assessed at, decision,
+reason, assessment, referred to, case, recorded by). Only help requests get an intake (INQ-6),
+and only the intake team records one (a case worker or Director inherits that role). Accepting
+opens the case in the same transaction; a check ties an accept to its case and a refer to the
+organization it was referred to, and a partial unique index allows one accept per inquiry, so a
+help request opens at most one case. Decline and refer can be recorded again later. MCM's paper
+intake forms haven't been provided yet, so the assessment is one text field for now; the
+structured fields come when they are.
+
 ### Cases
 
 **case**: id, number, intake, opening category, current category, closing category, status,
@@ -334,6 +343,19 @@ inserts the row, so concurrent saves can't collide; a unique index on
 checked against the format and the unique index, and bumps that day's sequence if needed so
 later numbers don't reuse it. Sorting by number sorts by opening date only within a century,
 so lists sort by `opened_at`.
+
+Built in stage 8a (migration `0016_intakes_cases.sql`): `case_file` gained opening, current and
+closing category, missing since, reported on and located on (dates) and closure reason; a
+trigger refuses any change to the number or the opening category (CASE-12), and a check keeps
+the closing category set exactly when the case is closed. Case numbers use the same scheme as
+inquiry numbers (one more than that day's highest, under a transaction-level advisory lock)
+rather than a `number_sequence` table. `case_assignment` gained `assigned_by`.
+**case_status_history** (case, from status, to status, reason, changed at, changed by) gets a
+row when the case opens and on every close or reopen (stage 8c). The first case worker
+assigned with edit access to an open case with no lead becomes the lead; removing the lead
+while others remain needs a new lead in the same step, and the lead can't be made read only
+(CASE-26). Directors see assignment warnings (no screening on record, an expired screening,
+out of compliance on required training: TEAM-21, TEAM-25) but they never block an assignment.
 
 Adult or minor (CASE-18) is not stored on the case: it is worked out for each subject from
 `person.date_of_birth` (or approximate birth year) and `case.missing_since`. A subject's

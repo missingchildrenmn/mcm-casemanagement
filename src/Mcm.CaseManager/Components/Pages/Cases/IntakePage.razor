@@ -1,0 +1,147 @@
+@page "/inquiries/{InquiryId:guid}/intake"
+@attribute [Authorize(Roles = McmRoles.Intake)]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<IntakeEdit> IntakePortal
+@inject IDataPortal<CategoryChoiceList> CategoryPortal
+@inject Csla.Blazor.ViewModel<IntakeEdit> vm
+@inject NavigationManager Navigation
+
+@* CASE-1, CASE-2, INQ-6: the intake team's decision on a help request. *@
+
+<PageTitle>Intake · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Intake</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="inquiries/@InquiryId">Back to the inquiry</a>
+}
+else if (vm.Model is null || categories is null)
+{
+    <p>Loading…</p>
+}
+else if (vm.Model is { CaseId: not null, CaseNumber: { Length: > 0 } number })
+{
+    <h1>Case @number opened</h1>
+    <p class="alert alert-success" role="status">
+        The intake is recorded and case <strong>@number</strong> is open. A Director assigns the case workers;
+        until then only Directors can open the case.
+    </p>
+    <a class="btn btn-primary" href="inquiries/@InquiryId">Back to the inquiry</a>
+}
+else
+{
+    var m = vm.Model;
+    <h1>Intake for inquiry @m.InquiryNumber</h1>
+    <p class="text-muted small">
+        About: @(m.AboutName ?? "—")@(m.PoliceCaseNumber is null ? "" : $" · police case {m.PoliceAgency} {m.PoliceCaseNumber}".TrimEnd())
+    </p>
+    <p class="small">The intake team decides together; this records the decision, who recorded it and when.</p>
+
+    <form class="intake-form" @onsubmit="SaveAsync">
+        <ChoiceField Property="vm.GetPropertyInfo(() => m.Decision)" Items="Decisions" EmptyText="Choose…" />
+        <TextField Property="vm.GetPropertyInfo(() => m.Reason)" Rows="3" />
+        @if (m.Decision == IntakeDecisions.Refer)
+        {
+            <TextField Property="vm.GetPropertyInfo(() => m.ReferredTo)" Hint="The agency or organization it was referred to." />
+        }
+        @if (m.Decision == IntakeDecisions.Accept)
+        {
+            var category = vm.GetPropertyInfo(() => m.OpeningCategoryId);
+            <div class="mb-3">
+                <label class="form-label" for="intake-category">Case category</label>
+                <select id="intake-category" class="@(string.IsNullOrEmpty(category.ErrorText) ? "form-select" : "form-select is-invalid")"
+                        value="@(m.OpeningCategoryId ?? Guid.Empty)"
+                        @onchange="e => m.OpeningCategoryId = Guid.TryParse(e.Value as string, out var g) && g != Guid.Empty ? g : null">
+                    <option value="@Guid.Empty">Choose…</option>
+                    @foreach (var c in categories)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </select>
+                @if (categories.Find(m.OpeningCategoryId)?.Definition is { } definition)
+                {
+                    <div class="form-text">@definition</div>
+                }
+                <div class="form-text">The opening category stays as chosen; the current category can change later with a reason.</div>
+                <FieldMessages Property="category" />
+            </div>
+            <DateField Property="vm.GetPropertyInfo(() => m.MissingSince)" Max="@Today" />
+            <DateField Property="vm.GetPropertyInfo(() => m.ReportedOn)" Max="@Today" />
+        }
+        <TextField Property="vm.GetPropertyInfo(() => m.Assessment)" Rows="6"
+                   Hint="The assessment, as on MCM's intake form." />
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">
+                @(saving ? "Saving…" : m.Decision == IntakeDecisions.Accept ? "Accept and open the case" : "Record the decision")
+            </button>
+            <a class="btn btn-link" href="inquiries/@InquiryId">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public Guid InquiryId { get; set; }
+
+    private static readonly IReadOnlyList<(string Value, string Display)> Decisions =
+    [
+        (IntakeDecisions.Accept, "Accept: open a case"),
+        (IntakeDecisions.Decline, "Decline"),
+        (IntakeDecisions.Refer, "Refer elsewhere"),
+    ];
+
+    private static string Today => McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private CategoryChoiceList? categories;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        try
+        {
+            categories = await CategoryPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await IntakePortal.PortalCreateAsync(InquiryId));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (vm.Model?.CaseId is null)
+                Navigation.NavigateTo($"inquiries/{InquiryId}");
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}
