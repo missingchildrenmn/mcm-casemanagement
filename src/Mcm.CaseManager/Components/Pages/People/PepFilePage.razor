@@ -45,6 +45,10 @@ else
                 </li>
             }
         </ul>
+        @if (changeError is not null)
+        {
+            <div class="alert alert-warning">@changeError</div>
+        }
         @if (file.Full)
         {
             @if (closing)
@@ -130,6 +134,7 @@ else
 
     private PepFile? file;
     private string? error;
+    private string? changeError;
     private bool closing;
     private bool busy;
     private string? reason;
@@ -145,6 +150,7 @@ else
         }
         catch (DataPortalException ex)
         {
+            file = null;
             error = UiMessages.For(ex, UiMessages.OpenFailed);
         }
     }
@@ -154,6 +160,7 @@ else
         if (file is null)
             return;
         busy = true;
+        changeError = null;
         try
         {
             _ = await DesignatePortal.PortalExecuteAsync(Id, !file.IsOpen, reason ?? "");
@@ -163,7 +170,7 @@ else
         }
         catch (DataPortalException ex)
         {
-            error = UiMessages.For(ex, "The designation couldn't be changed.");
+            changeError = UiMessages.For(ex, "The designation couldn't be changed.");
         }
         finally
         {

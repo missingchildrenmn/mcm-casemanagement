@@ -162,6 +162,32 @@ public sealed class PepTests
     }
 
     [TestMethod]
+    public async Task APepWhoIsAProtectedSourceIsNamedToTheDirectorsAlone()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var leadA = await TestData.CreateUserAsync("case_worker");
+        var pep = await TestData.CreatePersonAsync("Rory", Unique("Sourcefam"));
+        await CaseWithAsync(pep, leadA);
+        await DesignateAsync(director, pep);
+
+        // A tip from the PEP, saved as a protected source in the same transaction (as the app saves it).
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            var tip = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'tip')
+                INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, caller_person_id)
+                SELECT @number, now(), t.id, t.id, @pep FROM t RETURNING id
+                """, new { number = "T-P-" + Guid.NewGuid().ToString("N")[..12], pep }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.inquiry_tip (inquiry_id, source_protected) VALUES (@tip, true)", new { tip }));
+            await s.CommitAsync();
+        }
+
+        Assert.AreEqual(1, (await PepAlertsAsync(director)).Length);
+        Assert.AreEqual(0, (await PepAlertsAsync(leadA)).Length, "TIP-2: the lead of the PEP's other case isn't told who the source is.");
+    }
+
+    [TestMethod]
     public async Task AnyoneOnACaseCanAskTheDirectors()
     {
         var director = await TestData.CreateUserAsync("director");

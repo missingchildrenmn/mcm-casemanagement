@@ -106,22 +106,21 @@ RETURNS TABLE (case_id uuid, inquiry_id uuid, role text, protected boolean)
 LANGUAGE sql STABLE
 SET search_path = pg_catalog
 AS $$
+    WITH inquiry_parts AS (
+        SELECT i.id AS inquiry_id, 'caller' AS role,
+               EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected) AS protected
+          FROM mcm.inquiry i WHERE i.caller_person_id = p_person
+        UNION ALL
+        SELECT h.inquiry_id, 'subject', false
+          FROM mcm.inquiry_help_request h WHERE h.subject_person_id = p_person
+    )
     SELECT cp.case_id, NULL::uuid, cp.role, false
       FROM mcm.case_participant cp WHERE cp.person_id = p_person
     UNION ALL
-    SELECT NULL::uuid, i.id, CASE WHEN i.caller_person_id = p_person THEN 'caller' ELSE 'subject' END,
-           i.caller_person_id = p_person AND EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected)
-      FROM mcm.inquiry i
-     WHERE i.caller_person_id = p_person
-        OR EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.inquiry_id = i.id AND h.subject_person_id = p_person)
+    SELECT NULL::uuid, x.inquiry_id, x.role, x.protected FROM inquiry_parts x
     UNION ALL
-    SELECT tc.case_id, NULL::uuid, 'tip',
-           NOT EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.inquiry_id = i.id AND h.subject_person_id = p_person)
-           AND EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected)
-      FROM mcm.tip_case tc
-      JOIN mcm.inquiry i ON i.id = tc.inquiry_id
-     WHERE i.caller_person_id = p_person
-        OR EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.inquiry_id = i.id AND h.subject_person_id = p_person)
+    SELECT tc.case_id, NULL::uuid, 'tip', x.protected
+      FROM inquiry_parts x JOIN mcm.tip_case tc ON tc.inquiry_id = x.inquiry_id
 $$;
 
 -- PEP-6, PEP-10: whether p_user is told that p_person is a PEP: anyone with a record role who
@@ -173,6 +172,12 @@ BEGIN
     IF p_person IS NULL OR NOT mcm.is_pep(p_person) THEN
         RETURN;
     END IF;
+    -- Once per person and record in a transaction (a merge moves several rows at once).
+    IF EXISTS (SELECT 1 FROM mcm.pep_link l
+                WHERE l.person_id = p_person AND l.linked_at = now()
+                  AND l.case_id IS NOT DISTINCT FROM p_case AND l.inquiry_id IS NOT DISTINCT FROM p_inquiry) THEN
+        RETURN;
+    END IF;
     INSERT INTO mcm.pep_link (person_id, case_id, inquiry_id) VALUES (p_person, p_case, p_inquiry)
     RETURNING id INTO v_link;
     INSERT INTO mcm.alert (user_id, kind, record_type, record_id)
@@ -199,10 +204,12 @@ SET search_path = pg_catalog
 AS $$
 BEGIN
     IF TG_OP = 'INSERT' OR NEW.person_id IS DISTINCT FROM OLD.person_id THEN
-        -- Only a new link to the case: a merge (PER-6) moving a second part on a case the person
-        -- is already on isn't one. A merge that brings a PEP's duplicate's cases to them is.
+        -- Only a new link to the case: another part the person already had on it (from before
+        -- this transaction; rows stamped now were changed by it) means they were there already.
+        -- A merge (PER-6) that brings a PEP's duplicate's cases to them is a new link.
         IF NOT EXISTS (SELECT 1 FROM mcm.case_participant cp
-                        WHERE cp.case_id = NEW.case_id AND cp.person_id = NEW.person_id AND cp.id <> NEW.id) THEN
+                        WHERE cp.case_id = NEW.case_id AND cp.person_id = NEW.person_id AND cp.id <> NEW.id
+                          AND cp.updated_at < now()) THEN
             PERFORM mcm.pep_linked(NEW.person_id, NEW.case_id, NULL, false);
         END IF;
     END IF;
@@ -226,9 +233,36 @@ BEGIN
     RETURN NULL;
 END
 $$;
-CREATE TRIGGER inquiry_pep_check
+-- Run at commit: an inquiry is saved before its tip details, and whether the caller is a
+-- protected source (TIP-2) is known only then.
+CREATE CONSTRAINT TRIGGER inquiry_pep_check
     AFTER INSERT OR UPDATE OF caller_person_id ON mcm.inquiry
+    DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_pep_check();
+
+-- TIP-2: a source protected later is no longer named to anyone but the Directors: their
+-- earlier alerts about the caller turning up are settled.
+CREATE FUNCTION mcm.inquiry_tip_pep_protect()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF NEW.source_protected AND (TG_OP = 'INSERT' OR NOT OLD.source_protected) THEN
+        UPDATE mcm.alert a SET read_at = now()
+          FROM mcm.pep_link l
+          JOIN mcm.inquiry i ON i.id = NEW.inquiry_id
+         WHERE a.kind = 'pep_linked' AND a.record_type = 'pep_link' AND a.record_id = l.id AND a.read_at IS NULL
+           AND l.person_id = i.caller_person_id
+           AND (l.inquiry_id = NEW.inquiry_id OR l.case_id IN (SELECT tc.case_id FROM mcm.tip_case tc WHERE tc.inquiry_id = NEW.inquiry_id))
+           AND NOT EXISTS (SELECT 1 FROM mcm.app_user_role r WHERE r.user_id = a.user_id AND r.role = 'director');
+    END IF;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER inquiry_tip_pep_protect
+    AFTER INSERT OR UPDATE OF source_protected ON mcm.inquiry_tip
+    FOR EACH ROW EXECUTE FUNCTION mcm.inquiry_tip_pep_protect();
 
 CREATE FUNCTION mcm.inquiry_help_request_pep_check()
 RETURNS trigger
@@ -255,13 +289,16 @@ AS $$
 DECLARE
     r record;
 BEGIN
+    -- Once per person: protected only when being the tip's protected source is their only part.
     FOR r IN
-        SELECT i.caller_person_id AS person,
-               EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected) AS protected
-          FROM mcm.inquiry i WHERE i.id = NEW.inquiry_id AND i.caller_person_id IS NOT NULL
-        UNION
-        SELECT h.subject_person_id, false
-          FROM mcm.inquiry_help_request h WHERE h.inquiry_id = NEW.inquiry_id AND h.subject_person_id IS NOT NULL
+        SELECT x.person, bool_and(x.protected) AS protected
+          FROM (SELECT i.caller_person_id AS person,
+                       EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = i.id AND tp.source_protected) AS protected
+                  FROM mcm.inquiry i WHERE i.id = NEW.inquiry_id AND i.caller_person_id IS NOT NULL
+                UNION ALL
+                SELECT h.subject_person_id, false
+                  FROM mcm.inquiry_help_request h WHERE h.inquiry_id = NEW.inquiry_id AND h.subject_person_id IS NOT NULL) x
+         GROUP BY x.person
     LOOP
         PERFORM mcm.pep_linked(r.person, NEW.case_id, NULL, r.protected);
     END LOOP;

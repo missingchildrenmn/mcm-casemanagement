@@ -503,11 +503,12 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                         THEN (SELECT i.number FROM mcm.inquiry i WHERE i.id = a.record_id)
                         -- A person's name only while the user may see the person.
                         WHEN a.record_type = 'person' AND mcm.can_see_person(@me, a.record_id)
-                        THEN (SELECT concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) FROM mcm.person p WHERE p.id = a.record_id)
+                        THEN (SELECT coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
+                                FROM mcm.person p WHERE p.id = a.record_id)
                         -- PEP-5: the person, where they turned up, and their other cases, while the
                         -- user may see the file.
                         WHEN a.record_type = 'pep_link'
-                        THEN (SELECT concat(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ': ',
+                        THEN (SELECT concat(coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)'), ': ',
                                             coalesce('case ' || c.number, 'inquiry ' || i.number),
                                             (SELECT '; their other cases: ' || string_agg(DISTINCT oc.number, ', ')
                                                FROM mcm.person_links(l.person_id) ol
@@ -518,7 +519,12 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                                 JOIN mcm.person p ON p.id = l.person_id
                                 LEFT JOIN mcm.case_file c ON c.id = l.case_id
                                 LEFT JOIN mcm.inquiry i ON i.id = l.inquiry_id
-                               WHERE l.id = a.record_id AND mcm.can_see_pep_file(@me, l.person_id)) END AS "RecordLabel",
+                               WHERE l.id = a.record_id AND mcm.can_see_pep_file(@me, l.person_id)
+                                 -- TIP-2: a link only a protected source makes is named to the Directors alone.
+                                 AND (mcm.user_has_role(@me, 'director')
+                                      OR EXISTS (SELECT 1 FROM mcm.person_links(l.person_id) pl
+                                                  WHERE NOT pl.protected
+                                                    AND (pl.inquiry_id = l.inquiry_id OR pl.case_id = l.case_id)))) END AS "RecordLabel",
                    CASE WHEN a.record_type = 'person' THEN a.record_id
                         WHEN a.record_type = 'pep_link' THEN (SELECT l.person_id FROM mcm.pep_link l WHERE l.id = a.record_id) END AS "PersonId",
                    a.raised_at AS "RaisedAt", a.read_at AS "ReadAt"
