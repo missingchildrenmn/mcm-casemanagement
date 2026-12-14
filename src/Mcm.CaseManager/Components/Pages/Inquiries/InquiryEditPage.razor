@@ -2,10 +2,13 @@
 @page "/inquiries/{Id:guid}/edit"
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<InquiryEdit> InquiryPortal
+@inject IDataPortal<CaseLookup> CaseLookupPortal
 @inject Csla.Blazor.ViewModel<InquiryEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
 @inject NavigationManager Navigation
+@implements IDisposable
 
 <PageTitle>@(Id is null ? "New inquiry" : "Edit inquiry") · MCM Case Manager</PageTitle>
 
@@ -78,6 +81,7 @@ else
                                    Hint="If the caller has it: it identifies a case reliably." />
                         <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.PoliceAgency)" />
                     </div>
+                    @MatchPanel
                 </fieldset>
 
                 <TextField Property="vm.GetPropertyInfo(() => q.Description)" Rows="6"
@@ -97,6 +101,7 @@ else
                 <PersonPicker Label="The missing person (subject)" SelectedId="h.SubjectPersonId" SelectedName="@h.SubjectPersonName"
                               Disabled="!vm.GetPropertyInfo(() => h.LastContact, HelpKey).CanWrite"
                               OnChosen="c => h.SetSubject(c.Id, c.Name)" />
+                @MatchPanel
                 <div class="row g-3">
                     <TextField Class="col-md-8" Property="vm.GetPropertyInfo(() => h.LastContact, HelpKey)" Rows="2" />
                     <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => h.LastContactSource, HelpKey)" Items="InquiryValues.Sources"
@@ -173,22 +178,68 @@ else
 
     private LookupList? types;
     private LookupList? users;
+    private CaseLookup? matches;
+    private string? matchError;
+    private (string Name, string Reference) matchedFor = (string.Empty, string.Empty);
+    private CancellationTokenSource? matchDelay;
+
+    /// <summary>INQ-11: existing cases that match the name or the police case number.</summary>
+    private RenderFragment MatchPanel => @<text>
+        @if (matchError is not null)
+        {
+            <div class="alert alert-warning mt-3 mb-0">@matchError</div>
+        }
+        else if (matches is { Count: > 0 })
+        {
+            <aside class="case-match alert alert-info mt-3 mb-0" aria-live="polite">
+                <div class="fw-semibold mb-1">
+                    @(vm.Model?.TypeCode == InquiryValues.TypeTip
+                        ? "This tip may be about an existing case. Pass it to the case's tip contact shown here."
+                        : "This person may already have a case. Contact its lead contact before starting a new intake.")
+                </div>
+                <CaseLookupResults Results="matches" />
+            </aside>
+        }
+    </text>;
     private string activeTab = "main";
     private string? loadError;
     private string? saveError;
     private bool saving;
 
+    private bool disposed;
+
     protected override void OnInitialized()
     {
-        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
-        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
-        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelPropertyChanged += OnModelPropertyChanged;
+        vm.ModelChildChanged += OnModelChildChanged;
+        vm.PropertyChanged += OnViewModelChanged;
     }
+
+    private async void OnModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InquiryEdit.AboutName) or nameof(InquiryEdit.PoliceCaseNumber))
+            MatchCasesSoon();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Choosing the help request's subject sets its id (the name is loaded with it).
+    private async void OnModelChildChanged(object? sender, Csla.Core.ChildChangedEventArgs e)
+    {
+        if (e.PropertyChangedArgs?.PropertyName is nameof(HelpRequestEdit.SubjectPersonId) or nameof(HelpRequestEdit.SubjectPersonName))
+            MatchCasesSoon();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        => await InvokeAsync(StateHasChanged);
 
     protected override async Task OnParametersSetAsync()
     {
         loadError = null;
         activeTab = "main";
+        matches = null;
+        matchError = null;
+        matchedFor = (string.Empty, string.Empty);
         try
         {
             types = await LookupPortal.PortalFetchAsync(LookupKind.InquiryTypes);
@@ -209,6 +260,82 @@ else
 
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        else
+            await MatchCasesAsync();
+    }
+
+    /// <summary>
+    /// The fields update as each key is typed: look up once typing pauses, so one entered value
+    /// is one lookup (and one access-log entry), not one per keystroke.
+    /// </summary>
+    private void MatchCasesSoon()
+    {
+        if (disposed)
+            return;
+        // The earlier wait is cancelled, not disposed: its own continuation may still read it.
+        matchDelay?.Cancel();
+        var delay = matchDelay = new CancellationTokenSource();
+        var token = delay.Token;
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await Task.Delay(800, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (disposed)
+                return;
+            await MatchCasesAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        matchDelay?.Cancel();
+        vm.ModelPropertyChanged -= OnModelPropertyChanged;
+        vm.ModelChildChanged -= OnModelChildChanged;
+        vm.PropertyChanged -= OnViewModelChanged;
+    }
+
+    /// <summary>
+    /// INQ-11: looks up existing cases as soon as a name (who it is about, or the help request's
+    /// subject) or a police case number is entered; each lookup is recorded (CASE-11).
+    /// </summary>
+    private async Task MatchCasesAsync()
+    {
+        var model = vm.Model;
+        if (model is null)
+            return;
+        // A subject chosen from a person record is the more reliable name; else the name as given.
+        var name = !string.IsNullOrWhiteSpace(model.HelpRequest.SubjectPersonName) ? model.HelpRequest.SubjectPersonName.Trim()
+            : model.AboutName?.Trim() ?? string.Empty;
+        var reference = model.PoliceCaseNumber?.Trim() ?? string.Empty;
+        if ((name, reference) == matchedFor)
+            return;
+        matchedFor = (name, reference);
+        matchError = null;
+        if (name.Length == 0 && reference.Length == 0)
+        {
+            matches = null;
+            return;
+        }
+        try
+        {
+            var found = await CaseLookupPortal.PortalFetchAsync(name, reference, true);
+            // Typed on while this ran: the later lookup shows instead.
+            if (matchedFor == (name, reference))
+                matches = found;
+        }
+        catch (DataPortalException ex)
+        {
+            matches = null;
+            matchError = UiMessages.For(ex, "Existing cases couldn't be checked. Use Case lookup by hand.");
+        }
     }
 
     /// <summary>The tab that belongs to the inquiry's type.</summary>

@@ -184,6 +184,9 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
 
     public partial long Version { get; private set; }
 
+    /// <summary>The user is the case's lead contact or a Director, so may choose its tip contacts (CASE-31).</summary>
+    public partial bool CanChooseTipContacts { get; private set; }
+
     /// <summary>Whether adult or minor may be set by hand: an existing subject whose age can't be worked out.</summary>
     public bool CanSetAgeGroup => !IsNew && Role == ParticipantRoles.Subject && WorkedOutAgeGroup is null;
 
@@ -195,6 +198,7 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
         BusinessRules.AddRule(new DateNotBefore(ToOnProperty, FromOnProperty, "The end date can't be before the start date."));
         BusinessRules.AddRule(new Dependency(FromOnProperty, ToOnProperty));
         BusinessRules.AddRule(new LawEnforcementIsTipContact(RoleProperty, IsTipContactProperty));
+        BusinessRules.AddRule(new MayChooseTipContacts(IsTipContactProperty, CanChooseTipContactsProperty));
         BusinessRules.AddRule(new HandSetAgeGroup(AgeGroupProperty, RoleProperty, WorkedOutAgeGroupProperty));
         BusinessRules.AddRule(new ReasonForAgeGroup(AgeGroupReasonProperty, AgeGroupProperty));
         BusinessRules.AddRule(new Dependency(RoleProperty, AgeGroupProperty));
@@ -211,9 +215,10 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
     }
 
     [Create]
-    private async Task Create(Guid caseId)
+    private async Task Create(Guid caseId, [Inject] ICaseParticipantDal dal)
     {
         LoadProperty(CaseIdProperty, caseId);
+        LoadProperty(CanChooseTipContactsProperty, await dal.CanChooseTipContactsAsync(caseId));
         LoadProperty(PersonNameProperty, null);
         LoadProperty(NotesProperty, null);
         LoadProperty(AgeGroupReasonProperty, null);
@@ -249,6 +254,7 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
         LoadProperty(AgeGroupReasonProperty, handSet is null ? null : data.AgeGroupReason);
         LoadProperty(WorkedOutAgeGroupProperty, workedOut);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(CanChooseTipContactsProperty, await dal.CanChooseTipContactsAsync(data.CaseId));
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [data.PersonId], CaseId: data.CaseId,
             Detail: "case participant"));
         await session.CommitAsync();
@@ -276,6 +282,22 @@ public partial class CaseParticipantEdit : BusinessBase<CaseParticipantEdit>
             CaseDates.ToDate(ReadProperty(FromOnProperty)), CaseDates.ToDate(ReadProperty(ToOnProperty)),
             ReadProperty(NotesProperty), ReadProperty(IsTipContactProperty),
             handSet ? group : null, handSet ? ReadProperty(AgeGroupReasonProperty) : null, ReadProperty(VersionProperty));
+    }
+
+    /// <summary>Only the lead contact or a Director sets the tip-contact box by hand (CASE-31); checked again on save.</summary>
+    private sealed class MayChooseTipContacts : AuthorizationRule
+    {
+        private readonly Csla.Core.IPropertyInfo _can;
+
+        public MayChooseTipContacts(Csla.Core.IPropertyInfo tipContact, Csla.Core.IPropertyInfo can)
+            : base(AuthorizationActions.WriteProperty, tipContact)
+        {
+            _can = can;
+            CacheResult = false;
+        }
+
+        protected override void Execute(IAuthorizationContext context)
+            => context.HasPermission = context.Target is not null && ReadProperty(context.Target, _can) is true;
     }
 
     /// <summary>A law-enforcement contact is a tip contact by default (CASE-31); it can be turned off.</summary>

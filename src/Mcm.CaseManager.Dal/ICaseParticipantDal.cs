@@ -18,6 +18,12 @@ public interface ICaseParticipantDal
 
     Task RemoveAsync(Guid caseId, Guid participantId, CancellationToken ct = default);
 
+    /// <summary>
+    /// The user may choose the case's tip contacts (CASE-31): they are its lead contact or a
+    /// Director, and may edit it. Others get the default (a law-enforcement contact is one).
+    /// </summary>
+    Task<bool> CanChooseTipContactsAsync(Guid caseId, CancellationToken ct = default);
+
     Task<IReadOnlyList<ExternalReferenceData>> ListReferencesAsync(Guid caseId, CancellationToken ct = default);
 
     Task<ExternalReferenceData?> GetReferenceAsync(Guid caseId, Guid referenceId, CancellationToken ct = default);

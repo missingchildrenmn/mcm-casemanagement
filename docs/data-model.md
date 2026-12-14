@@ -470,7 +470,8 @@ one under it now).
 
 **case_participant**: case, person, role on the case (subject, reporting party,
 parent/guardian, relative, friend, law-enforcement contact, other), from/to dates, notes, tip
-contact (yes/no; defaults to yes for the law-enforcement contact role, CASE-31).
+contact (yes/no; defaults to yes for the law-enforcement contact role, CASE-31; only the case's lead
+contact or a Director may set it otherwise, and a tip contact is law enforcement or a professional).
 This is MCM's "Contact-Case Role" table. Following CiviCase's lesson, a role on a case lives
 here, while a standing relationship between people lives in `person_relationship`.
 
