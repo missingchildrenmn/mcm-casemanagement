@@ -111,6 +111,34 @@ public sealed class PepConsolidatedTests
         CollectionAssert.Contains(logged[0].Ids, pep);
         CollectionAssert.Contains(logged[0].Ids, findingId);
         CollectionAssert.DoesNotContain(logged[0].Ids, participationId, "Only what the chosen sections print.");
+
+        // Records, notes and highlights: what the printout shows is what the entry names.
+        Guid recordId, noteId;
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            recordId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.pep_record (person_id, kind, description, matched_on, match_confidence, source, recorded_by)
+                VALUES (@pep, 'other', 'Synthetic: an outside record.', ARRAY['name'], 'likely', 'other', @exporter) RETURNING id
+                """, new { pep, exporter }));
+            noteId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.pep_note (person_id, title, body, written_by) VALUES (@pep, 'Synthetic note', 'Synthetic body', @exporter) RETURNING id
+                """, new { pep, exporter }));
+            await s.CommitAsync();
+        }
+        await using (var host = HostFor(await SignInAsync(exporter)))
+        {
+            _ = await host.GetDataPortal<PepHighlightCommand>().PortalExecuteAsync(pep, PepItemKinds.Participation, participationId, (string?)null);
+            var file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep, "notes,records,highlights");
+            Assert.AreEqual(recordId, file.PrintRecords!.Single().Id);
+            Assert.AreEqual(noteId, file.PrintNotes!.Single().Id);
+            Assert.IsTrue(string.IsNullOrEmpty(file.PrintSummary), "Not chosen.");
+        }
+        var second = await conn.QueryFirstAsync<(string Detail, Guid[] Ids)>(
+            "SELECT detail, record_ids FROM audit.access_log WHERE user_id = @exporter AND action = 'export' AND record_type = 'pep_file' ORDER BY at DESC",
+            new { exporter });
+        Assert.AreEqual("consolidated print: highlights,records,notes", second.Detail);
+        CollectionAssert.IsSubsetOf(new[] { pep, participationId, recordId, noteId }, second.Ids);
+        CollectionAssert.DoesNotContain(second.Ids, findingId, "A finding that isn't highlighted isn't printed.");
     }
 
     [TestMethod]

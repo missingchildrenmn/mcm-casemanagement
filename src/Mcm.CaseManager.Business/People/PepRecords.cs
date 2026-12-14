@@ -153,6 +153,18 @@ public partial class PepRecordList : ReadOnlyListBase<PepRecordList, PepRecordIn
                 Detail: "pep file"));
         await session.CommitAsync();
     }
+
+    /// <summary>Rows already read and logged by the parent (the printable file, PEP-15).</summary>
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<PepRecordData> rows, [Inject] IChildDataPortal<PepRecordInfo> childPortal)
+    {
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
 }
 
 /// <summary>Records or corrects an outside record (PEP-3, PEP-4). Directors only.</summary>

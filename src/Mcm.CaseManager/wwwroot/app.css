@@ -618,6 +618,12 @@ h1:focus {
         padding: 0 !important;
     }
 
+    /* A flex column can stop a long printout after its first page in some browsers. */
+    body:has(.pep-print-frame) .page {
+        display: block;
+        min-height: 0;
+    }
+
     .pep-print-frame > thead {
         display: table-header-group;
     }

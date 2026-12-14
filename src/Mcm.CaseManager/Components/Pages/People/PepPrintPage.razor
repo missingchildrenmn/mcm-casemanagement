@@ -5,9 +5,6 @@
 @using Mcm.CaseManager.Business.Cases
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<PepConsolidatedFile> FilePortal
-@inject IDataPortal<PepSummaryEdit> SummaryPortal
-@inject IDataPortal<PepRecordList> RecordsPortal
-@inject IDataPortal<PepNoteList> NotesPortal
 @inject IJSRuntime JS
 
 @* PEP-15: the consolidated file to print or save as a PDF, with the sections the Director chose,
@@ -57,17 +54,13 @@ else
                 @switch (key)
                 {
                     case PepPrintSections.Summary:
-                        if (summary is null)
-                        {
-                            <p class="text-muted">The summary couldn't be loaded.</p>
-                        }
-                        else if (string.IsNullOrEmpty(summary.Summary))
+                        if (string.IsNullOrEmpty(file.PrintSummary))
                         {
                             <p class="text-muted">None.</p>
                         }
                         else
                         {
-                            <div class="person-notes">@summary.Summary</div>
+                            <div class="person-notes">@file.PrintSummary</div>
                         }
                         break;
                     case PepPrintSections.Highlights:
@@ -102,11 +95,7 @@ else
                         </ul>
                         break;
                     case PepPrintSections.Records:
-                        if (records is null)
-                        {
-                            <p class="text-muted">The outside records couldn't be loaded.</p>
-                        }
-                        else if (records.Count == 0)
+                        if (file.PrintRecords is not { Count: > 0 } records)
                         {
                             <p class="text-muted">None.</p>
                         }
@@ -128,11 +117,7 @@ else
                         }
                         break;
                     case PepPrintSections.Notes:
-                        if (notes is null)
-                        {
-                            <p class="text-muted">The notes couldn't be loaded.</p>
-                        }
-                        else if (notes.Count == 0)
+                        if (file.PrintNotes is not { Count: > 0 } notes)
                         {
                             <p class="text-muted">None.</p>
                         }
@@ -192,9 +177,6 @@ else
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     private PepConsolidatedFile? file;
-    private PepSummaryEdit? summary;
-    private PepRecordList? records;
-    private PepNoteList? notes;
     private IReadOnlyList<string> sections = [];
     private string? error;
     private string printedAt = "";
@@ -208,9 +190,6 @@ else
             return;
         loaded = (Id, Sections);
         error = null;
-        summary = null;
-        records = null;
-        notes = null;
         sections = PepPrintSections.Parse(Sections);
         try
         {
@@ -237,24 +216,6 @@ else
         }
         printedAt = AccessText.When(DateTime.UtcNow);
         printedBy = AuthenticationState is null ? "" : (await AuthenticationState).User.Identity?.Name ?? "";
-        if (sections.Contains(PepPrintSections.Summary))
-            summary = await TryAsync(() => SummaryPortal.PortalFetchAsync(Id));
-        if (sections.Contains(PepPrintSections.Records))
-            records = await TryAsync(() => RecordsPortal.PortalFetchAsync(Id));
-        if (sections.Contains(PepPrintSections.Notes))
-            notes = await TryAsync(() => NotesPortal.PortalFetchAsync(Id));
-    }
-
-    private static async Task<T?> TryAsync<T>(Func<Task<T>> fetch) where T : class
-    {
-        try
-        {
-            return await fetch();
-        }
-        catch (DataPortalException)
-        {
-            return null;
-        }
     }
 
     private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
