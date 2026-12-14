@@ -150,9 +150,33 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
         => BusinessRules.AddRule(typeof(PepConsolidatedFile), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
 
     [Fetch]
-    private async Task Fetch(Guid personId, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+    private Task Fetch(Guid personId, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal,
         [Inject] IChildDataPortal<PepLostHighlightList> lostPortal)
+        => LoadAsync(personId, null, dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
+
+    /// <summary>
+    /// PEP-15: the file for printing, with the sections chosen (<see cref="PepPrintSections"/>);
+    /// logged as an export (AUD-2), and like every export of identifiable data it needs the
+    /// Export permission (ADM-3).
+    /// </summary>
+    [Fetch]
+    private async Task Fetch(Guid personId, string printSections, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit,
+        [Inject] IDalSessionFactory sessions, [Inject] ApplicationContext applicationContext,
+        [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal,
+        [Inject] IChildDataPortal<PepLostHighlightList> lostPortal)
+    {
+        if (!McmPermissions.Has(applicationContext.Principal, McmPermissions.Export))
+            throw new Csla.Security.SecurityException("Printing the file needs the Export permission.");
+        var sections = PepPrintSections.Parse(printSections);
+        if (sections.Count == 0)
+            throw new ChangeRefusedException("Choose at least one section to print.");
+        await LoadAsync(personId, sections, dal, audit, sessions, itemsPortal, identityPortal, lostPortal);
+    }
+
+    private async Task LoadAsync(Guid personId, IReadOnlyList<string>? printSections, IPepConsolidatedDal dal, IAuditDal audit,
+        IDalSessionFactory sessions, IChildDataPortal<PepItemList> itemsPortal, IChildDataPortal<PepIdentityList> identityPortal,
+        IChildDataPortal<PepLostHighlightList> lostPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(personId);
@@ -170,13 +194,15 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
         LoadProperty(IdentityProperty, await identityPortal.FetchChildAsync(data.Identity));
         LoadProperty(LostHighlightsProperty, await lostPortal.FetchChildAsync(data.LostHighlights));
         // PEP-9, AUD-9: logged against the person, every item and every case and inquiry it draws
-        // from, so the view shows in each of their access reports.
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_file",
-            RecordIds: [data.PersonId, .. data.Items.Select(i => i.Id),
-                .. data.Items.Where(i => i.CaseId is not null).Select(i => i.CaseId!.Value),
-                .. data.Items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value),
-                .. data.LostHighlights.Select(l => l.HighlightId)],
-            Detail: "consolidated"));
+        // from, so the view shows in each of their access reports. A print is an export, naming
+        // the sections printed (the items logged are those the sections can show).
+        var items = printSections is null ? data.Items : data.Items.Where(i => PepPrintSections.Shows(printSections, i)).ToList();
+        await audit.WriteAccessAsync(new AccessLogEntry(printSections is null ? AccessAction.View : AccessAction.Export, RecordType: "pep_file",
+            RecordIds: [data.PersonId, .. items.Select(i => i.Id),
+                .. items.Where(i => i.CaseId is not null).Select(i => i.CaseId!.Value),
+                .. items.Where(i => i.InquiryId is not null).Select(i => i.InquiryId!.Value),
+                .. printSections is null ? data.LostHighlights.Select(l => l.HighlightId) : []],
+            Detail: printSections is null ? "consolidated" : "consolidated print: " + string.Join(",", printSections)));
         await session.CommitAsync();
     }
 }

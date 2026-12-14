@@ -76,6 +76,41 @@ public sealed class PepConsolidatedTests
     }
 
     [TestMethod]
+    public async Task PrintingTheFileNeedsExportAndIsLoggedWithItsSections()
+    {
+        var (director, _, pep) = await DesignatedAsync();
+        // PEP-15, ADM-3: a Director without the Export permission can't print.
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep, "summary,background_finding"));
+            Assert.IsInstanceOfType<Csla.Security.SecurityException>(ex.BusinessException);
+        }
+
+        var exporter = await TestData.CreateUserAsync("director", "export");
+        await using (var host = HostFor(await SignInAsync(exporter)))
+        {
+            var refused = await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep, "nonsense"));
+            Assert.IsInstanceOfType<ChangeRefusedException>(refused.BusinessException, "No known section: nothing to print.");
+            var file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep, "background_finding, summary,unknown");
+            Assert.AreEqual(1, file.Items.Count(i => i.Kind == PepItemKinds.Finding));
+        }
+
+        await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        var logged = (await conn.QueryAsync<(string Detail, Guid[] Ids)>(
+            "SELECT detail, record_ids FROM audit.access_log WHERE user_id = @exporter AND action = 'export' AND record_type = 'pep_file'",
+            new { exporter })).ToList();
+        Assert.AreEqual(1, logged.Count, "AUD-2: the print is an export.");
+        Assert.AreEqual("consolidated print: summary,background_finding", logged[0].Detail, "The sections, in printing order.");
+        var findingId = await conn.ExecuteScalarAsync<Guid>("SELECT f.id FROM mcm.background_finding f JOIN mcm.case_participant p ON p.id = f.case_participant_id WHERE p.person_id = @pep", new { pep });
+        var participationId = await conn.ExecuteScalarAsync<Guid>("SELECT id FROM mcm.case_participant WHERE person_id = @pep", new { pep });
+        CollectionAssert.Contains(logged[0].Ids, pep);
+        CollectionAssert.Contains(logged[0].Ids, findingId);
+        CollectionAssert.DoesNotContain(logged[0].Ids, participationId, "Only what the chosen sections print.");
+    }
+
+    [TestMethod]
     public async Task AHighlightOnAnItemADirectorCantSeeIsHiddenFromThem()
     {
         var (director, _, pep) = await DesignatedAsync();

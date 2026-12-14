@@ -592,3 +592,52 @@ h1:focus {
     height: 12rem;
 }
 
+/* PEP-15: the printable PEP file. The confidential lines repeat on every printed page. */
+.print-confidential {
+    display: none;
+}
+
+@media print {
+    @page {
+        margin: 22mm 15mm;
+    }
+
+    .app-header,
+    .app-nav,
+    nav,
+    .no-print,
+    #blazor-error-ui {
+        display: none !important;
+    }
+
+    .print-confidential {
+        display: block;
+        position: fixed;
+        left: 0;
+        right: 0;
+        font-size: 9pt;
+        font-weight: 600;
+        text-align: center;
+        color: #000;
+    }
+
+    .print-confidential-top {
+        top: -14mm;
+    }
+
+    .print-confidential-bottom {
+        bottom: -14mm;
+    }
+
+    .pep-print-section {
+        break-inside: auto;
+    }
+
+    .pep-print h2 {
+        break-after: avoid;
+    }
+
+    main.content {
+        padding: 0 !important;
+    }
+}

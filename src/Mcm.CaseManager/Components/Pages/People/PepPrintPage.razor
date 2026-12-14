@@ -1,0 +1,266 @@
+@page "/people/{Id:guid}/pep/print"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using System.Globalization
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Business.Cases
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<PepConsolidatedFile> FilePortal
+@inject IDataPortal<PepSummaryEdit> SummaryPortal
+@inject IDataPortal<PepRecordList> RecordsPortal
+@inject IDataPortal<PepNoteList> NotesPortal
+@inject IJSRuntime JS
+
+@* PEP-15: the consolidated file to print or save as a PDF, with the sections the Director chose,
+   marked confidential on every printed page. Logged as an export (AUD-2); needs the Export
+   permission (ADM-3). *@
+
+<PageTitle>Confidential: PEP file · MCM Case Manager</PageTitle>
+
+@if (error is not null)
+{
+    <h1>Printable PEP file</h1>
+    <div class="alert alert-warning">@error</div>
+    <a href="people/@Id/pep/consolidated">Back to the consolidated file</a>
+}
+else if (file is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    @* Repeated at the top and bottom of every printed page. *@
+    <div class="print-confidential print-confidential-top" aria-hidden="true">CONFIDENTIAL · Missing Children Minnesota · PEP file: @file.Name</div>
+    <div class="print-confidential print-confidential-bottom" aria-hidden="true">CONFIDENTIAL · Printed @printedAt by @printedBy · Not to be shared outside MCM</div>
+
+    <div class="no-print d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button type="button" class="btn btn-primary btn-sm pep-print-button" @onclick="PrintAsync">Print or save as PDF</button>
+        <a class="btn btn-link btn-sm" href="people/@Id/pep/consolidated">Back to the consolidated file</a>
+        <span class="small text-muted">Every page is marked confidential. This printout was recorded in the access log.</span>
+    </div>
+
+    <article class="pep-print">
+        <div class="alert alert-dark py-2 mb-3 pep-print-confidential" role="note">
+            <strong>CONFIDENTIAL.</strong> For Missing Children Minnesota's Directors. Being a previously encountered person says nothing about guilt.
+        </div>
+        <h1 class="h3 mb-1">PEP file: @file.Name</h1>
+        <p class="small text-muted">
+            @(file.BirthDate is { } b ? $"Born {b.ToString("M/d/yyyy", CultureInfo.InvariantCulture)} · " : file.BirthYear is { } y ? $"Born about {y} · " : "")
+            Printed @printedAt by @printedBy. Sections: @string.Join(", ", PepPrintSections.All.Where(s => sections.Contains(s.Key)).Select(s => s.Heading.ToLowerInvariant())).
+        </p>
+
+        @foreach (var (key, heading) in PepPrintSections.All.Where(s => sections.Contains(s.Key)))
+        {
+            <section class="mb-4 pep-print-section pep-print-@key">
+                <h2 class="h5">@heading</h2>
+                @switch (key)
+                {
+                    case PepPrintSections.Summary:
+                        if (summary is null)
+                        {
+                            <p class="text-muted">The summary couldn't be loaded.</p>
+                        }
+                        else if (string.IsNullOrEmpty(summary.Summary))
+                        {
+                            <p class="text-muted">None.</p>
+                        }
+                        else
+                        {
+                            <div class="person-notes">@summary.Summary</div>
+                        }
+                        break;
+                    case PepPrintSections.Highlights:
+                        var highlights = file.Items.Where(i => i.IsHighlight).ToList();
+                        if (highlights.Count == 0)
+                        {
+                            <p class="text-muted">None.</p>
+                        }
+                        else
+                        {
+                            <ul>
+                                @foreach (var i in highlights)
+                                {
+                                    <li>
+                                        @Item(i)
+                                        @if (i.HighlightComment is not null)
+                                        {
+                                            <div class="small fst-italic person-notes">@i.HighlightComment</div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        break;
+                    case PepPrintSections.Identity:
+                        <p class="mb-1">@file.Name@(file.Identity.Any(x => x.Section == "name") ? "; also known as " + string.Join("; ", file.Identity.Where(x => x.Section == "name").Select(x => x.Value)) : "")</p>
+                        <ul>
+                            @foreach (var x in file.Identity.Where(x => x.Section != "name"))
+                            {
+                                <li>@(x.Section == "vehicle" ? x.Kind : ContactKind(x.Kind)): @x.Value@(x.Note is null ? "" : $" ({x.Note})")</li>
+                            }
+                        </ul>
+                        break;
+                    case PepPrintSections.Records:
+                        if (records is null)
+                        {
+                            <p class="text-muted">The outside records couldn't be loaded.</p>
+                        }
+                        else if (records.Count == 0)
+                        {
+                            <p class="text-muted">None.</p>
+                        }
+                        else
+                        {
+                            <ul>
+                                @foreach (var r in records)
+                                {
+                                    <li class="mb-2">
+                                        <strong>@PepRecordText.Kind(r.Kind)</strong>@(r.LegalStatus is null ? "" : $" ({PepRecordText.LegalStatus(r.LegalStatus)})")
+                                        @(r.MatchConfidence != "confirmed" ? $" · {FindingText.ConfidenceShort(r.MatchConfidence)}" : "")
+                                        <div class="small">
+                                            @(r.RecordDate is { } d ? d.ToString("M/d/yyyy", CultureInfo.InvariantCulture) : "date unknown")@(r.Jurisdiction is null ? "" : $" · {r.Jurisdiction}")@(r.RecordNumber is null ? "" : $" · {r.RecordNumber}") · @PepRecordText.Source(r.Source)
+                                        </div>
+                                        <div class="person-notes">@r.Description</div>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        break;
+                    case PepPrintSections.Notes:
+                        if (notes is null)
+                        {
+                            <p class="text-muted">The notes couldn't be loaded.</p>
+                        }
+                        else if (notes.Count == 0)
+                        {
+                            <p class="text-muted">None.</p>
+                        }
+                        else
+                        {
+                            <ul>
+                                @foreach (var n in notes)
+                                {
+                                    <li class="mb-2">
+                                        <strong>@n.Title</strong>
+                                        <span class="small"> · @AccessText.When(n.WrittenAt)@(n.WrittenBy is null ? "" : $" · {n.WrittenBy}")@(n.FileCount > 0 ? $" · {n.FileCount} file{(n.FileCount == 1 ? "" : "s")} (not printed)" : "")</span>
+                                        @if (n.Body is not null)
+                                        {
+                                            <div class="person-notes">@n.Body</div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        break;
+                    default:
+                        var items = file.Items.Where(i => i.Kind == key).ToList();
+                        if (items.Count == 0)
+                        {
+                            <p class="text-muted">None.</p>
+                        }
+                        else
+                        {
+                            <ul>
+                                @foreach (var i in items)
+                                {
+                                    <li class="mb-2">
+                                        @Item(i)
+                                        @if (i.Detail is not null && i.Kind is not (PepItemKinds.Inquiry or PepItemKinds.Activity))
+                                        {
+                                            <div class="small person-notes">@i.Detail</div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        break;
+                }
+            </section>
+        }
+    </article>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    /// <summary>The sections, comma-separated (<see cref="PepPrintSections"/>).</summary>
+    [SupplyParameterFromQuery(Name = "sections")] public string? Sections { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private PepConsolidatedFile? file;
+    private PepSummaryEdit? summary;
+    private PepRecordList? records;
+    private PepNoteList? notes;
+    private IReadOnlyList<string> sections = [];
+    private string? error;
+    private string printedAt = "";
+    private string printedBy = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        sections = PepPrintSections.Parse(Sections);
+        try
+        {
+            // The export is checked and logged here, before anything else is read.
+            file = await FilePortal.PortalFetchAsync(Id, string.Join(",", sections));
+        }
+        catch (DataPortalException ex)
+        {
+            file = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        catch (Csla.Security.SecurityException)
+        {
+            file = null;
+            error = "Printing the file needs the Export permission. Ask the Administrator.";
+            return;
+        }
+        printedAt = AccessText.When(DateTime.UtcNow);
+        printedBy = AuthenticationState is null ? "" : (await AuthenticationState).User.Identity?.Name ?? "";
+        if (sections.Contains(PepPrintSections.Summary))
+            summary = await TryAsync(() => SummaryPortal.PortalFetchAsync(Id));
+        if (sections.Contains(PepPrintSections.Records))
+            records = await TryAsync(() => RecordsPortal.PortalFetchAsync(Id));
+        if (sections.Contains(PepPrintSections.Notes))
+            notes = await TryAsync(() => NotesPortal.PortalFetchAsync(Id));
+    }
+
+    private static async Task<T?> TryAsync<T>(Func<Task<T>> fetch) where T : class
+    {
+        try
+        {
+            return await fetch();
+        }
+        catch (DataPortalException)
+        {
+            return null;
+        }
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+
+    private static string ContactKind(string kind) => kind switch
+    {
+        "phone" => "Phone",
+        "email" => "Email",
+        "address" => "Address",
+        "social" => "Social",
+        _ => "Other",
+    };
+
+    private static string When(DateTime? at) => at is { } a ? AccessText.When(a) : "date unknown";
+
+    private static string Roles(string? roles) => string.Join(", ", (roles ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+    private static RenderFragment Item(PepItemInfo i) => i.Kind switch
+    {
+        PepItemKinds.Participation => @<span>Case @i.CaseNumber · @ParticipantRoles.DisplayName(i.Title)</span>,
+        PepItemKinds.Finding => @<span>@FindingText.RecordType(i.Title) · case @i.CaseNumber@(i.Unconfirmed ? " · possible match" : "")</span>,
+        PepItemKinds.Inquiry => @<span>Inquiry @i.InquiryNumber · @i.Title · @When(i.At) · as @Roles(i.Detail)</span>,
+        PepItemKinds.Activity => @<span>@i.Title · @When(i.At) · as @i.Detail · @(i.CaseId is not null ? $"case {i.CaseNumber}" : $"inquiry {i.InquiryNumber}")</span>,
+        PepItemKinds.Document => @<span>Document: @i.Title@(i.CaseNumber is null ? "" : $" · case {i.CaseNumber}")</span>,
+        _ => @<span>@i.Title</span>,
+    };
+}

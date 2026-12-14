@@ -748,8 +748,11 @@ they were the caller or subject, activities where they were the interpreter or a
 (activity participants are free text, so not otherwise linked), documents linked to them or to
 their findings, aliases, contact methods and `person_vehicle`, plus all PEP items, summary and
 highlights. `person_relationship` joins it when relationships are built (stage 11). Each view is
-logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15) is rendered from the same
-query on the server and logged as an export.
+logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15, stage 10d) is rendered from the same
+query on the server (`/people/{id}/pep/print?sections=...`), with the sections the Director chose and
+"CONFIDENTIAL" at the top and bottom of every printed page; the browser prints it or saves it as a
+PDF, so no PDF library is needed. It needs the Export permission as well (ADM-3) and is logged as an
+export naming the sections and the items they print.
 
 The **PEP reports** (PEP-8, stage 10d): the file shows each linked case's opened and closed dates,
 and a combined timeline (designations, cases opening, closing and reopening, inquiries, dated
