@@ -71,8 +71,22 @@ public partial class TipCases : ReadOnlyBase<TipCases>
         => BusinessRules.AddRule(typeof(TipCases), new IsInRole(AuthorizationActions.GetObject, McmRoles.RecordRoles));
 
     [Fetch]
-    private async Task Fetch(Guid tipId, [Inject] ITipCaseDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+    private Task Fetch(Guid tipId, [Inject] ITipCaseDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<TipCaseList> listPortal)
+        => FetchAsync(tipId, idsOnly: false, dal, audit, sessions, listPortal);
+
+    /// <summary>
+    /// Only which cases the tip is attached to, by id, with no number or other detail: the edit
+    /// form marks the cases its own (logged) lookup found. Nothing more is shown, so nothing more
+    /// is logged.
+    /// </summary>
+    [Fetch]
+    private Task Fetch(Guid tipId, bool idsOnly, [Inject] ITipCaseDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<TipCaseList> listPortal)
+        => FetchAsync(tipId, idsOnly, dal, audit, sessions, listPortal);
+
+    private async Task FetchAsync(Guid tipId, bool idsOnly, ITipCaseDal dal, IAuditDal audit, IDalSessionFactory sessions,
+        IChildDataPortal<TipCaseList> listPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(tipId);
@@ -85,12 +99,19 @@ public partial class TipCases : ReadOnlyBase<TipCases>
         }
         LoadProperty(TipIdProperty, tipId);
         LoadProperty(InWindowProperty, data.InWindow);
+        if (idsOnly)
+        {
+            LoadProperty(CasesProperty, await listPortal.FetchChildAsync(
+                (IReadOnlyList<TipCaseData>)[.. data.Cases.Select(c => c with { Number = string.Empty, AttachedByName = null })]));
+            await session.CommitAsync();
+            return;
+        }
         LoadProperty(CasesProperty, await listPortal.FetchChildAsync(data.Cases));
         LoadProperty(OtherCasesProperty, data.OtherCases);
-        // Numbers of cases the user can't open, shown so they may undo an attachment, are a lookup (CASE-11).
-        var unseen = data.Cases.Where(c => !c.CanSee).Select(c => c.CaseId).ToList();
-        if (unseen.Count > 0)
-            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.CaseLookup, RecordType: "case", RecordIds: unseen,
+        // The numbers of the cases shown, those the user can't open included, are a lookup (CASE-11).
+        var shown = data.Cases.Select(c => c.CaseId).ToList();
+        if (shown.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.CaseLookup, RecordType: "case", RecordIds: shown,
                 Detail: $"tip's cases: tip {tipId}"));
         await session.CommitAsync();
     }

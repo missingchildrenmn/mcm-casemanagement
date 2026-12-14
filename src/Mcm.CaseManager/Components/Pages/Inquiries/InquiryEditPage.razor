@@ -315,7 +315,7 @@ else
     {
         try
         {
-            var attached = await TipCasesPortal.PortalFetchAsync(tipId);
+            var attached = await TipCasesPortal.PortalFetchAsync(tipId, true);
             attachedHere.UnionWith(attached.Cases.Select(c => c.CaseId));
         }
         catch (DataPortalException)

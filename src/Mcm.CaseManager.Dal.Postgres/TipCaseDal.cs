@@ -63,11 +63,13 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
             // And a task for the lead to review it, on the tip so it is seen with it.
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.task (title, owner_user_id, priority, status, inquiry_id, created_by_user)
-                SELECT 'Review a new tip on your case', a.user_id, 'high', 'open', @tipId, @userId
+                SELECT @reviewTitle, a.user_id, 'high', 'open', @tipId, @userId
                   FROM mcm.case_assignment a JOIN mcm.app_user u ON u.id = a.user_id
                  WHERE a.case_id = @caseId AND a.is_lead AND a.ended_at IS NULL AND u.status = 'active'
                    AND mcm.can_see_inquiry(a.user_id, @tipId)
-                """, new { tipId, caseId, userId = s.UserId }, ct));
+                   AND NOT EXISTS (SELECT 1 FROM mcm.task k WHERE k.inquiry_id = @tipId AND k.owner_user_id = a.user_id
+                                                              AND k.title = @reviewTitle AND k.status = 'open')
+                """, new { tipId, caseId, userId = s.UserId, reviewTitle = ReviewTitle }, ct));
         }
         await s.CommitAsync(ct);
     }
@@ -80,14 +82,30 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
             "DELETE FROM mcm.tip_case WHERE inquiry_id = @tipId AND case_id = @caseId", new { tipId, caseId }, ct));
         if (removed == 0)
             throw new RecordNotFoundException("The tip isn't attached to that case.");
+        // Whoever the detach takes the tip away from is no longer asked to review it: their open
+        // review task is cancelled and their new-tip alert put aside.
+        await s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.task
+               SET status = 'cancelled', completed_at = now(), completed_by = @userId,
+                   completion_note = 'The tip was detached from the case.'
+             WHERE inquiry_id = @tipId AND title = @reviewTitle AND status = 'open'
+               AND NOT mcm.can_see_inquiry(owner_user_id, @tipId)
+            """, new { tipId, userId = s.UserId, reviewTitle = ReviewTitle }, ct));
+        await s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.alert SET read_at = now()
+             WHERE kind = 'new_tip' AND record_id = @tipId AND read_at IS NULL
+               AND NOT mcm.can_see_inquiry(user_id, @tipId)
+            """, new { tipId }, ct));
         await s.CommitAsync(ct);
     }
+
+    private const string ReviewTitle = "Review a new tip on your case";
 
     private static async Task EnsureMayAttachAsync(DbSession s, Guid tipId, Guid caseId, CancellationToken ct)
     {
         var state = await s.Connection.QuerySingleOrDefaultAsync<StateRow>(s.Command("""
             SELECT (t.code = 'tip') AS "IsTip", EXISTS (SELECT 1 FROM mcm.case_file c WHERE c.id = @caseId) AS "CaseExists",
-                   mcm.can_attach_tip(@userId, i.id, @caseId) AS "May"
+                   mcm.can_attach_tip(@userId, i.id, @caseId) AS "May", mcm.tip_in_window(i.id) AS "InWindow"
               FROM mcm.inquiry i JOIN mcm.inquiry_type t ON t.id = i.type_id
              WHERE i.id = @tipId AND mcm.can_see_inquiry(@userId, i.id)
              FOR UPDATE OF i
@@ -98,8 +116,9 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
         if (!state.CaseExists)
             throw new RecordNotFoundException("That case doesn't exist.");
         if (!state.May)
-            throw new ChangeRefusedException(
-                "After a tip's intake window, only a case worker with edit access to the case, or a Director, can attach it or detach it.");
+            throw new ChangeRefusedException(state.InWindow
+                ? "You can't attach this tip to that case, or detach it from it. Ask a Director."
+                : "After a tip's intake window, only a case worker with edit access to the case, or a Director, can attach it or detach it.");
     }
 
     private sealed class Row
@@ -118,5 +137,6 @@ public sealed class TipCaseDal(DbSessionFactory sessions) : ITipCaseDal
         public bool IsTip { get; set; }
         public bool CaseExists { get; set; }
         public bool May { get; set; }
+        public bool InWindow { get; set; }
     }
 }

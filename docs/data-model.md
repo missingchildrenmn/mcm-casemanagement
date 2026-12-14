@@ -320,7 +320,7 @@ stays simple and a tab's details survive a change of type:
 - **tip_case** (TIP-5, TIP-8, TIP-13; built in stage 9): tip (inquiry), case, attached by, attached at. One row
   per case; detaching deletes the row, and the change log keeps the history. A tip with no rows
   is unattached. Who may attach or detach is `mcm.can_attach_tip`; attaching alerts the case's
-  assigned case workers and its Directors (alert kind `new_tip`, linked to the tip) and gives the
+  assigned case workers and every Director not taking part in it (alert kind `new_tip`, linked to the tip) and gives the
   lead a task to review it (TIP-6). The content-free email comes with the other reminders in stage 10.
 
 **intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
@@ -515,7 +515,9 @@ Access to tips (TIP-5 to TIP-8, TIP-12): an inquiry of the tip type is visible t
 always; to the intake team while `now() < inquiry.recorded_at + intake window` (a setting,
 default 48 hours); and after that, if it has no `tip_case` rows, to every user with the case worker
 role, or otherwise to the assigned case workers of any of its cases (case content). Case workers
-also have every intake team right, so they are included in the window. For a tip with
+also have every intake team right, so they are included in the window. No one, a Director
+included, sees a tip attached to a case they take part in unless assigned to it (TEAM-11), and an attached tip stays a tip
+(its type can't change until it is detached). For a tip with
 `inquiry_tip.source_protected` set, the caller columns (caller name, caller phone, caller person)
 are returned only to Directors, the intake team within the window, and after it to case workers
 with an **edit** assignment on any of the tip's cases (or every case worker while the tip has

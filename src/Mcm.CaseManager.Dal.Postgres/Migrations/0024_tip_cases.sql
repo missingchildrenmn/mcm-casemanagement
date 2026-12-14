@@ -87,7 +87,7 @@ $$;
 
 -- Who sees a tip (TIP-12): Directors always; the intake team (and so every case worker) during
 -- its window; after that, while it has no case, every case worker; once attached, the case
--- workers assigned to any of its cases.
+-- workers assigned to any of its cases. Never one taking part in a case it is attached to (TEAM-11), unless assigned to it.
 CREATE OR REPLACE FUNCTION mcm.can_see_inquiry(p_user uuid, p_inquiry uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -100,12 +100,15 @@ AS $$
          WHERE i.id = p_inquiry
            AND CASE
                    WHEN t.code IS DISTINCT FROM 'tip' THEN mcm.user_has_role(p_user, 'intake')
-                   ELSE mcm.user_has_role(p_user, 'director')
-                        OR (mcm.user_has_role(p_user, 'intake') AND mcm.tip_in_window(i.id))
-                        OR (mcm.user_has_role(p_user, 'case_worker')
-                            AND (NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
-                                 OR EXISTS (SELECT 1 FROM mcm.tip_case tc
-                                             WHERE tc.inquiry_id = i.id AND mcm.can_see_case(p_user, tc.case_id))))
+                   ELSE (mcm.user_has_role(p_user, 'director')
+                         OR (mcm.user_has_role(p_user, 'intake') AND mcm.tip_in_window(i.id))
+                         OR (mcm.user_has_role(p_user, 'case_worker')
+                             AND (NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
+                                  OR EXISTS (SELECT 1 FROM mcm.tip_case tc
+                                              WHERE tc.inquiry_id = i.id AND mcm.can_see_case(p_user, tc.case_id)))))
+                        AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc
+                                         WHERE tc.inquiry_id = i.id AND mcm.is_case_participant(p_user, tc.case_id)
+                                           AND NOT mcm.can_see_case(p_user, tc.case_id))
                END
            AND NOT mcm.inquiry_hidden_from(p_user, i.id))
 $$;
@@ -126,7 +129,7 @@ $$;
 
 -- Who may attach a tip to a case, or detach it from one (TIP-5, TIP-8): whoever sees the tip,
 -- and then: a Director at any time; the intake team and case workers during the window, to any
--- case; after it, a case worker with edit access to that case.
+-- case; after it, a case worker with edit access to that case. Never to a case the user takes part in, unless assigned to it.
 CREATE FUNCTION mcm.can_attach_tip(p_user uuid, p_inquiry uuid, p_case uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -136,6 +139,7 @@ AS $$
        AND (mcm.user_has_role(p_user, 'director')
             OR (mcm.user_has_role(p_user, 'intake') AND mcm.tip_in_window(p_inquiry))
             OR (mcm.user_has_role(p_user, 'case_worker') AND mcm.can_edit_case(p_user, p_case)))
+       AND (NOT mcm.is_case_participant(p_user, p_case) OR mcm.can_see_case(p_user, p_case))
        -- A case about a protected person is shown in the lookup only as "contact a Director" (CASE-11).
        AND (mcm.can_see_case(p_user, p_case)
             OR NOT EXISTS (SELECT 1 FROM mcm.case_participant cp

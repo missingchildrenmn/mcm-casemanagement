@@ -96,6 +96,7 @@
         await LoadAsync();
     }
 
+    /// <summary>Loads the section; false when the tip is no longer in the user's reach.</summary>
     private async Task<bool> LoadAsync()
     {
         error = null;
@@ -108,7 +109,7 @@
         {
             data = null;
             error = UiMessages.For(ex, UiMessages.OpenFailed);
-            return false;
+            return ex.BusinessException is not RecordNotFoundException;
         }
     }
 

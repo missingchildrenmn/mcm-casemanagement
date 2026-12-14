@@ -142,6 +142,59 @@ public sealed class TipCaseTests
     }
 
     [TestMethod]
+    public async Task ADirectorTakingPartInTheCaseDoesNotSeeItsTips()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var other = await TestData.CreateUserAsync("director");
+        var caseId = await TestData.CreateCaseAsync();
+        var personId = await TestData.CreatePersonAsync("Sample", "Relative" + Guid.NewGuid().ToString("N")[..6]);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @personId WHERE id = @director", new { personId, director }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@caseId, @personId, 'relative')", new { caseId, personId }));
+            await s.CommitAsync();
+        }
+        var tip = await CreateInquiryAsync(other, hoursAgo: 72);
+
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            // TEAM-11: not to their own case...
+            var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(() => AttachAsync(host, tip, caseId));
+            Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+        }
+        await using (var host = HostFor(await SignInAsync(other)))
+            _ = await AttachAsync(host, tip, caseId);
+        // ...and once it is about their case, the tip is out of their sight.
+        await using (var host = HostFor(await SignInAsync(director)))
+            await Assert.ThrowsExactlyAsync<DataPortalException>(() => host.GetDataPortal<InquiryEdit>().PortalFetchAsync(tip));
+    }
+
+    [TestMethod]
+    public async Task DetachingCancelsTheReviewTaskOfALeadWhoNoLongerSeesTheTip()
+    {
+        var lead = await TestData.CreateUserAsync("case_worker");
+        var director = await TestData.CreateUserAsync("director");
+        var caseId = await TestData.CreateCaseAsync();
+        var otherCase = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, lead, "edit", lead: true);
+        var tip = await CreateInquiryAsync(director, hoursAgo: 72);
+        await using var host = HostFor(await SignInAsync(director));
+        _ = await AttachAsync(host, tip, otherCase);
+        _ = await AttachAsync(host, tip, caseId);
+        _ = await AttachAsync(host, tip, caseId);   // again: no second task
+        // Still on the other case: the lead no longer sees the tip, so their task is cancelled.
+        _ = await AttachAsync(host, tip, caseId, attach: false);
+        _ = await AttachAsync(host, tip, caseId);
+
+        // The first was cancelled when the tip was detached; attaching again asks again.
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        var statuses = (await connection.QueryAsync<string>(
+            "SELECT status FROM mcm.task WHERE inquiry_id = @tip AND owner_user_id = @lead ORDER BY created_at", new { tip, lead })).ToList();
+        CollectionAssert.AreEqual(new[] { "cancelled", "open" }, statuses);
+    }
+
+    [TestMethod]
     public async Task AnAttachedTipStaysATip()
     {
         var director = await TestData.CreateUserAsync("director");
