@@ -1,0 +1,209 @@
+@page "/hours/new"
+@page "/hours/entries/{EntryId:guid}"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<TimeEntryEdit> EntryPortal
+@inject IDataPortal<TimeLogContext> ContextPortal
+@inject Csla.Blazor.ViewModel<TimeEntryEdit> vm
+@inject NavigationManager Navigation
+
+@* VOL-1, VOL-3: a day or a period, hours, the kind of time; optionally a note and one of the
+   person's own cases. VOL-4: from an activity, with its date, duration and case. VOL-5: a
+   Director enters or corrects anyone's (?person=). *@
+
+<PageTitle>@(EntryId is null ? "Log time" : "Volunteer time") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(EntryId is null ? "Log time" : "Volunteer time")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="@BackUrl">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Log time" : m.CanChange ? "Change logged time" : "Logged time")</h1>
+    @if (!string.IsNullOrEmpty(m.PersonName))
+    {
+        <p class="text-muted">
+            For @m.PersonName@(m.EnteredBy is null ? "" : $" · entered by {m.EnteredBy}")@(m.ActivityId is null ? "" : " · from an activity")
+        </p>
+    }
+
+    <form class="time-entry-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row">
+                <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.WorkedOn)" Label="@(m.IsPeriod ? "Period starts" : "Date")" />
+                <DecimalField Class="col-sm-6 col-md-4 mb-3 time-hours" Property="vm.GetPropertyInfo(() => m.Hours)" />
+            </div>
+            <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.IsPeriod)" />
+            @if (m.IsPeriod)
+            {
+                <div class="row">
+                    <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.PeriodEnd)" />
+                </div>
+            }
+            <ChoiceField Property="vm.GetPropertyInfo(() => m.TimeTypeId)" Items="m.Types.Choices" EmptyText="Choose…" />
+            @if (m.Cases.Count > 0 || !string.IsNullOrEmpty(m.CaseId))
+            {
+                <ChoiceField Property="vm.GetPropertyInfo(() => m.CaseId)" Items="m.Cases.Choices" EmptyText="None" />
+            }
+            <TextField Property="vm.GetPropertyInfo(() => m.Note)" Rows="2" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="@BackUrl">@(m.CanChange ? "Cancel" : "Back")</a>
+            @if (!m.IsNew && m.CanChange)
+            {
+                @if (confirmDelete)
+                {
+                    <span class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+                        <span>Delete this entry?</span>
+                        <button type="button" class="btn btn-danger" disabled="@busy" @onclick="DeleteAsync">Delete</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => confirmDelete = false">Keep it</button>
+                    </span>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-danger ms-auto" @onclick="() => confirmDelete = true">Delete…</button>
+                }
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid? EntryId { get; set; }
+    [SupplyParameterFromQuery(Name = "person")] public Guid? PersonQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "activity")] public Guid? ActivityQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Back { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool confirmDelete;
+
+    /// <summary>Where Cancel and Save go: a local "back" (from an activity), or the person's hours.</summary>
+    private string BackUrl
+    {
+        get
+        {
+            // Only an inquiry's or a case's page, as the activity page sends: never anything off the site.
+            if (Back is { } b && System.Text.RegularExpressions.Regex.IsMatch(b, @"^(inquiries|cases)/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z"))
+                return b;
+            var person = vm.Model?.PersonId ?? PersonQuery;
+            return person is { } p && p != Guid.Empty ? $"hours?person={p}" : "hours";
+        }
+    }
+
+    // Blazor keeps a parameter the new route doesn't set.
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        EntryId = null;
+        return base.SetParametersAsync(parameters);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = saveError = null;
+        confirmDelete = false;
+        if (EntryId is { } id)
+        {
+            await vm.RefreshAsync(async () => await EntryPortal.PortalFetchAsync(id));
+        }
+        else
+        {
+            var person = PersonQuery;
+            if (person is null)
+            {
+                try
+                {
+                    var context = await ContextPortal.PortalFetchAsync();
+                    if (!context.CanLog)
+                    {
+                        loadError = "Your account isn't linked to a person record, so there's nowhere to log time. Ask a Director.";
+                        return;
+                    }
+                    person = context.PersonId;
+                }
+                catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+                {
+                    loadError = UiMessages.For(ex as DataPortalException, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+                    return;
+                }
+            }
+            await vm.RefreshAsync(async () => await EntryPortal.PortalCreateAsync(person.Value, ActivityQuery ?? Guid.Empty));
+        }
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                Navigation.NavigateTo(BackUrl);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var id = vm.Model.Id;
+            vm.Model.Delete();
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+            {
+                var error = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+                // Read it again, so a later Save is an edit and not this delete again.
+                confirmDelete = false;
+                await vm.RefreshAsync(async () => await EntryPortal.PortalFetchAsync(id));
+                if (vm.Model is null)
+                    loadError = error;
+                else
+                    saveError = error;
+            }
+            else
+                Navigation.NavigateTo(BackUrl);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

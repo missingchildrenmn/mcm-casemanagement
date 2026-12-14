@@ -369,6 +369,8 @@ public static class AuditText
         ["mcm.incident_type"] = "incident type (list entry)",
         ["mcm.person_milestone"] = "milestone",
         ["mcm.milestone_type"] = "milestone type (list entry)",
+        ["mcm.time_type"] = "kind of volunteer time (list entry)",
+        ["mcm.time_entry"] = "volunteer hours",
         ["mcm.setting"] = "setting",
     };
 
