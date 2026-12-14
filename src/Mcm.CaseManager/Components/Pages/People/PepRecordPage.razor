@@ -252,8 +252,7 @@ else
             else if (wasNew)
                 // On to its own page, to add the people involved and the documents.
                 Navigation.NavigateTo($"pep-records/{vm.Model.Id}");
-            else
-                await LoadAsync();
+            // Otherwise the saved object is current: reading it again would log a view that was a save.
         }
         finally
         {

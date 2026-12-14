@@ -77,7 +77,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         }
         var ids = await IdsAsync(s, kind, id, ct);
         // A person's history includes the files on their trainings, screenings and references,
-        // shown to whoever may see each one.
+        // shown to whoever may see each one, and the files on their PEP file's outside records and
+        // notes, shown to the Directors (as the records and notes themselves).
         var teamFiles = kind == HistoryKinds.Person ? """
 
             UNION
@@ -85,9 +86,12 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
                AND x.new_values ->> 'team_record_id' IN (
                    SELECT y.record_id::text FROM audit.change_log y
-                    WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
+                    WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident',
+                                           'mcm.pep_record', 'mcm.pep_note')
                       AND y.operation = 'insert' AND y.new_values ->> 'person_id' = ANY(@idTexts))
-               AND mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid)
+               AND CASE WHEN x.new_values ->> 'team_kind' IN ('pep_record', 'pep_note')
+                        THEN mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @id)
+                        ELSE mcm.can_see_team_record(@userId, x.new_values ->> 'team_kind', (x.new_values ->> 'team_record_id')::uuid) END
             UNION
             -- Merges into this record (PER-6).
             SELECT x.table_name, x.record_id FROM audit.change_log x
@@ -323,8 +327,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
     }
 
     /// <summary>
-    /// For a person's report: the files on their trainings, screenings and references, whose
-    /// links name the team record rather than the person.
+    /// For a person's report: the files on their trainings, screenings and references, and on
+    /// their PEP file's outside records and notes, whose links name that record rather than the person.
     /// </summary>
     private const string TeamFilesSql = """
 
@@ -332,7 +336,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
          WHERE x.table_name = 'mcm.document_link' AND x.operation = 'insert'
            AND x.new_values ->> 'team_record_id' IN (
                SELECT y.record_id::text FROM audit.change_log y
-                WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident')
+                WHERE y.table_name IN ('mcm.person_training', 'mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident',
+                                       'mcm.pep_record', 'mcm.pep_note')
                   AND y.operation = 'insert' AND y.new_values ->> 'person_id' = ANY(@idTexts))
         UNION SELECT 'mcm.document', l.document_id FROM mcm.document_link l
          WHERE l.team_record_id IS NOT NULL AND mcm.team_record_person(l.team_kind, l.team_record_id) = ANY(@ids)

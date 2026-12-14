@@ -55,6 +55,17 @@ else
                     </button>
                 }
             </div>
+            @if (summarySaveError is not null)
+            {
+                <div class="alert alert-warning pep-summary-error">
+                    @summarySaveError
+                    @if (!string.IsNullOrEmpty(unsavedSummary))
+                    {
+                        <span>@(editingSummary ? " The latest summary is in the box below." : "") Your version, not saved:</span>
+                        <div class="person-notes small mt-1 pep-summary-unsaved">@unsavedSummary</div>
+                    }
+                </div>
+            }
             @if (editingSummary)
             {
                 <div class="border rounded p-2 pep-summary-form">
@@ -67,17 +78,6 @@ else
                             <option value="@v.Value">@v.Display</option>
                         }
                     </select>
-                    @if (summarySaveError is not null)
-                    {
-                        <div class="alert alert-warning">
-                            @summarySaveError
-                            @if (!string.IsNullOrEmpty(unsavedSummary))
-                            {
-                                <span> The latest summary is in the box above. Your version, not saved:</span>
-                                <div class="person-notes small mt-1 pep-summary-unsaved">@unsavedSummary</div>
-                            }
-                        </div>
-                    }
                     <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="SaveSummaryAsync">@(busy ? "Saving…" : "Save")</button>
                     <button type="button" class="btn btn-link btn-sm" @onclick="() => editingSummary = false">Cancel</button>
                 </div>
@@ -395,9 +395,16 @@ else
         summarySaveError = unsavedSummary = null;
         try
         {
-            summary.Summary = summaryText ?? string.Empty;
-            summary.Visibility = summaryVisibility;
-            summary = await SummaryPortal.UpdateAsync(summary);
+            // A copy, so the summary shown stays the saved one until the save succeeds.
+            var edit = summary.Clone();
+            edit.Summary = summaryText ?? string.Empty;
+            edit.Visibility = summaryVisibility;
+            if (!edit.IsValid)
+            {
+                summarySaveError = string.Join(" ", edit.BrokenRulesCollection.Select(r => r.Description));
+                return;
+            }
+            summary = await SummaryPortal.UpdateAsync(edit);
             editingSummary = false;
         }
         catch (DataPortalException ex)
