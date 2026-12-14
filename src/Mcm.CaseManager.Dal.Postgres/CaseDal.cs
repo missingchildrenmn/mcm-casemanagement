@@ -51,7 +51,9 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                    c.closed_at AS "ClosedAt", oc.name AS "OpeningCategory", cc.name AS "CurrentCategory",
                    xc.name AS "ClosingCategory", c.missing_since AS "MissingSince", c.reported_on AS "ReportedOn",
                    c.located_on AS "LocatedOn", c.closure_reason AS "ClosureReason",
-                   i.id AS "InquiryId", i.number AS "InquiryNumber",
+                   -- The source inquiry only for those who may see it (TEAM-10, TEAM-11).
+                   CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.id END AS "InquiryId",
+                   CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.number END AS "InquiryNumber",
                    mcm.can_edit_case(@userId, c.id) AS "CanEdit",
                    mcm.user_has_role(@userId, 'director') AS "IsDirector",
                    c.xmin::text::bigint AS "Version"
@@ -97,8 +99,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
     public async Task<long> UpdateAsync(CaseUpdateData update, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(update);
-        if (update.MissingSince is { } missing && update.ReportedOn is { } reported && reported < missing)
-            throw new ChangeRefusedException("The report date can't be before the missing-since date.");
+        CheckDates(update.MissingSince, update.ReportedOn, update.LocatedOn);
         await using var s = await sessions.BeginAsync(ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 "SELECT mcm.can_edit_case(@userId, @id)", new { userId = s.UserId, id = update.Id }, ct)))
@@ -145,8 +146,9 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         await EnsureDirectorAsync(s, ct);
         var status = await LockCaseAsync(s, caseId, ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.app_user WHERE id = @userId AND status = 'active')", new { userId }, ct)))
-            throw new ChangeRefusedException("That user can't be assigned: they don't exist or can't sign in.");
+                "SELECT EXISTS (SELECT 1 FROM mcm.app_user WHERE id = @userId AND status = 'active' AND mcm.user_has_role(id, 'case_worker'))",
+                new { userId }, ct)))
+            throw new ChangeRefusedException("Only an active case worker can be assigned to a case (CASE-8).");
         if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.case_assignment WHERE case_id = @caseId AND user_id = @userId AND ended_at IS NULL)
                 """, new { caseId, userId }, ct)))
@@ -220,14 +222,28 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         CheckAccess(access);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
-        await LockCaseAsync(s, caseId, ct);
+        var status = await LockCaseAsync(s, caseId, ct);
         var row = await ActiveAssignmentAsync(s, caseId, assignmentId, ct);
         if (row.IsLead && access != CaseAccess.Edit)
             throw new ChangeRefusedException("The lead contact keeps edit access; choose another lead first (CASE-26).");
+        // As when assigning: an open case with no lead gets its first editor as the lead.
+        var lead = access == CaseAccess.Edit && status == "open" && !await HasLeadAsync(s, caseId, ct);
         await s.Connection.ExecuteAsync(s.Command(
-            "UPDATE mcm.case_assignment SET access = @access WHERE id = @assignmentId AND access <> @access",
-            new { assignmentId, access }, ct));
+            "UPDATE mcm.case_assignment SET access = @access, is_lead = is_lead OR @lead WHERE id = @assignmentId AND (access <> @access OR @lead)",
+            new { assignmentId, access, lead }, ct));
         await s.CommitAsync(ct);
+    }
+
+    /// <summary>Key dates are in the past and in order (missing, then reported or located).</summary>
+    internal static void CheckDates(DateOnly? missingSince, DateOnly? reportedOn, DateOnly? locatedOn)
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        if (missingSince > today || reportedOn > today || locatedOn > today)
+            throw new ChangeRefusedException("A key date can't be in the future.");
+        if (missingSince is { } missing && reportedOn is { } reported && reported < missing)
+            throw new ChangeRefusedException("The report date can't be before the missing-since date.");
+        if (missingSince is { } m && locatedOn is { } located && located < m)
+            throw new ChangeRefusedException("The located date can't be before the missing-since date.");
     }
 
     private static void CheckAccess(string access)

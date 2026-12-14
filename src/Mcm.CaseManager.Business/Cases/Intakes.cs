@@ -62,8 +62,10 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         BusinessRules.AddRule(new RequiredWhenDecision(ReferredToProperty, DecisionProperty, IntakeDecisions.Refer,
             "Say who it was referred to."));
         BusinessRules.AddRule(new Dependency(DecisionProperty, OpeningCategoryIdProperty, ReferredToProperty));
-        BusinessRules.AddRule(new ReportedAfterMissing(ReportedOnProperty, MissingSinceProperty));
+        // The dates only count for an accept: the form hides them for decline and refer.
+        BusinessRules.AddRule(new ReportedAfterMissing(ReportedOnProperty, MissingSinceProperty, DecisionProperty));
         BusinessRules.AddRule(new Dependency(MissingSinceProperty, ReportedOnProperty));
+        BusinessRules.AddRule(new Dependency(DecisionProperty, ReportedOnProperty));
     }
 
     [ObjectAuthorizationRules]
@@ -74,10 +76,16 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
     }
 
     [Create]
-    private async Task Create(Guid inquiryId, [Inject] IIntakeDal dal)
+    private async Task Create(Guid inquiryId, [Inject] IIntakeDal dal, [Inject] IAuditDal audit)
     {
-        var inquiry = await dal.GetInquiryAsync(inquiryId)
-            ?? throw new RecordNotFoundException("That inquiry doesn't exist, or you can't see it.");
+        var inquiry = await dal.GetInquiryAsync(inquiryId);
+        if (inquiry is null)
+        {
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "inquiry", RecordIds: [inquiryId]));
+            throw new RecordNotFoundException("That inquiry doesn't exist, or you can't see it.");
+        }
+        // The form shows the inquiry's subject and police case number.
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "inquiry", RecordIds: [inquiryId]));
         if (!inquiry.IsHelpRequest)
             throw new ChangeRefusedException("An intake starts from a help request (INQ-6).");
         LoadProperty(InquiryIdProperty, inquiry.Id);
@@ -134,18 +142,22 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
     private sealed class ReportedAfterMissing : BusinessRule
     {
         private readonly Csla.Core.IPropertyInfo _missing;
+        private readonly Csla.Core.IPropertyInfo _decision;
 
-        public ReportedAfterMissing(Csla.Core.IPropertyInfo reported, Csla.Core.IPropertyInfo missing)
+        public ReportedAfterMissing(Csla.Core.IPropertyInfo reported, Csla.Core.IPropertyInfo missing, Csla.Core.IPropertyInfo decision)
             : base(reported)
         {
             _missing = missing;
+            _decision = decision;
             InputProperties.Add(reported);
             InputProperties.Add(missing);
+            InputProperties.Add(decision);
         }
 
         protected override void Execute(IRuleContext context)
         {
-            if (context.InputPropertyValues[PrimaryProperty!] is DateTime reported
+            if (context.InputPropertyValues[_decision] as string == IntakeDecisions.Accept
+                && context.InputPropertyValues[PrimaryProperty!] is DateTime reported
                 && context.InputPropertyValues[_missing] is DateTime missing && reported.Date < missing.Date)
                 context.AddErrorResult("The report date can't be before the missing-since date.");
         }

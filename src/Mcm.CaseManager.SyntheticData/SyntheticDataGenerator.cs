@@ -131,6 +131,15 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
                 VALUES (@caseId, NULL, 'open', 'Opened (synthetic)', @opened)
                 """,
                 new { caseId, opened }, tx, cancellationToken: ct));
+            if (closed is not null)
+            {
+                await connection.ExecuteAsync(new CommandDefinition(
+                    """
+                    INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_at)
+                    VALUES (@caseId, 'open', 'closed', 'Closed (synthetic)', @closed)
+                    """,
+                    new { caseId, closed }, tx, cancellationToken: ct));
+            }
 
             var lead = caseWorkers[i % (caseWorkers.Count - 1)];
             await connection.ExecuteAsync(new CommandDefinition(

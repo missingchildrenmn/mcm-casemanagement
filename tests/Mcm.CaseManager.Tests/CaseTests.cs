@@ -307,4 +307,62 @@ public sealed class CaseTests
                 async () => await host.GetDataPortal<AssignmentCandidateList>().PortalFetchAsync(caseId));
         }
     }
+
+    [TestMethod]
+    public async Task AllowingEditGivesALeadlessCaseItsLeadAndOnlyCaseWorkersAreAssigned()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var worker = await TestData.CreateUserAsync("case_worker");
+        var reporter = await TestData.CreateUserAsync("reporter");
+        var caseId = await TestData.CreateCaseAsync();
+        await using var host = HostFor(await SignInAsync(director));
+
+        var id = (await host.GetDataPortal<AssignCaseWorkerCommand>().PortalExecuteAsync(caseId, worker, CaseAccess.Read, false)).AssignmentId;
+        Assert.IsNull((await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId)).Assignments.Lead);
+        await host.GetDataPortal<SetAssignmentAccessCommand>().PortalExecuteAsync(caseId, id, CaseAccess.Edit);
+        Assert.AreEqual(id, (await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId)).Assignments.Lead?.Id);
+
+        // Assignment grants case access, so the data layer takes only case workers (CASE-8).
+        await Assert.ThrowsExactlyAsync<DataPortalException>(
+            async () => await host.GetDataPortal<AssignCaseWorkerCommand>().PortalExecuteAsync(caseId, reporter, CaseAccess.Read, false));
+    }
+
+    [TestMethod]
+    public async Task TheDataLayerKeepsKeyDatesInOrderAndInThePast()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, editor, "edit", lead: true);
+        var dal = new Mcm.CaseManager.Dal.Postgres.CaseDal(TestDatabase.SessionsFor(editor));
+        var c = await dal.GetAsync(caseId);
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.UpdateAsync(
+            new CaseUpdateData(caseId, c!.Version, new DateOnly(2026, 6, 1), null, new DateOnly(2026, 1, 1))));
+        var tomorrow = McmTime.LocalDate(DateTimeOffset.UtcNow).AddDays(1);
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.UpdateAsync(
+            new CaseUpdateData(caseId, c!.Version, tomorrow, null, null)));
+    }
+
+    [TestMethod]
+    public async Task OpeningTheIntakeFormIsLoggedAndDatesOnlyCountForAnAccept()
+    {
+        var intakeUser = await TestData.CreateUserAsync("intake");
+        var inquiryId = await CreateInquiryAsync(intakeUser);
+        await using var host = HostFor(await SignInAsync(intakeUser));
+        var intake = await host.GetDataPortal<IntakeEdit>().PortalCreateAsync(inquiryId);
+
+        await using (var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+        {
+            Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM audit.access_log WHERE user_id = @intakeUser AND record_type = 'inquiry' AND @inquiryId = ANY(record_ids)",
+                new { intakeUser, inquiryId }));
+        }
+
+        // Dates entered while "accept" was chosen don't block a decline (the form hides them).
+        intake.MissingSince = DateTime.Today.AddDays(-2);
+        intake.ReportedOn = DateTime.Today.AddDays(-5);
+        intake.Reason = "Located before intake.";
+        Assert.IsFalse(intake.IsSavable);
+        intake.Decision = IntakeDecisions.Decline;
+        Assert.IsTrue(intake.IsSavable);
+    }
 }

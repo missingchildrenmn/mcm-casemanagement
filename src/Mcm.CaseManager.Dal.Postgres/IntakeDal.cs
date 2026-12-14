@@ -33,6 +33,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             throw new ChangeRefusedException("Choose accept, decline or refer.");
         if (intake.Decision == IntakeDecisions.Refer && referredTo is null)
             throw new ChangeRefusedException("Say who it was referred to.");
+        if (intake.Decision == IntakeDecisions.Accept)
+            CaseDal.CheckDates(intake.MissingSince, intake.ReportedOn, null);
 
         await using var s = await sessions.BeginAsync(ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(CanRecordSql, new { userId = s.UserId }, ct)))
@@ -115,7 +117,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
         var rows = await s.Connection.QueryAsync<SummaryRow>(s.Command("""
             SELECT x.id AS "Id", x.assessed_at AS "AssessedAt", x.decision AS "Decision", x.reason AS "Reason",
                    x.assessment AS "Assessment", x.referred_to AS "ReferredTo", u.display_name AS "RecordedBy",
-                   x.case_id AS "CaseId", c.number AS "CaseNumber"
+                   -- The number says a case was opened; the link only for those who can see the case (CASE-8).
+                   CASE WHEN mcm.can_see_case(@userId, c.id) THEN x.case_id END AS "CaseId", c.number AS "CaseNumber"
               FROM mcm.intake x
               JOIN mcm.inquiry i ON i.id = x.inquiry_id
               LEFT JOIN mcm.app_user u ON u.id = x.recorded_by

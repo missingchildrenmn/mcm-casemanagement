@@ -351,8 +351,9 @@ the closing category set exactly when the case is closed. Case numbers use the s
 inquiry numbers (one more than that day's highest, under a transaction-level advisory lock)
 rather than a `number_sequence` table. `case_assignment` gained `assigned_by`.
 **case_status_history** (case, from status, to status, reason, changed at, changed by) gets a
-row when the case opens and on every close or reopen (stage 8c). The first case worker
-assigned with edit access to an open case with no lead becomes the lead; removing the lead
+row when the case opens and on every close or reopen (stage 8c). Only case workers
+(and Directors) can be assigned. The first case worker assigned or given edit access on an open
+case with no lead becomes the lead; removing the lead
 while others remain needs a new lead in the same step, and the lead can't be made read only
 (CASE-26). Directors see assignment warnings (no screening on record, an expired screening,
 out of compliance on required training: TEAM-21, TEAM-25) but they never block an assignment.

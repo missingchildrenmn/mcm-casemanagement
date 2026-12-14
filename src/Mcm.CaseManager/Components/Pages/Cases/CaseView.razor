@@ -263,8 +263,22 @@ else
 
     private static string DateText(DateTime? value) => value is { } d ? d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "—";
 
+    private Guid shownId;
+
     protected override async Task OnParametersSetAsync()
     {
+        if (shownId != Id)
+        {
+            // Blazor reuses this page for another case: drop the last case's panel state.
+            shownId = Id;
+            candidates = null;
+            showAssign = false;
+            ending = null;
+            newLeadId = Guid.Empty;
+            assignError = null;
+            datesError = null;
+            datesSaved = false;
+        }
         vm.ModelPropertyChanged -= OnModelChanged;
         vm.ModelPropertyChanged += OnModelChanged;
         vm.PropertyChanged -= OnVmChanged;
