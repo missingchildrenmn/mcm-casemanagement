@@ -92,4 +92,34 @@ public sealed class TipSourceTests
         Assert.IsFalse(q.SourceHidden);
         Assert.AreEqual(CallerName, q.CallerName);
     }
+
+    [TestMethod]
+    public async Task TheProtectionOutlivesATypeChangeAndIsNotCopiedToASecondInquiry()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var intake = await TestData.CreateUserAsync("intake");
+        var (tip, _, _) = await ProtectedTipAsync(director, attach: false);
+
+        // INQ-9: a second inquiry from the same call doesn't carry the protected caller over.
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var second = await host.GetDataPortal<InquiryEdit>().PortalCreateFromCallAsync(tip);
+            Assert.IsTrue(string.IsNullOrEmpty(second.CallerName));
+            Assert.IsNull(second.CallerPersonId);
+        }
+
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command(
+                "UPDATE mcm.inquiry SET type_id = (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request') WHERE id = @tip", new { tip }));
+            await s.CommitAsync();
+        }
+        // Now a help request the whole intake team sees, but still without its source.
+        await using (var host = HostFor(await SignInAsync(intake)))
+        {
+            var q = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(tip);
+            Assert.IsTrue(q.SourceHidden);
+            Assert.IsTrue(string.IsNullOrEmpty(q.CallerName));
+        }
+    }
 }

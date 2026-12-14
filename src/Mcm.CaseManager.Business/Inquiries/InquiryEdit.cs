@@ -208,10 +208,14 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(RelatedInquiryIdProperty, first.Id);
         LoadProperty(ReceivedAtProperty, first.ReceivedAt);
         LoadProperty(ChannelProperty, first.Channel);
-        LoadProperty(CallerNameProperty, first.CallerName);
-        LoadProperty(CallerPhoneProperty, first.CallerPhone);
-        LoadProperty(CallerPersonIdProperty, first.CallerPersonId);
-        LoadProperty(CallerPersonNameProperty, first.CallerPersonName);
+        // TIP-2: a protected source is never copied to an inquiry that doesn't protect it.
+        if (first.Tip is not { SourceProtected: true } && !first.SourceHidden)
+        {
+            LoadProperty(CallerNameProperty, first.CallerName);
+            LoadProperty(CallerPhoneProperty, first.CallerPhone);
+            LoadProperty(CallerPersonIdProperty, first.CallerPersonId);
+            LoadProperty(CallerPersonNameProperty, first.CallerPersonName);
+        }
         LoadProperty(LinkedProperty, await linkedPortal.FetchChildAsync(
             (IReadOnlyList<LinkedInquiryData>)[new LinkedInquiryData(first.Id, first.Number, first.TypeName)]));
         await BusinessRules.CheckRulesAsync();

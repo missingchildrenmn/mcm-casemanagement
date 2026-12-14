@@ -101,6 +101,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
               JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
               CROSS JOIN LATERAL (SELECT c.table_name = 'mcm.inquiry' AND NOT mcm.can_see_tip_source(@userId, c.record_id) AS caller) hide
               LEFT JOIN mcm.app_user u ON u.id = c.user_id
+              -- ...and a change to nothing but the caller isn't shown at all.
+             WHERE NOT (hide.caller AND c.operation = 'update'
+                        AND c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id', 'updated_at', 'updated_by'] = jsonb_build_object())
              ORDER BY c.id
             """, new { table = k.Table, id, idText = id.ToString(), children = k.Children, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
