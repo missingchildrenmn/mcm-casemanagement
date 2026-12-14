@@ -46,6 +46,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              -- Screenings and references are for Directors only (TEAM-18, TEAM-22).
              AND (x.table_name NOT IN ('mcm.person_screening', 'mcm.person_reference', 'mcm.person_incident') OR mcm.user_has_role(@userId, 'director'))
              AND (x.table_name <> 'mcm.person_milestone' OR mcm.can_see_milestones(@userId, @id))
+             -- An intake belongs to its inquiry: hidden from those who can't see it (TEAM-10, TEAM-11).
+             AND (x.table_name <> 'mcm.intake' OR mcm.can_see_inquiry(@userId, (x.new_values ->> 'inquiry_id')::uuid))
           """;
 
     public async Task<IReadOnlyList<ChangeEntryData>?> GetHistoryAsync(string kind, Guid id, CancellationToken ct = default)

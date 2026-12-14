@@ -79,6 +79,12 @@ public sealed class CaseTests
         Assert.HasCount(1, c.StatusHistory);
         Assert.AreEqual("open", c.StatusHistory[0].ToStatus);
         Assert.IsEmpty(c.Assignments);
+        await using (var connection = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+        {
+            Assert.AreEqual(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM audit.access_log WHERE user_id = @director AND record_type = 'case' AND case_id = @caseId",
+                new { director, caseId = c.Id }));
+        }
 
         // The same help request can't open a second case.
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await AcceptAsync(host, inquiryId));

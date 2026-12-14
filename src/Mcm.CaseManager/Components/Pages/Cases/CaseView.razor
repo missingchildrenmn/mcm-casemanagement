@@ -162,7 +162,7 @@ else
                         </select>
                     }
                 }
-                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="EndAsync">Remove</button>
+                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NeedsNewLead(active))" @onclick="EndAsync">Remove</button>
                 <button type="button" class="btn btn-link btn-sm" @onclick="() => ending = null">Cancel</button>
             </div>
         }
@@ -354,6 +354,10 @@ else
     private Task SetLeadAsync(Guid assignmentId) => RunAsync(() => LeadPortal.PortalExecuteAsync(Id, assignmentId));
 
     private Task SetAccessAsync(Guid assignmentId, string access) => RunAsync(() => AccessPortal.PortalExecuteAsync(Id, assignmentId, access));
+
+    /// <summary>Removing the lead of an open case while others stay needs a new lead chosen (CASE-26).</summary>
+    private bool NeedsNewLead(List<CaseAssignmentInfo> active)
+        => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1 && newLeadId == Guid.Empty;
 
     private void StartEnd(CaseAssignmentInfo assignment)
     {

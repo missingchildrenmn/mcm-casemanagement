@@ -49,8 +49,10 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
 
     [Fetch]
     private async Task Fetch(Guid caseId, [Inject] ICaseDal cases, [Inject] IScreeningDal screenings, [Inject] ITrainingDal trainings,
-        [Inject] IAuditDal audit, [Inject] IChildDataPortal<AssignmentCandidateInfo> childPortal)
+        [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<AssignmentCandidateInfo> childPortal)
     {
+        // One unit of work: the reads and their access-log entries share a request id (AUD-2).
+        await using var session = await sessions.BeginAsync();
         var rows = await cases.ListCandidatesAsync(caseId);
         var standing = (await screenings.GetOverviewAsync(new ScreeningOverviewCriteria(null, null, null))).Rows;
         var compliance = await trainings.GetComplianceAsync(new ComplianceCriteria(null, null, null, null));
@@ -60,8 +62,14 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
                 Add(await childPortal.FetchChildAsync(row, WarningsFor(row.PersonId, standing, compliance)));
         }
         IsReadOnly = true;
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId],
-            Detail: "assignment choices (skills, languages, screening and compliance)"));
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
+            Detail: "assignment choices"));
+        // Each candidate's screening and compliance standing was shown: it shows in their access report.
+        var people = rows.Where(r => r.PersonId is not null).Select(r => r.PersonId!.Value).ToList();
+        if (people.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: people, CaseId: caseId,
+                Detail: "assignment choices (skills, languages, screening and compliance)"));
+        await session.CommitAsync();
     }
 
     /// <summary>TEAM-21 and TEAM-25 warnings for one person.</summary>

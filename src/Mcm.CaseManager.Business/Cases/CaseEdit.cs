@@ -74,14 +74,14 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         if (data is null)
         {
             // AUD-9: a refused attempt is recorded too.
-            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "case", RecordIds: [id]));
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.AccessDenied, RecordType: "case", RecordIds: [id], CaseId: id));
             await session.CommitAsync();
             throw new RecordNotFoundException("That case doesn't exist, or you can't see it.");
         }
         Load(data);
         LoadProperty(AssignmentsProperty, await assignmentsPortal.FetchChildAsync(data.Assignments));
         LoadProperty(StatusHistoryProperty, await historyPortal.FetchChildAsync(data.StatusHistory));
-        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id]));
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [id], CaseId: id));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
