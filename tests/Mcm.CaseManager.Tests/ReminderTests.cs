@@ -23,6 +23,9 @@ public sealed class ReminderTests
         }
     }
 
+    private static Task<int?> RunAsync(CapturingMail mail, DateTimeOffset now, Guid user)
+        => Mailer(mail).RunOnceAsync(now, CancellationToken.None, new HashSet<Guid> { user });
+
     private static ReminderMailer Mailer(CapturingMail mail)
         => new(TestDatabase.AppDataSource, mail, new MailOptions { PickupDirectory = "unused", AppUrl = "https://cases.example.org/" },
             TimeProvider.System, NullLogger<ReminderMailer>.Instance);
@@ -65,10 +68,10 @@ public sealed class ReminderTests
 
         var mail = new CapturingMail();
         // Before 7 AM nothing goes out.
-        _ = await Mailer(mail).RunOnceAsync(LocalAt(6, 30), CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(6, 30), worker);
         Assert.IsFalse(mail.Sent.Any(m => m.To == email));
 
-        _ = await Mailer(mail).RunOnceAsync(LocalAt(8), CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(8), worker);
         var sent = mail.Sent.Where(m => m.To == email).ToList();
         Assert.AreEqual(1, sent.Count);
         Assert.AreEqual(MailTexts.DailySubject, sent[0].Subject);
@@ -78,7 +81,7 @@ public sealed class ReminderTests
             "TASK-3: no titles, names or details.");
 
         // Once a day.
-        _ = await Mailer(mail).RunOnceAsync(LocalAt(9), CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(9), worker);
         Assert.AreEqual(1, mail.Sent.Count(m => m.To == email));
     }
 
@@ -96,16 +99,20 @@ public sealed class ReminderTests
         }
         var first = await RaiseAsync();
         var mail = new CapturingMail();
-        _ = await Mailer(mail).RunOnceAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+        // A daytime check: alerts wait for 7 AM to 9 PM.
+        _ = await RunAsync(mail, LocalAt(10), director);
         var sent = mail.Sent.Where(m => m.To == email).ToList();
         Assert.AreEqual(1, sent.Count);
         Assert.AreEqual(MailTexts.AlertsSubject, sent[0].Subject);
 
         var second = await RaiseAsync();
-        _ = await Mailer(mail).RunOnceAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(10, 30), director);
         Assert.AreEqual(1, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.AlertsSubject), "Spaced an hour apart.");
-        _ = await Mailer(mail).RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(61), CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(11, 1), director);
         Assert.AreEqual(2, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.AlertsSubject));
+        _ = await RaiseAsync();
+        _ = await RunAsync(mail, LocalAt(22), director);
+        Assert.AreEqual(2, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.AlertsSubject), "Not after 9 PM.");
 
         await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
         Assert.AreEqual(2, await conn.ExecuteScalarAsync<int>(
@@ -126,17 +133,19 @@ public sealed class ReminderTests
         var firstOfNextMonth = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
 
         var mail = new CapturingMail();
-        _ = await Mailer(mail).RunOnceAsync(LocalAt(8, day: firstOfNextMonth), CancellationToken.None);
+        _ = await RunAsync(mail, LocalAt(8, day: firstOfNextMonth), user);
         Assert.IsFalse(mail.Sent.Any(m => m.To == email && m.Subject == MailTexts.HoursSubject), "Off by default (VOL-7).");
 
         await SetAsync("mail_hours_reminder", "true");
         try
         {
-            _ = await Mailer(mail).RunOnceAsync(LocalAt(8, day: firstOfNextMonth.AddDays(1)), CancellationToken.None);
-            Assert.IsFalse(mail.Sent.Any(m => m.To == email && m.Subject == MailTexts.HoursSubject), "Only on the first.");
-            _ = await Mailer(mail).RunOnceAsync(LocalAt(8, day: firstOfNextMonth), CancellationToken.None);
-            _ = await Mailer(mail).RunOnceAsync(LocalAt(9, day: firstOfNextMonth), CancellationToken.None);
+            // Missed on the first (the app was down): caught up later in the month, once.
+            _ = await RunAsync(mail, LocalAt(8, day: firstOfNextMonth.AddDays(1)), user);
             Assert.AreEqual(1, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.HoursSubject));
+            _ = await RunAsync(mail, LocalAt(9, day: firstOfNextMonth.AddDays(2)), user);
+            Assert.AreEqual(1, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.HoursSubject), "Once a month.");
+            _ = await RunAsync(mail, LocalAt(8, day: firstOfNextMonth.AddMonths(1)), user);
+            Assert.AreEqual(2, mail.Sent.Count(m => m.To == email && m.Subject == MailTexts.HoursSubject), "Next month again.");
         }
         finally
         {

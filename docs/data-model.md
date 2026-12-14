@@ -978,22 +978,26 @@ adopts a retention policy.
 ### Reminder emails
 
 Content-free emails (TASK-3, HOME-4, TEAM-15, VOL-7) go to each active user's `notice_email`. A
-background check every 15 minutes (`ReminderMailer`, as the system) sends:
+background check every 15 minutes (`ReminderMailer`, as the system) sends, only between 7 AM and
+9 PM Minnesota time:
 
 - **alerts**: when someone has unread alerts not yet emailed (`alert.emailed_at`), raised in the
   last week; at most one email an hour per person;
-- **daily**: from 7 AM Minnesota time, once a day, when they have open tasks due today or overdue,
+- **daily**: once a day, when they have open tasks due today or overdue,
   or certifications or screenings to renew (those at most once a week, kind **renewals**). What
   each person has due is read under their own identity through the same data-layer checks as
   their "My work" page;
-- **hours**: on the first of the month, "log your hours" to everyone linked to a person record,
-  only if the Administrator turned it on (VOL-7).
+- **hours**: once a month, from the first (caught up later in the month if the app was down),
+  "log your hours" to everyone linked to a person record, only if the Administrator turned it on
+  (VOL-7).
 
 Every email says only what kind of thing is waiting and links to the app: no name, case number,
 task title or anything from a record. `reminder_log` (user, kind, sent_at; insert-only for the
-app) records what was sent so nothing is sent twice. The settings `mail_alerts` and
+app) records what was sent so nothing is sent twice. Each person is checked separately, so one
+failure doesn't stop the rest; a failed send to an address is tried again after an hour. The settings `mail_alerts` and
 `mail_task_reminders` (on) and `mail_hours_reminder` (off) turn each kind on or off. Mail is off
-while the deployment has no mail server (`Mail__Host` and `Mail__From`).
+while the deployment has no mail server (`Mail__Host` and `Mail__From`); Microsoft 365 sends with
+OAuth (`deploy/runbooks/mail.md`).
 
 ### Reports
 

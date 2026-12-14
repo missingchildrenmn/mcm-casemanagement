@@ -85,8 +85,12 @@ services:
       # Content-free reminder emails (TASK-3); off while MCM_MAIL_HOST or MCM_MAIL_FROM is empty.
       Mail__Host: ${MCM_MAIL_HOST:-}
       Mail__Port: ${MCM_MAIL_PORT:-587}
+      Mail__Security: ${MCM_MAIL_SECURITY:-StartTls}
       Mail__UserName: ${MCM_MAIL_USERNAME:-}
       Mail__Password: ${MCM_MAIL_PASSWORD:-}
+      Mail__OAuthTenantId: ${MCM_MAIL_OAUTH_TENANT_ID:-}
+      Mail__OAuthClientId: ${MCM_MAIL_OAUTH_CLIENT_ID:-}
+      Mail__OAuthClientSecret: ${MCM_MAIL_OAUTH_CLIENT_SECRET:-}
       Mail__From: ${MCM_MAIL_FROM:-}
       Mail__AppUrl: https://${MCM_DOMAIN:?set MCM_DOMAIN in .env}/
     # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.

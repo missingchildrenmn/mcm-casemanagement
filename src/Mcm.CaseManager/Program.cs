@@ -42,6 +42,7 @@ builder.Services.AddHostedService<NightlyMatchCheck>();
 var mailOptions = builder.Configuration.GetSection(Mcm.CaseManager.Mail.MailOptions.Section).Get<Mcm.CaseManager.Mail.MailOptions>()
     ?? new Mcm.CaseManager.Mail.MailOptions();
 builder.Services.AddSingleton(mailOptions);
+builder.Services.AddHttpClient(nameof(Mcm.CaseManager.Mail.MailSender));
 builder.Services.AddSingleton<Mcm.CaseManager.Mail.IMailSender, Mcm.CaseManager.Mail.MailSender>();
 builder.Services.AddHostedService<Mcm.CaseManager.Mail.ReminderMailer>();
 builder.Services.AddSingleton<DocumentUploads>();

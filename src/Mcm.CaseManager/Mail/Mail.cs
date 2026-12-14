@@ -26,10 +26,24 @@ public sealed class MailOptions
     public string? Host { get; set; }
     public int Port { get; set; } = 587;
 
-    /// <summary>StartTls (default), SslOnConnect, or None (only for a local test server).</summary>
+    /// <summary>StartTls (default), SslOnConnect (port 465 uses it anyway), or None (only for a local test server).</summary>
     public string Security { get; set; } = "StartTls";
+
+    /// <summary>The mailbox that signs in to send; also the OAuth user for Microsoft 365.</summary>
     public string? UserName { get; set; }
+
+    /// <summary>A password, for a server that still takes one. Microsoft 365 is retiring this (use OAuth below).</summary>
     public string? Password { get; set; }
+
+    /// <summary>
+    /// Microsoft 365 with OAuth (client credentials): the Entra tenant and an app registration
+    /// allowed to send as <see cref="UserName"/> (SMTP.SendAsApp). With these set, no password is used.
+    /// </summary>
+    public string? OAuthTenantId { get; set; }
+    public string? OAuthClientId { get; set; }
+    public string? OAuthClientSecret { get; set; }
+
+    public bool UsesOAuth => !string.IsNullOrWhiteSpace(OAuthClientId);
 
     /// <summary>The sender address.</summary>
     public string? From { get; set; }
@@ -46,8 +60,12 @@ public sealed class MailOptions
 }
 
 /// <summary>Sends through the configured SMTP server, or writes to the pickup directory.</summary>
-public sealed class MailSender(MailOptions options) : IMailSender
+public sealed class MailSender(MailOptions options, IHttpClientFactory httpClients) : IMailSender
 {
+    private readonly SemaphoreSlim tokenLock = new(1, 1);
+    private string? token;
+    private DateTimeOffset tokenExpires;
+
     public async Task SendAsync(string to, string subject, string body, CancellationToken ct = default)
     {
         var message = new MimeMessage();
@@ -65,17 +83,52 @@ public sealed class MailSender(MailOptions options) : IMailSender
         }
 
         using var client = new SmtpClient();
-        var security = options.Security.Trim().ToUpperInvariant() switch
+        var security = options.Port == 465 ? SecureSocketOptions.SslOnConnect : options.Security.Trim().ToUpperInvariant() switch
         {
             "SSLONCONNECT" => SecureSocketOptions.SslOnConnect,
             "NONE" => SecureSocketOptions.None,
             _ => SecureSocketOptions.StartTls,
         };
         await client.ConnectAsync(options.Host ?? throw new InvalidOperationException("Mail:Host is not set."), options.Port, security, ct);
-        if (!string.IsNullOrEmpty(options.UserName))
+        if (options.UsesOAuth)
+            await client.AuthenticateAsync(new SaslMechanismOAuth2(
+                options.UserName ?? options.From ?? throw new InvalidOperationException("Mail:UserName is not set."), await TokenAsync(ct)), ct);
+        else if (!string.IsNullOrEmpty(options.UserName))
             await client.AuthenticateAsync(options.UserName, options.Password ?? string.Empty, ct);
         await client.SendAsync(message, ct);
         await client.DisconnectAsync(true, ct);
+    }
+
+    /// <summary>An access token for Exchange Online's SMTP, from Microsoft's sign-in service, kept until shortly before it expires.</summary>
+    private async Task<string> TokenAsync(CancellationToken ct)
+    {
+        await tokenLock.WaitAsync(ct);
+        try
+        {
+            if (token is not null && DateTimeOffset.UtcNow < tokenExpires)
+                return token;
+            using var http = httpClients.CreateClient(nameof(MailSender));
+            using var response = await http.PostAsync(
+                new Uri($"https://login.microsoftonline.com/{Uri.EscapeDataString(options.OAuthTenantId ?? throw new InvalidOperationException("Mail:OAuthTenantId is not set."))}/oauth2/v2.0/token"),
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "client_credentials",
+                    ["client_id"] = options.OAuthClientId ?? string.Empty,
+                    ["client_secret"] = options.OAuthClientSecret ?? string.Empty,
+                    ["scope"] = "https://outlook.office365.com/.default",
+                }), ct);
+            response.EnsureSuccessStatusCode();
+            using var json = await System.Text.Json.JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            token = json.RootElement.GetProperty("access_token").GetString()
+                ?? throw new InvalidOperationException("No access token in the response.");
+            var seconds = json.RootElement.TryGetProperty("expires_in", out var e) && e.TryGetInt32(out var s) ? s : 3600;
+            tokenExpires = DateTimeOffset.UtcNow.AddSeconds(Math.Max(60, seconds - 300));
+            return token;
+        }
+        finally
+        {
+            tokenLock.Release();
+        }
     }
 }
 
