@@ -93,6 +93,11 @@ else
         }
     </dl>
 
+    @if (person.ClientDataVisible)
+    {
+        <VehiclesSection PersonId="person.Id" />
+    }
+
     <ProfessionalSection PersonId="person.Id" />
 
     @if (teamError is not null)

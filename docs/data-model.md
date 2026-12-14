@@ -586,15 +586,22 @@ views are access-logged like any person view.
 
 ### Connections between cases
 
-**person_vehicle**: person, make, model, color, plate, plate state, notes (LINK-1).
+**person_vehicle** (built in 0028): person, make, model, color, plate, plate state, notes (LINK-1);
+at least one of make, model or plate. A stored plate match value (letters and digits, upper case) is
+used by the match check. Client data: seen with `mcm.can_see_client_data` and changed with
+`mcm.can_edit_person`, like the person's other names.
 
 **match_candidate**: person A, person B, score, matched on (list of identifiers that matched),
 first found at, last checked at, status (open, same person, related cases, not the same
 person), decided by, decided at, note (LINK-2, LINK-3). A "not the same person" pair is raised
 again only if a new identifier matches.
 
-**related_case**: case A, case B, reason, linked by, linked at, unlinked by, unlinked at
-(LINK-4).
+**related_case** (built in 0028): case A, case B (each pair stored once, A < B), reason, linked by,
+linked at, unlinked by, unlinked at, unlink note (LINK-4). Only a Director who can see both cases links
+or unlinks; a link is never changed or deleted, only unlinked, and a pair can be linked again. Whoever
+can see either case sees the other's number, open or closed, and lead, never its contents (LINK-5);
+showing them is logged as a case lookup. Only Directors see the reason. Linking alerts each case's
+current assignees (alert kind `related_case`, linked to their own case).
 
 Matching (LINK-2) is deterministic SQL: normalized exact matches on phone, email, plate and
 date of birth; `pg_trgm` similarity on names and aliases; address comparison after

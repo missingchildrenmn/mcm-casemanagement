@@ -326,6 +326,8 @@ public static class AuditText
     {
         ["mcm.person"] = "person",
         ["mcm.person_alias"] = "alias",
+        ["mcm.person_vehicle"] = "vehicle",
+        ["mcm.related_case"] = "related case link",
         ["mcm.person_language"] = "language",
         ["mcm.contact_method"] = "contact method",
         ["mcm.organization"] = "organization",

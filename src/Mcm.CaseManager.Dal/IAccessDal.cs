@@ -214,6 +214,9 @@ public static class AlertKinds
 
     /// <summary>A tip was attached to a case of the user's (TIP-6); linked to the tip.</summary>
     public const string NewTip = "new_tip";
+
+    /// <summary>A Director linked a case of the user's as related to another (LINK-4); linked to the user's case.</summary>
+    public const string RelatedCase = "related_case";
 }
 
 public sealed record AlertData(

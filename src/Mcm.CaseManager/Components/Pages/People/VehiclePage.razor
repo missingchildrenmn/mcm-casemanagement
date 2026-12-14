@@ -1,0 +1,142 @@
+@page "/people/{PersonId:guid}/vehicles/new"
+@page "/vehicles/{VehicleId:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.CaseWorker},{McmRoles.Intake}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<VehicleEdit> VehiclePortal
+@inject Csla.Blazor.ViewModel<VehicleEdit> vm
+@inject NavigationManager Navigation
+
+@* LINK-1: a vehicle on a person (make, model, color, plate and state). *@
+
+<PageTitle>Vehicle · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Vehicle</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="@(PersonId is { } back ? $"people/{back}" : "people")">Back</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? "Add a vehicle" : VehicleText.Describe(m.Color, m.Make, m.Model))</h1>
+    <p class="text-muted">On <a href="people/@m.PersonId">@m.PersonName</a>'s record</p>
+
+    <form class="vehicle-form" @onsubmit="SaveAsync">
+        <fieldset disabled="@(!m.CanChange)">
+            <div class="row g-3">
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Make)" />
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Model)" />
+                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Color)" />
+            </div>
+            <div class="row g-3">
+                <TextField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Plate)" />
+                <TextField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.PlateState)" />
+            </div>
+            <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions d-flex flex-wrap gap-2">
+            @if (m.CanChange)
+            {
+                <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+            }
+            <a class="btn btn-link" href="people/@m.PersonId">@(m.CanChange ? "Cancel" : "Back")</a>
+            @if (m.CanChange && !m.IsNew)
+            {
+                <button type="button" class="btn btn-outline-danger ms-auto" disabled="@busy" @onclick="() => confirmRemove = true">Remove…</button>
+            }
+        </div>
+        @if (confirmRemove)
+        {
+            <div class="alert alert-warning mt-3" role="alert">
+                <p class="mb-2">Remove this vehicle from the record? The record's history keeps a copy.</p>
+                <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="RemoveAsync">Remove</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => confirmRemove = false">Cancel</button>
+            </div>
+        }
+    </form>
+}
+
+@code {
+    [Parameter] public Guid? PersonId { get; set; }
+    [Parameter] public Guid? VehicleId { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool busy;
+    private bool confirmRemove;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        vm.ModelPropertyChanged -= OnChanged;
+        vm.ModelPropertyChanged += OnChanged;
+        vm.PropertyChanged -= OnChanged;
+        vm.PropertyChanged += OnChanged;
+        loadError = saveError = null;
+        await vm.RefreshAsync(async () => VehicleId is { } id
+            ? await VehiclePortal.PortalFetchAsync(id)
+            : await VehiclePortal.PortalCreateAsync(PersonId ?? Guid.Empty));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var personId = vm.Model.PersonId;
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else
+                Navigation.NavigateTo($"people/{personId}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RemoveAsync()
+    {
+        if (vm.Model is null || busy)
+            return;
+        busy = true;
+        saveError = null;
+        try
+        {
+            var personId = vm.Model.PersonId;
+            vm.Model.Delete();
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+            {
+                var error = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+                confirmRemove = false;
+                // Start again from what is saved, so the form isn't left marked for removal.
+                await OnParametersSetAsync();
+                saveError ??= error;
+            }
+            else
+                Navigation.NavigateTo($"people/{personId}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
