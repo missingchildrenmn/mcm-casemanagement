@@ -1,0 +1,136 @@
+@page "/admin/tags"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<TagList> TagPortal
+
+<PageTitle>Case tags · MCM Case Manager</PageTitle>
+
+<h1>Case tags</h1>
+<p class="text-muted">
+    Tags go up to three levels deep. Each has a definition, shown when a case worker picks it, and
+    search keywords. Tags in use are retired, never deleted.
+    <a href="admin/duplicates">Possible duplicates</a> · <a href="tags/try">Try the tag picker</a> · <a href="admin/lists">Other lists</a>
+</p>
+
+<nav aria-label="Where you are" class="mb-2">
+    <ol class="breadcrumb mb-0">
+        <li class="breadcrumb-item"><a href="admin/tags">All tags</a></li>
+        @if (current is not null)
+        {
+            var parts = current.Path.Split(" › ");
+            @for (var i = 0; i < parts.Length; i++)
+            {
+                if (i == parts.Length - 1)
+                {
+                    <li class="breadcrumb-item active" aria-current="page">@parts[i]</li>
+                }
+                else if (i == parts.Length - 2 && current.ParentId is { } parentId)
+                {
+                    <li class="breadcrumb-item"><a href="admin/tags?parent=@parentId">@parts[i]</a></li>
+                }
+                else
+                {
+                    <li class="breadcrumb-item">@parts[i]</li>
+                }
+            }
+        }
+    </ol>
+</nav>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (tags is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        @if (current is null || current.Depth < 3)
+        {
+            <a class="btn btn-primary btn-sm" href="admin/tags/new@(Parent is { } p ? $"?parent={p}" : "")">
+                @(current is null ? "Add a top-level tag" : $"Add a tag under {current.Name}")
+            </a>
+        }
+        @if (current is not null)
+        {
+            <a class="btn btn-outline-secondary btn-sm" href="admin/tags/@current.Id">Edit @current.Name</a>
+        }
+    </div>
+    @if (current?.Definition is { Length: > 0 } definition)
+    {
+        <p class="small">@definition</p>
+    }
+    @if (tags.Count == 0)
+    {
+        <p class="text-muted">@(current is null ? "There are no tags yet." : "No tags under this one.")</p>
+    }
+    else
+    {
+        <ul class="tag-admin-list list-unstyled">
+            @foreach (var t in tags)
+            {
+                <li class="tag-admin-item @(t.Retired ? "text-muted" : null)" @key="t.Id">
+                    <div class="d-flex flex-wrap gap-2 align-items-baseline">
+                        @if (t.Depth < 3)
+                        {
+                            <a class="fw-semibold" href="admin/tags?parent=@t.Id">@t.Name</a>
+                            <span class="small text-muted">@(t.ChildCount == 1 ? "1 sub-tag" : $"{t.ChildCount} sub-tags")</span>
+                        }
+                        else
+                        {
+                            <span class="fw-semibold">@t.Name</span>
+                        }
+                        @if (t.Retired)
+                        {
+                            <span class="badge text-bg-secondary">Retired</span>
+                        }
+                        <a class="small" href="admin/tags/@t.Id">Edit</a>
+                    </div>
+                    @if (t.Definition is { Length: > 0 })
+                    {
+                        <div class="small">@t.Definition</div>
+                    }
+                    @if (t.Keywords.Length > 0)
+                    {
+                        <div class="small text-muted">Keywords: @t.Keywords</div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "parent")] public Guid? Parent { get; set; }
+
+    private TagList? tags;
+    private TagInfo? current;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        tags = null;
+        current = null;
+        try
+        {
+            if (Parent is { } parent)
+            {
+                current = (await TagPortal.PortalFetchAsync(TagQuery.Selected, parent.ToString(), true)).FirstOrDefault();
+                if (current is null)
+                {
+                    error = "That tag doesn't exist.";
+                    return;
+                }
+            }
+            tags = await TagPortal.PortalFetchAsync(TagQuery.Children, Parent?.ToString() ?? string.Empty, true);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}

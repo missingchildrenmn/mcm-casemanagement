@@ -302,6 +302,14 @@ hierarchy at most three levels deep (enforced when tags are created or moved), f
 "Vulnerable" → "Medical" → "ADHD". Reports roll every tag up into its ancestors, counting each
 case once per tag (RPT-6).
 
+Built in stage 5 (migration `0008_lookups_tags.sql`): `case_category` (with a generic starting
+list the Administrator replaces) and `tag` (parent, name, definition, `keywords text[]`, sort
+order, retired). A trigger enforces the three levels and refuses a move under the tag's own
+sub-tags; names are unique among siblings only. `mcm.normalize_name`, `mcm.name_stem` (drops a
+plural ending) and `mcm.tag_redundancy` compute the ADM-4 warnings. `inquiry_type` and
+`activity_type` gained a `definition` column. Tags list most-used first once `case_tag` exists
+(stage 8); until then they are listed by sort order and name.
+
 **case_category_change**: case, from category, to category, reason, changed by, changed at
 (CASE-14). The opening category is never updated after the case is created.
 

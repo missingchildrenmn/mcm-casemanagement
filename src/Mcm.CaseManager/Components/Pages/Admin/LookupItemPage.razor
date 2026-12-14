@@ -1,0 +1,102 @@
+@page "/admin/lists/{List}/new"
+@page "/admin/lists/{List}/{Id:guid}"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@using Mcm.CaseManager.Components.Lists
+@inject IDataPortal<LookupItemEdit> ItemPortal
+@inject Csla.Blazor.ViewModel<LookupItemEdit> vm
+@inject NavigationManager Navigation
+
+<PageTitle>@ListText.ListName(List) · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@ListText.ListName(List)</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="admin/lists">Back to the lists</a>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <h1>@(m.IsNew ? $"Add to {ListText.ListName(List).ToLowerInvariant()}" : m.Name)</h1>
+    <form class="lookup-form" @onsubmit="SaveAsync">
+        <TextField Property="vm.GetPropertyInfo(() => m.Name)" />
+        <NameWarnings List="@List" Id="m.Id" Name="@m.Name" Href="@(id => $"admin/lists/{List}/{id}")" />
+        @if (m.HasDefinition)
+        {
+            <TextField Property="vm.GetPropertyInfo(() => m.Definition)" Rows="2"
+                       Hint="When to use this entry, so everyone uses it the same way." />
+        }
+        <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => m.SortOrder)" InvalidValue="-1"
+                     Hint="Lower numbers come first; entries with the same number are listed by name." />
+        <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Retired)" />
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="admin/lists/@List">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public string List { get; set; } = string.Empty;
+    [Parameter] public Guid? Id { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        if (!LookupLists.All.Contains(List))
+        {
+            loadError = "There is no such list.";
+            return;
+        }
+        if (Id is { } id)
+            await vm.RefreshAsync(async () => await ItemPortal.PortalFetchAsync(List, id));
+        else
+            await vm.RefreshAsync(async () => await ItemPortal.PortalCreateAsync(List));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"admin/lists/{List}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

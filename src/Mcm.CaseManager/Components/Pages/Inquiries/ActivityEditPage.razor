@@ -27,7 +27,7 @@ else
 
     <form class="activity-form" @onsubmit="SaveAsync">
         <div class="row g-3">
-            <LookupField Class="col-md-4" Property="vm.GetPropertyInfo(() => a.TypeId)" Items="types" Label="Kind of activity" />
+            <LookupField Class="col-md-4" Property="vm.GetPropertyInfo(() => a.TypeId)" Items="types" Label="Kind of activity" CurrentName="@a.TypeName" />
             <DateTimeField Class="col-sm-7 col-md-5" Property="vm.GetPropertyInfo(() => a.OccurredAt)" />
             <NumberField Class="col-sm-5 col-md-3" Property="vm.GetPropertyInfo(() => a.DurationMinutes)" />
         </div>

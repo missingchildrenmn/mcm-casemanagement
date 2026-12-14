@@ -1,0 +1,140 @@
+using System.ComponentModel.DataAnnotations;
+using Csla;
+using Csla.Rules;
+using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.Security;
+using Mcm.CaseManager.Dal;
+
+namespace Mcm.CaseManager.Business.Lists;
+
+/// <summary>
+/// One entry of an Administrator-maintained lookup list (ADM-1): a name, a definition shown
+/// to users where the list has one (CASE-22), a sort order and a retired flag. Entries are
+/// retired, never deleted (CASE-17).
+/// </summary>
+[CslaImplementProperties]
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
+{
+    /// <summary>The list, as stored (see <see cref="LookupLists"/>).</summary>
+    public partial string List { get; private set; }
+
+    public partial Guid Id { get; private set; }
+
+    [Display(Name = "Name")]
+    [StringLength(100)]
+    public partial string Name { get; set; }
+
+    [Display(Name = "Definition")]
+    [StringLength(1000)]
+    public partial string? Definition { get; set; }
+
+    [Display(Name = "Order in the list")]
+    public partial int SortOrder { get; set; }
+
+    [Display(Name = "Retired (no longer offered)")]
+    public partial bool Retired { get; set; }
+
+    /// <summary>A fixed code some entries carry (an inquiry type's tab).</summary>
+    public partial string? Code { get; private set; }
+
+    public partial long Version { get; private set; }
+
+    public bool HasDefinition => LookupLists.HasDefinition(List);
+
+    protected override void AddBusinessRules()
+    {
+        base.AddBusinessRules();
+        BusinessRules.AddRule(new Required(NameProperty) { MessageText = "A name is needed." });
+        BusinessRules.AddRule(new MinValue<int>(SortOrderProperty, 0) { MessageText = "Use 0 or more." });
+    }
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+    {
+        BusinessRules.AddRule(typeof(LookupItemEdit), new IsInRole(AuthorizationActions.CreateObject, McmRoles.Administrator));
+        BusinessRules.AddRule(typeof(LookupItemEdit), new IsInRole(AuthorizationActions.GetObject, McmRoles.Administrator));
+        BusinessRules.AddRule(typeof(LookupItemEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.Administrator));
+    }
+
+    [Create]
+    private async Task Create(string list)
+    {
+        LoadProperty(ListProperty, LookupLists.Check(list));
+        LoadProperty(SortOrderProperty, 100);
+        await BusinessRules.CheckRulesAsync();
+    }
+
+    [Fetch]
+    private async Task Fetch(string list, Guid id, [Inject] ILookupAdminDal dal)
+    {
+        var data = await dal.GetAsync(LookupLists.Check(list), id)
+            ?? throw new RecordNotFoundException("That entry doesn't exist.");
+        LoadProperty(ListProperty, list);
+        LoadProperty(IdProperty, data.Id);
+        LoadProperty(NameProperty, data.Name);
+        LoadProperty(DefinitionProperty, data.Definition);
+        LoadProperty(SortOrderProperty, data.SortOrder);
+        LoadProperty(RetiredProperty, data.Retired);
+        LoadProperty(CodeProperty, data.Code);
+        LoadProperty(VersionProperty, data.Version);
+        await BusinessRules.CheckRulesAsync();
+    }
+
+    [Insert]
+    private async Task Insert([Inject] ILookupAdminDal dal)
+    {
+        var (id, version) = await dal.InsertAsync(ReadProperty(ListProperty), ToData());
+        LoadProperty(IdProperty, id);
+        LoadProperty(VersionProperty, version);
+    }
+
+    [Update]
+    private async Task Update([Inject] ILookupAdminDal dal)
+        => LoadProperty(VersionProperty, await dal.UpdateAsync(ReadProperty(ListProperty), ToData()));
+
+    private LookupItemData ToData() => new(
+        ReadProperty(IdProperty), ReadProperty(NameProperty).Trim(),
+        HasDefinition ? ListText.Clean(ReadProperty(DefinitionProperty)) : null,
+        ReadProperty(SortOrderProperty), ReadProperty(RetiredProperty), null, ReadProperty(VersionProperty));
+}
+
+/// <summary>Display names for the lookup lists.</summary>
+public static class ListText
+{
+    public static string ListName(string list) => list switch
+    {
+        LookupLists.InquiryTypes => "Inquiry types",
+        LookupLists.ActivityTypes => "Activity types",
+        LookupLists.CaseCategories => "Case categories",
+        LookupLists.Languages => "Languages",
+        _ => list,
+    };
+
+    /// <summary>What a redundancy warning means, in words (ADM-4).</summary>
+    public static string WarningText(string kind) => kind switch
+    {
+        "same_name" => "Same name",
+        "similar_name" => "Similar name",
+        "retired" => "Retired, with the same name: bring it back instead?",
+        "parent" => "Same name as its parent",
+        "child" => "Same name as one of its sub-tags",
+        "name_is_keyword" => "This name is a keyword of",
+        "keyword_is_name" => "A keyword is the name of",
+        _ => kind,
+    };
+
+    /// <summary>Why two entries are listed as possible duplicates (ADM-4).</summary>
+    public static string DuplicateText(string kind) => kind switch
+    {
+        "same_name" => "Same name",
+        "similar_name" => "Similar name",
+        "retired" => "Same name; one is retired",
+        "parent" or "child" => "Same name as its parent or sub-tag",
+        "name_is_keyword" or "keyword_is_name" => "A name is the other's keyword",
+        _ => kind,
+    };
+
+    /// <summary>Trims text, and turns blank into null.</summary>
+    public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

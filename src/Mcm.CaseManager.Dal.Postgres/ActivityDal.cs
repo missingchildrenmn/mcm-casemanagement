@@ -33,8 +33,9 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
                    a.occurred_at AS "OccurredAt", a.duration_minutes AS "DurationMinutes",
                    a.participants AS "Participants", a.narrative AS "Narrative", a.next_steps AS "NextSteps",
                    a.information_source AS "InformationSource", u.display_name AS "RecordedByName",
-                   a.xmin::text::bigint AS "Version"
+                   a.xmin::text::bigint AS "Version", ty.name AS "TypeName"
               FROM mcm.activity a
+              JOIN mcm.activity_type ty ON ty.id = a.type_id
               LEFT JOIN mcm.inquiry i ON i.id = a.inquiry_id
               LEFT JOIN mcm.case_file c ON c.id = a.case_id
               LEFT JOIN mcm.app_user u ON u.id = a.recorded_by
@@ -43,7 +44,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         await s.CommitAsync(ct);
         return row is null ? null : new ActivityData(row.Id, row.InquiryId, row.CaseId, row.ParentNumber, row.TypeId,
             InquiryDal.Utc(row.OccurredAt), row.DurationMinutes, row.Participants, row.Narrative, row.NextSteps,
-            row.InformationSource, row.RecordedByName, row.Version);
+            row.InformationSource, row.RecordedByName, row.Version, row.TypeName);
     }
 
     public async Task<(Guid Id, long Version)> InsertAsync(ActivityData activity, CancellationToken ct = default)
@@ -165,6 +166,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
         public string? NextSteps { get; set; }
         public string? InformationSource { get; set; }
         public string? RecordedByName { get; set; }
+        public string? TypeName { get; set; }
         public long Version { get; set; }
     }
 

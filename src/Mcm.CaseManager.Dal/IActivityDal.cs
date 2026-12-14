@@ -37,7 +37,8 @@ public sealed record ActivityData(
     string? NextSteps,
     string? InformationSource,
     string? RecordedByName,
-    long Version);
+    long Version,
+    string? TypeName = null);
 
 public sealed record ActivityListItemData(
     Guid Id,

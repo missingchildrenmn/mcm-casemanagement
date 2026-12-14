@@ -1,0 +1,149 @@
+@page "/admin/tags/new"
+@page "/admin/tags/{Id:guid}"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@using Mcm.CaseManager.Components.Lists
+@inject IDataPortal<TagEdit> TagPortal
+@inject IDataPortal<TagList> TagListPortal
+@inject Csla.Blazor.ViewModel<TagEdit> vm
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "New tag" : "Tag") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(Id is null ? "New tag" : "Tag")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="admin/tags">Back to the tags</a>
+}
+else if (vm.Model is null || all is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var t = vm.Model;
+    <h1>@(t.IsNew ? "New tag" : t.Name)</h1>
+    @if (!t.IsNew)
+    {
+        <p class="text-muted">@t.Path</p>
+    }
+    <form class="tag-form" @onsubmit="SaveAsync">
+        <div class="mb-3">
+            <label class="form-label" for="tag-parent">Under</label>
+            <select id="tag-parent" class="form-select" @bind="ParentText">
+                <option value="">(top level)</option>
+                @foreach (var p in Parents(t))
+                {
+                    <option value="@p.Id">@p.Path@(p.Retired ? " (retired)" : "")</option>
+                }
+            </select>
+            <div class="form-text">Tags go at most three levels deep.</div>
+        </div>
+        <TextField Property="vm.GetPropertyInfo(() => t.Name)" />
+        <TextField Property="vm.GetPropertyInfo(() => t.Definition)" Rows="2"
+                   Hint="Shown when a case worker picks this tag, so everyone uses it the same way." />
+        <TextField Property="vm.GetPropertyInfo(() => t.Keywords)"
+                   Hint="Other words people might type for this tag, separated by commas (for example: ADD, attention)." />
+        <NameWarnings List="@NameWarningList.Tags" Id="t.Id" ParentId="t.ParentId" Name="@t.Name" Keywords="@t.Keywords"
+                      Href="@(id => $"admin/tags/{id}")" />
+        <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => t.SortOrder)" InvalidValue="-1"
+                     Hint="Lower numbers come first among tags in the same place; equal numbers are listed by name." />
+        <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => t.Retired)" />
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="@BackUrl">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "parent")] public Guid? Parent { get; set; }
+
+    private TagList? all;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    private string BackUrl => vm.Model?.ParentId is { } p ? $"admin/tags?parent={p}" : "admin/tags";
+
+    private string ParentText
+    {
+        get => vm.Model?.ParentId?.ToString() ?? string.Empty;
+        set
+        {
+            if (vm.Model is { } t)
+                t.ParentId = Guid.TryParse(value, out var id) ? id : null;
+        }
+    }
+
+    /// <summary>
+    /// Where the tag can go: never itself or below itself, and only where the tag with its own
+    /// sub-tags still fits in three levels.
+    /// </summary>
+    private IEnumerable<TagInfo> Parents(TagEdit t)
+    {
+        var below = t.IsNew || t.Path is null ? [] : all!.Where(x => x.Path.StartsWith(t.Path + " › ", StringComparison.Ordinal)).ToList();
+        var ownDepth = t.Path?.Split(" › ").Length ?? 1;
+        var height = below.Count == 0 ? 1 : below.Max(x => x.Depth) - ownDepth + 1;
+        // The current parent is always listed, so the box shows what will be saved.
+        return all!.Where(p => p.Id == t.ParentId
+                               || (p.Depth + height <= 3 && p.Id != t.Id && !below.Contains(p) && !p.Retired));
+    }
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        try
+        {
+            all = await TagListPortal.PortalFetchAsync(TagQuery.All, string.Empty, true);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        if (Id is { } id)
+            await vm.RefreshAsync(async () => await TagPortal.PortalFetchAsync(id));
+        else
+            await vm.RefreshAsync(async () => await TagPortal.PortalCreateAsync(Parent ?? Guid.Empty));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo(BackUrl);
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

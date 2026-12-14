@@ -1,0 +1,77 @@
+@page "/admin/duplicates"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Lists
+@inject IDataPortal<DuplicateList> DuplicatePortal
+
+<PageTitle>Possible duplicates · MCM Case Manager</PageTitle>
+
+<h1>Possible duplicates</h1>
+<p class="text-muted">
+    Entries that look alike: the same name (ignoring capitals, spacing, punctuation and plurals),
+    nearly the same name, or a name that is another tag's keyword. Some are deliberate; this list
+    only points them out.
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (sections is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    @foreach (var (list, title, duplicates) in sections)
+    {
+        <section class="mb-4">
+            <h2>@title</h2>
+            @if (duplicates.Count == 0)
+            {
+                <p class="text-muted">Nothing looks repeated.</p>
+            }
+            else
+            {
+                <table class="table table-sm">
+                    <thead><tr><th>Entry</th><th>Looks like</th><th>Why</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in duplicates)
+                        {
+                            <tr>
+                                <td><a href="@Href(list, d.FirstId)">@d.FirstPath</a></td>
+                                <td><a href="@Href(list, d.SecondId)">@d.SecondPath</a></td>
+                                <td class="small">@d.Text</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    }
+}
+
+@code {
+    private List<(string List, string Title, DuplicateList Items)>? sections;
+    private string? error;
+
+    private static string Href(string list, Guid id)
+        => list == NameWarningList.Tags ? $"admin/tags/{id}" : $"admin/lists/{list}/{id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var result = new List<(string, string, DuplicateList)>
+            {
+                (NameWarningList.Tags, "Case tags", await DuplicatePortal.PortalFetchAsync(NameWarningList.Tags)),
+            };
+            foreach (var list in LookupLists.All)
+                result.Add((list, ListText.ListName(list), await DuplicatePortal.PortalFetchAsync(list)));
+            sections = result;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+}
