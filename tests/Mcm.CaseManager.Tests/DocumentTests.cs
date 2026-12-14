@@ -37,6 +37,7 @@ public sealed class DocumentTests
         await using var host = HostFor(await SignInAsync(intake));
         var inquiryId = await NewInquiryAsync(host);
         var bytes = RandomNumberGenerator.GetBytes(2_500_000); // three chunks
+        bytes[0] = 0; // never by chance the start of a program (DOC-5)
 
         var saved = await UploadAsync(host, intake, RecordRef.Inquiry, inquiryId, "C:\\photos\\scan 1.PNG", bytes);
         Assert.AreEqual("scan 1.PNG", saved.FileName);
@@ -45,7 +46,7 @@ public sealed class DocumentTests
         Assert.AreEqual(bytes.Length, saved.SizeBytes);
         Assert.AreEqual(inquiryId, saved.Links.Single().RecordId);
 
-        var dal = new DocumentDal(TestDatabase.SessionsFor(intake), new PostgresDocumentStore(TestDatabase.SessionsFor(intake)));
+        var dal = new DocumentDal(TestDatabase.SessionsFor(intake), new PostgresDocumentStore(TestDatabase.SessionsFor(intake)), new NoMalwareScanner());
         using var copy = new MemoryStream();
         Assert.IsTrue(await dal.CopyContentToAsync(saved.Id, copy));
         CollectionAssert.AreEqual(bytes, copy.ToArray());
@@ -161,7 +162,7 @@ public sealed class DocumentTests
         await using var other = HostFor(await SignInAsync(outsider));
         var ex = await Assert.ThrowsAsync<DataPortalException>(() => other.GetDataPortal<DocumentEdit>().PortalFetchAsync(documentId));
         Assert.IsInstanceOfType<RecordNotFoundException>(ex.BusinessException);
-        var dal = new DocumentDal(TestDatabase.SessionsFor(outsider), new PostgresDocumentStore(TestDatabase.SessionsFor(outsider)));
+        var dal = new DocumentDal(TestDatabase.SessionsFor(outsider), new PostgresDocumentStore(TestDatabase.SessionsFor(outsider)), new NoMalwareScanner());
         Assert.IsFalse(await dal.CopyContentToAsync(documentId, Stream.Null));
     }
 
@@ -178,7 +179,7 @@ public sealed class DocumentTests
         DocumentFiles FilesFor(Guid user)
         {
             var sessions = TestDatabase.SessionsFor(user);
-            return new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+            return new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions), new NoMalwareScanner()),
                 new AuditDal(sessions, new FixedUserContext(user, null), TestDatabase.AppDataSource));
         }
 
@@ -229,7 +230,7 @@ public sealed class DocumentTests
                 Encoding.UTF8.GetBytes(eml.ReplaceLineEndings("\r\n")))).Id;
 
         var sessions = TestDatabase.SessionsFor(intake);
-        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions), new NoMalwareScanner()),
             new AuditDal(sessions, new FixedUserContext(intake, null), TestDatabase.AppDataSource));
         var preview = await files.ReadEmailAsync(documentId, await SignInAsync(intake));
         Assert.IsNotNull(preview);
@@ -266,7 +267,7 @@ public sealed class DocumentTests
             documentId = (await UploadAsync(host, intake, RecordRef.Inquiry, await NewInquiryAsync(host), "renamed.msg",
                 Encoding.UTF8.GetBytes("not an Outlook file"))).Id;
         var sessions = TestDatabase.SessionsFor(intake);
-        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions), new NoMalwareScanner()),
             new AuditDal(sessions, new FixedUserContext(intake, null), TestDatabase.AppDataSource));
         Assert.IsNull(await files.ReadEmailAsync(documentId, await SignInAsync(intake)));
     }
@@ -280,7 +281,7 @@ public sealed class DocumentTests
         await using (var host = HostFor(await SignInAsync(intake)))
             documentId = (await UploadAsync(host, intake, RecordRef.Inquiry, await NewInquiryAsync(host), "report.docx", [1, 2, 3])).Id;
         var sessions = TestDatabase.SessionsFor(intake);
-        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions)),
+        var files = new DocumentFiles(new DocumentDal(sessions, new PostgresDocumentStore(sessions), new NoMalwareScanner()),
             new AuditDal(sessions, new FixedUserContext(intake, null), TestDatabase.AppDataSource));
         Assert.AreEqual(FileOpenResult.NotViewable, (await files.OpenAsync(documentId, FileUse.ViewInBrowser, await SignInAsync(intake))).Result);
 
@@ -320,6 +321,7 @@ public sealed class DocumentTests
         await using var host = HostFor(await SignInAsync(intake));
         var inquiryId = await NewInquiryAsync(host);
         var bytes = RandomNumberGenerator.GetBytes(1_300_000);
+        bytes[0] = 0; // never by chance the start of a program (DOC-5)
         var document = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
         var token = Guid.NewGuid();
         document.AttachFile(token, "scan.jpg", bytes.Length);

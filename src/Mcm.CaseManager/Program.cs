@@ -32,6 +32,15 @@ var appConnectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App is not set.");
 var migrationConnectionString = builder.Configuration.GetConnectionString("Migrations");
 
+// DOC-5: uploads are checked by ClamAV's clamd when "Malware:Host" is set; otherwise they are
+// stored as not scanned (a warning is logged outside development).
+var malwareOptions = builder.Configuration.GetSection(MalwareScanOptions.Section).Get<MalwareScanOptions>() ?? new MalwareScanOptions();
+if (!string.IsNullOrWhiteSpace(malwareOptions.Host))
+{
+    builder.Services.AddSingleton(malwareOptions);
+    builder.Services.AddSingleton<IMalwareScanner, ClamAvScanner>();
+}
+
 // Data layer on the application's login (mcm_app).
 builder.Services.AddMcmPostgres(appConnectionString);
 builder.Services.AddScoped<IUserContext, CslaUserContext>();
@@ -90,7 +99,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddHealthChecks()
-    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"])
+    .AddCheck<MalwareScannerHealthCheck>("malware-scanner", tags: ["ready"]);
 
 builder.Services.AddSingleton<McmEnvironment>();
 builder.Services.AddSingleton(SecondFactorOptions.From(builder.Configuration));
@@ -106,6 +116,8 @@ if (!string.IsNullOrWhiteSpace(migrationConnectionString))
     await runner.RunAsync();
 }
 await app.Services.GetRequiredService<McmEnvironment>().InitializeAsync();
+if (string.IsNullOrWhiteSpace(malwareOptions.Host) && !app.Environment.IsDevelopment())
+    app.Logger.LogWarning("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
 
 if (!app.Environment.IsDevelopment())
 {

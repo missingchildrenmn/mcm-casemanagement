@@ -20,7 +20,7 @@ public static class DocumentValues
     ];
 
     /// <summary>
-    /// Program and script files are refused (DOC-5 in part; malware scanning comes later).
+    /// Program and script files are refused (DOC-5), here by name and in the data layer by content; the data layer also has every upload scanned for malware.
     /// Checked on the file name's extension.
     /// </summary>
     private static readonly HashSet<string> Blocked = new(StringComparer.OrdinalIgnoreCase)

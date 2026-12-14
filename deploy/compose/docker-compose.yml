@@ -3,6 +3,9 @@
 #   docker compose -f deploy/compose/docker-compose.yml up -d db     # database only, for `dotnet run`
 #   docker compose -f deploy/compose/docker-compose.yml up -d --build # database and app container
 #
+# With the malware scanner (DOC-5; the first start downloads ClamAV's signatures, a few minutes):
+#   $env:MCM_MALWARE_HOST="clamav"; docker compose -f deploy/compose/docker-compose.yml --profile scan up -d --build
+#
 # The passwords below are development defaults for a database that holds synthetic data only.
 # For a real deployment (TLS, backups) use deploy/compose-prod instead.
 
@@ -41,11 +44,21 @@ services:
       #   docker compose -f deploy/compose/docker-compose.yml cp app:/tmp/mail ./mail
       Mail__PickupDirectory: /tmp/mail
       Mail__AppUrl: http://localhost:8080/
+      # DOC-5: "clamav" with the "scan" profile; empty stores uploads as not scanned.
+      Malware__Host: ${MCM_MALWARE_HOST:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       db:
         condition: service_healthy
 
+  clamav:
+    image: clamav/clamav:1.5
+    profiles: [scan]
+    volumes:
+      - ../clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - mcm-dev-clamav:/var/lib/clamav
+
 volumes:
   mcm-dev-db:
+  mcm-dev-clamav:

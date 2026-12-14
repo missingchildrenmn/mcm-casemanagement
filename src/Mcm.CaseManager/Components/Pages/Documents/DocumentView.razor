@@ -32,6 +32,8 @@ else
     <p class="text-muted small">
         @DocumentValues.FormatSize(d.SizeBytes) · added @InquiryText.DateTime(d.UploadedAt) by @(d.UploadedByName ?? "—")
         <br /><span class="text-break">SHA-256 @d.Sha256</span>
+        @* DOC-5 *@
+        <br /><span class="malware-scan">@(d.MalwareScanned ? "Checked for malware when added" : "Not checked for malware (added before scanning was set up, or with it off)")</span>
     </p>
 
     @* DOC-2: viewed in the browser, not saved to the device (SEC-10). *@

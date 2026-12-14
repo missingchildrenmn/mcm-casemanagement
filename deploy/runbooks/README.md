@@ -11,6 +11,8 @@ runs:
   Apple, the settings, and rotating their secrets.
 - [Reminder emails](mail.md): sending from MCM's Microsoft 365 (OAuth) or another provider, and
   what to check when emails don't arrive.
+- [Malware scanning](malware-scanning.md): the ClamAV scanner every upload goes through, what
+  users see when it is down, and how to check it.
 - Users and access: the Administrator makes an access code (Access codes), gives it to the
   person, and approves their request (Access requests); roles, permissions and accounts are on
   each user's page (Users). Every access change alerts the Directors.

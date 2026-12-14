@@ -55,6 +55,11 @@ spec:
               value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_app" "passwordVar" "MCM_APP_PASSWORD") | quote }}
             - name: ConnectionStrings__Migrations
               value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_owner" "passwordVar" "MCM_OWNER_PASSWORD") | quote }}
+            {{- if .Values.malwareScanner.enabled }}
+            # DOC-5: uploads are refused while the scanner doesn't answer.
+            - name: Malware__Host
+              value: {{ include "mcm.scanner" . }}
+            {{- end }}
             {{- with .Values.app.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

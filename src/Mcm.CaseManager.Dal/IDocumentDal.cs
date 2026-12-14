@@ -74,7 +74,8 @@ public sealed record DocumentData(
     DateTimeOffset UploadedAt,
     IReadOnlyList<DocumentLinkData> Links,
     long Version,
-    bool CanEdit = true);
+    bool CanEdit = true,
+    bool MalwareScanned = false);
 
 /// <summary>A link from a document to a record the user may see, with the record's name or number.</summary>
 /// <param name="CaseId">The case the record is or belongs to (a case, or a consent form on one), for the access log.</param>
@@ -83,7 +84,7 @@ public sealed record DocumentLinkData(RecordRef Record, string Label, Guid? Case
 /// <param name="CanAddFiles">A Director, and not the person themselves.</param>
 public sealed record TeamRecordData(RecordRef Record, string Label, Guid PersonId, bool CanAddFiles);
 
-public sealed record DocumentInsertResult(Guid Id, byte[] Sha256, long SizeBytes, DateTimeOffset UploadedAt, long Version);
+public sealed record DocumentInsertResult(Guid Id, byte[] Sha256, long SizeBytes, DateTimeOffset UploadedAt, long Version, bool MalwareScanned = false);
 
 public sealed record DocumentListItemData(
     Guid Id,

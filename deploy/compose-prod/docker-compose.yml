@@ -3,13 +3,15 @@
 #   cp env.example .env      # then fill in every value; .env is never committed
 #   docker compose up -d --build
 #
-# Four services:
+# Five services:
 #   proxy   Caddy: the only thing exposed to the network. Gets and renews a TLS certificate
 #           automatically and forwards to the app.
 #   app     the MCM Case Manager container (stateless; runs migrations at startup).
 #   db      PostgreSQL 18. Archives every WAL segment to encrypted offsite object storage with
 #           pgBackRest (at least every 5 minutes while anything changes: REL-1).
 #   backup  takes the scheduled base backups and checks archiving (db/backup.sh).
+#   clamav  ClamAV's clamd: checks every upload for malware before it is stored (DOC-5). Its only
+#           outbound traffic is the signature updates (freshclam); files never leave the host.
 #
 # Runbook: deploy/runbooks/compose.md.
 
@@ -93,11 +95,23 @@ services:
       Mail__OAuthClientSecret: ${MCM_MAIL_OAUTH_CLIENT_SECRET:-}
       Mail__From: ${MCM_MAIL_FROM:-}
       Mail__AppUrl: https://${MCM_DOMAIN:?set MCM_DOMAIN in .env}/
+      # DOC-5: uploads are refused while the scanner doesn't answer (deploy/runbooks/malware-scanning.md).
+      Malware__Host: clamav
     # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.
     depends_on:
       db:
         condition: service_healthy
-    networks: [edge, data]
+      clamav:
+        condition: service_started
+    networks: [edge, data, scan]
+
+  clamav:
+    image: clamav/clamav:1.5
+    restart: unless-stopped
+    volumes:
+      - ../clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - clamav-data:/var/lib/clamav
+    networks: [scan]
 
   db:
     image: mcm-postgres-pgbackrest:18
@@ -171,9 +185,12 @@ networks:
   # storage outbound.
   edge: {}
   data: {}
+  # The app and the scanner only; the scanner reaches the internet for signature updates.
+  scan: {}
 
 volumes:
   caddy-data:
   caddy-config:
   db-data:
   db-socket:
+  clamav-data:

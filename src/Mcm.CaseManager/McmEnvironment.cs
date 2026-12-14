@@ -41,3 +41,17 @@ public sealed class DatabaseHealthCheck(NpgsqlDataSource dataSource) : IHealthCh
         }
     }
 }
+
+/// <summary>
+/// DOC-5: whether clamd answers. Degraded rather than unhealthy when it doesn't: the app works,
+/// but uploads are refused until the scanner is back.
+/// </summary>
+public sealed class MalwareScannerHealthCheck(Mcm.CaseManager.Dal.IMalwareScanner scanner) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        => scanner is not Mcm.CaseManager.Dal.Postgres.ClamAvScanner clamAv
+            ? HealthCheckResult.Healthy("Malware scanning is off")
+            : await clamAv.PingAsync(cancellationToken)
+                ? HealthCheckResult.Healthy()
+                : HealthCheckResult.Degraded("The malware scanner doesn't answer: uploads are refused until it does");
+}

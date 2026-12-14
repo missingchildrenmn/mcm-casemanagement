@@ -1,5 +1,6 @@
 using Mcm.CaseManager.Dal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Mcm.CaseManager.Dal.Postgres;
@@ -27,6 +28,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IActivityDal, ActivityDal>();
         services.AddScoped<IRecentDal, RecentDal>();
         services.AddScoped<ITaskDal, TaskDal>();
+        // DOC-5: the app registers ClamAvScanner when "Malware:Host" is set (before this call).
+        services.TryAddSingleton<IMalwareScanner, NoMalwareScanner>();
         services.AddScoped<IDocumentStore, PostgresDocumentStore>();
         services.AddScoped<IDocumentDal, DocumentDal>();
         services.AddScoped<IAuditDal, AuditDal>();

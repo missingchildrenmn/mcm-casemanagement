@@ -808,7 +808,18 @@ entitled to see them.
 Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_chunk` and
 `document_link` (to a person, inquiry or case; from 0012 also to a team record, below), plus the `max_upload_mb` setting
 (DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
-are decided from the file name; program and script files are refused (DOC-5 in part).
+are decided from the file name; program and script files are refused (DOC-5).
+
+Malware scanning (DOC-5, stage 11, migration `0041_malware_scan.sql`): before a file is stored,
+the data layer refuses anything whose first bytes are a program or a script (Windows and Linux
+programs, macOS programs, `#!` scripts), whatever its name, and then sends the bytes to ClamAV's
+clamd (`IMalwareScanner`, set by `Malware:Host`; deploy/runbooks/malware-scanning.md). A file
+with malware is never stored: the upload is refused, and the refusal is written to the access
+log as `access-denied` against the record the file was for, with the signature name. When the
+scanner doesn't answer, uploads are refused (never stored unchecked). Without a scanner
+configured (development), files are stored and marked not scanned.
+**document** gains `malware_scan` (`clean` or `not_scanned`) and `malware_scanned_at` (set
+exactly when clean); the document page says which. Files stored before 0041 are `not_scanned`.
 
 A document is visible to anyone who can see any one of its links, so adding a link can widen
 who sees it. Linking a sensitive document, or one already linked to a case or a
