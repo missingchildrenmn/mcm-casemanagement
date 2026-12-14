@@ -29,7 +29,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d db
 # Run the app (applies migrations at startup); http://localhost:5037
 dotnet run --project src/Mcm.CaseManager
 
-# Fill an empty development database with synthetic users and cases
+# Fill an empty development database with synthetic users, cases and people
 dotnet run --project src/Mcm.CaseManager.SyntheticData -- \
   "Host=localhost;Port=5433;Database=mcm;Username=mcm_app;Password=dev-app"
 

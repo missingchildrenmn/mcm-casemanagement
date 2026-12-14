@@ -1,0 +1,42 @@
+@* A drop-down for a string CSLA property whose values come from a fixed list. *@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        <select id="@id" class="@(HasError ? "form-select is-invalid" : "form-select")" @bind="Selected"
+                disabled="@(!Property.CanWrite)" aria-invalid="@HasError">
+            @if (EmptyText is not null)
+            {
+                <option value="">@EmptyText</option>
+            }
+            @foreach (var (value, display) in Items)
+            {
+                <option value="@value">@display</option>
+            }
+        </select>
+        <FieldMessages Property="Property" />
+    </div>
+}
+
+@code {
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<(string Value, string Display)> Items { get; set; } = [];
+
+    /// <summary>Text for the empty choice; null when a value is required.</summary>
+    [Parameter] public string? EmptyText { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string Class { get; set; } = "mb-3";
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+
+    private string Selected
+    {
+        get => Property.Value?.ToString() ?? string.Empty;
+        set => Property.Value = string.IsNullOrEmpty(value) && EmptyText is not null ? null : value;
+    }
+}

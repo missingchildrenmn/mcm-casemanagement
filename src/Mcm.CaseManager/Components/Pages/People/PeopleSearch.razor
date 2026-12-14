@@ -1,0 +1,106 @@
+@page "/people"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonSearchList> SearchPortal
+
+<PageTitle>People · MCM Case Manager</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="mb-0 me-auto">People</h1>
+    <a class="btn btn-primary" href="people/new">Add a person</a>
+</div>
+
+@* The search text stays in the page, never in the address bar or browser history (SEC-7). *@
+<form class="people-search mb-3" @onsubmit="SearchAsync" role="search">
+    <label class="form-label" for="people-query">Name, other name, phone or email</label>
+    <div class="input-group">
+        <input id="people-query" class="form-control" type="search" autocomplete="off" @bind="query"
+               placeholder="for example: Maria Lopez, 612 555 0100" />
+        <button class="btn btn-primary" type="submit" disabled="@searching">Search</button>
+    </div>
+    <div class="form-text">Spelling, accents and word order don't need to be exact. Part of a name works too.</div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+else if (results is not null)
+{
+    @if (results.Count == 0)
+    {
+        <p>Nobody found for “@searched”. Check the spelling, try another name, or <a href="people/new">add a person</a>.</p>
+    }
+    else
+    {
+        <p class="text-muted">@results.Count @(results.Count == 1 ? "person" : "people") found for “@searched”, best matches first.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Born</th>
+                        <th scope="col">Language</th>
+                        <th scope="col">Matched on</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in results)
+                    {
+                        <tr>
+                            <td><a class="fw-semibold" href="people/@p.Id">@p.FullName</a></td>
+                            <td class="text-nowrap">@PersonText.Born(p.BirthDate, p.BirthYear)</td>
+                            <td>
+                                @(p.PrimaryLanguage ?? "—")
+                                @if (p.InterpreterNeeded)
+                                {
+                                    <span class="badge text-bg-warning ms-1">Interpreter</span>
+                                }
+                            </td>
+                            <td>@MatchText(p)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private string query = string.Empty;
+    private string searched = string.Empty;
+    private List<PersonSearchInfo>? results;
+    private string? error;
+    private bool searching;
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return;
+        searching = true;
+        error = null;
+        try
+        {
+            searched = query.Trim();
+            results = [.. await SearchPortal.PortalFetchAsync(searched)];
+        }
+        catch (DataPortalException ex)
+        {
+            error = ex.BusinessException is Csla.Security.SecurityException
+                ? "Your role doesn't include searching people."
+                : "The search didn't work. Try again; if it keeps failing, tell the administrator.";
+            results = null;
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    private static string MatchText(PersonSearchInfo p) => p.MatchedOn switch
+    {
+        "name" => "name",
+        _ when p.MatchedText is not null => $"{p.MatchedOn}: {p.MatchedText}",
+        _ => p.MatchedOn,
+    };
+}

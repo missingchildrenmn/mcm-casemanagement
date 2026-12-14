@@ -1,0 +1,298 @@
+@page "/people/new"
+@page "/people/{Id:guid}/edit"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using System.Runtime.CompilerServices
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Components.Forms
+@inject IDataPortal<PersonEdit> PersonPortal
+@inject Csla.Blazor.ViewModel<PersonEdit> vm
+@inject IDataPortal<LanguageList> LanguagePortal
+@inject IDataPortal<PersonDuplicateList> DuplicatePortal
+@inject IChildDataPortal<PersonAliasEdit> AliasPortal
+@inject IChildDataPortal<PersonLanguageEdit> PersonLanguagePortal
+@inject IChildDataPortal<ContactMethodEdit> ContactPortal
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "Add a person" : "Edit person") · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>@(Id is null ? "Add a person" : "Edit person")</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="people">Back to people</a>
+}
+else if (vm.Model is null || languages is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var p = vm.Model;
+    <h1>@(p.IsNew ? "Add a person" : $"Edit {p.FullName}")</h1>
+
+    <form class="person-form" @onsubmit="() => SaveAsync(confirmed: false)">
+        <fieldset class="form-section">
+            <legend>Name</legend>
+            <div class="row g-3">
+                <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => p.GivenName)" />
+                <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => p.FamilyName)" />
+            </div>
+
+            <h3 class="form-subhead">Other names</h3>
+            @if (p.Aliases.Count == 0)
+            {
+                <p class="text-muted small">Aliases, nicknames or former names, if any.</p>
+            }
+            @foreach (var a in p.Aliases)
+            {
+                <div class="row g-2 child-row" @key="a">
+                    <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => a.Name, Key(a))" />
+                    <ChoiceField Class="col-8 col-md-4" Property="vm.GetPropertyInfo(() => a.Kind, Key(a))" Items="PersonValues.AliasKinds" />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => p.Aliases.Remove(a)">Remove</button>
+                    </div>
+                </div>
+            }
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddAliasAsync">Add another name</button>
+        </fieldset>
+
+        <fieldset class="form-section">
+            <legend>About</legend>
+            <div class="row g-3">
+                <DateField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => p.BirthDate)" Max="@today" />
+                <NumberField Class="col-sm-6 col-md-4" Property="vm.GetPropertyInfo(() => p.BirthYear)"
+                             Hint="Only when the date of birth isn't known." />
+                <ChoiceField Class="col-md-4" Property="vm.GetPropertyInfo(() => p.Gender)" Items="PersonValues.Genders"
+                             EmptyText="Not recorded" />
+            </div>
+            <TextField Property="vm.GetPropertyInfo(() => p.Notes)" Rows="4"
+                       Hint="Facts only: what was seen, said or documented. No labels or opinions about the person." />
+        </fieldset>
+
+        <fieldset class="form-section">
+            <legend>Languages</legend>
+            <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => p.InterpreterNeeded)" />
+            @foreach (var l in p.Languages)
+            {
+                <div class="row g-2 child-row" @key="l">
+                    <div class="col-md-4">
+                        <label class="form-label" for="@($"lang-{Key(l)}")">Language</label>
+                        <select id="@($"lang-{Key(l)}")" class="form-select" value="@l.LanguageId"
+                                @onchange="e => ChooseLanguage(l, e.Value as string)">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var choice in LanguageChoices(l))
+                            {
+                                <option value="@choice.Id">@choice.Name</option>
+                            }
+                        </select>
+                        <FieldMessages Property="vm.GetPropertyInfo(() => l.LanguageId, Key(l))" />
+                    </div>
+                    <div class="col-md-3 child-checks">
+                        <CheckField Property="vm.GetPropertyInfo(() => l.IsPrimary, Key(l))" Label="Primary" />
+                        <CheckField Property="vm.GetPropertyInfo(() => l.CanInterpret, Key(l))" />
+                    </div>
+                    <TextField Class="col-8 col-md-3" Property="vm.GetPropertyInfo(() => l.Notes, Key(l))" />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => p.Languages.Remove(l)">Remove</button>
+                    </div>
+                </div>
+            }
+            <FieldMessages Property="vm.GetPropertyInfo(() => p.Languages)" />
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddLanguageAsync">Add a language</button>
+        </fieldset>
+
+        <fieldset class="form-section">
+            <legend>Contact methods</legend>
+            <p class="text-muted small">
+                Say whether each one is safe for MCM to use, and how: for example “texts only”, “no voicemail”,
+                “after 6 pm”. These show first whenever someone is about to contact this person.
+            </p>
+            @foreach (var c in p.ContactMethods)
+            {
+                <div class="child-card" @key="c">
+                    <div class="row g-2">
+                        <ChoiceField Class="col-5 col-md-2" Property="vm.GetPropertyInfo(() => c.Kind, Key(c))" Items="PersonValues.ContactKinds" />
+                        <TextField Class="col-7 col-md-5" Property="vm.GetPropertyInfo(() => c.Value, Key(c))" Label="@ValueLabel(c.Kind)"
+                                   Type="@(c.Kind == "email" ? "email" : c.Kind == "phone" ? "tel" : "text")" />
+                        <ChoiceField Class="col-md-5" Property="vm.GetPropertyInfo(() => c.Safety, Key(c))" Items="PersonValues.Safety" />
+                    </div>
+                    <div class="row g-2 align-items-end">
+                        <TextField Class="col-md-7" Property="vm.GetPropertyInfo(() => c.Instructions, Key(c))" />
+                        <div class="col-8 col-md-3 child-checks">
+                            <CheckField Property="vm.GetPropertyInfo(() => c.IsPreferred, Key(c))" />
+                            <CheckField Property="vm.GetPropertyInfo(() => c.IsCurrent, Key(c))" />
+                        </div>
+                        <div class="col-4 col-md-2 child-remove">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => p.ContactMethods.Remove(c)">Remove</button>
+                        </div>
+                    </div>
+                </div>
+            }
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddContactAsync">Add a contact method</button>
+            <div class="form-text">If a number or address stops working, untick “Still in use” instead of removing it: it still helps recognize a repeat caller.</div>
+        </fieldset>
+
+        @if (duplicates is { Count: > 0 })
+        {
+            <div class="alert alert-warning duplicate-warning" role="alert">
+                <h2 class="h5">This may be someone already on record</h2>
+                <p>Check these people before adding a new record. Open one in a new tab to compare.</p>
+                <ul>
+                    @foreach (var d in duplicates)
+                    {
+                        <li>
+                            <a href="people/@d.Id" target="_blank">@d.FullName</a>
+                            (born @PersonText.Born(d.BirthDate, d.BirthYear)): @d.Reasons
+                        </li>
+                    }
+                </ul>
+                <button type="button" class="btn btn-warning" @onclick="() => SaveAsync(confirmed: true)" disabled="@(!vm.CanSave || saving)">
+                    None of these: add as a new person
+                </button>
+            </div>
+        }
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="@(p.IsNew ? "people" : $"people/{p.Id}")">Cancel</a>
+            @if (!p.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private const string OpenFailed = "This couldn't be opened. Try again; if it keeps failing, tell the administrator.";
+    private LanguageList? languages;
+    private List<PersonDuplicateInfo>? duplicates;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private readonly string today = Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        duplicates = null;
+        try
+        {
+            languages = await LanguagePortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = Message(ex, OpenFailed);
+            return;
+        }
+        if (Id is { } id)
+            await vm.RefreshAsync(async () => await PersonPortal.PortalFetchAsync(id));
+        else
+            await vm.RefreshAsync(async () => await PersonPortal.PortalCreateAsync());
+
+        if (vm.Model is null)
+            loadError = Message(vm.Exception, OpenFailed) ?? OpenFailed;
+    }
+
+    /// <summary>
+    /// A unique key per child row for the view model's property cache (rows have no id until
+    /// saved), kept for as long as the row object lives.
+    /// </summary>
+    private readonly ConditionalWeakTable<object, string> rowKeys = [];
+
+    private string Key(object row) => rowKeys.GetValue(row, _ => Guid.NewGuid().ToString("N"));
+
+    /// <summary>The language choices, plus the row's own language if it has since been retired.</summary>
+    private IEnumerable<(Guid Id, string Name)> LanguageChoices(PersonLanguageEdit row)
+    {
+        var choices = languages!.Select(l => (l.Id, l.Name)).ToList();
+        if (row.LanguageId != Guid.Empty && choices.All(c => c.Id != row.LanguageId))
+            choices.Insert(0, (row.LanguageId, row.LanguageName + " (no longer on the list)"));
+        return choices;
+    }
+
+    private static string ValueLabel(string kind) => kind switch
+    {
+        "phone" => "Phone number",
+        "email" => "Email address",
+        "address" => "Address",
+        "social" => "Account or link",
+        _ => "Details",
+    };
+
+    private async Task AddAliasAsync() => vm.Model!.Aliases.Add(await AliasPortal.CreateChildAsync());
+
+    private async Task AddLanguageAsync()
+    {
+        var language = await PersonLanguagePortal.CreateChildAsync();
+        language.IsPrimary = vm.Model!.Languages.Primary is null;
+        vm.Model.Languages.Add(language);
+    }
+
+    private async Task AddContactAsync() => vm.Model!.ContactMethods.Add(await ContactPortal.CreateChildAsync());
+
+    private void ChooseLanguage(PersonLanguageEdit row, string? value)
+    {
+        if (!Guid.TryParse(value, out var id) || id == row.LanguageId)
+            return;
+        row.SetLanguage(languages!.FirstOrDefault(l => l.Id == id));
+    }
+
+    private async Task SaveAsync(bool confirmed)
+    {
+        var person = vm.Model;
+        if (person is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            // PER-5: before adding a new person, warn about people who may be the same.
+            if (person.IsNew && !confirmed)
+            {
+                duplicates = [.. await DuplicatePortal.PortalFetchAsync(person)];
+                if (duplicates.Count > 0)
+                    return;
+            }
+
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"people/{vm.Model!.Id}");
+            else
+                saveError = Message(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = Message(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private static string? Message(Exception? ex, string fallback = "Saving didn't work. Try again; if it keeps failing, tell the administrator.") => ex switch
+    {
+        null => null,
+        DataPortalException { BusinessException: ConcurrencyException or RecordNotFoundException } dp => dp.BusinessException!.Message,
+        DataPortalException { BusinessException: Csla.Security.SecurityException } => "Your role doesn't allow this.",
+
+        Csla.Security.SecurityException => "Your role doesn't allow this.",
+        _ => fallback,
+    };
+}

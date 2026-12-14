@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDalSessionFactory>(sp => sp.GetRequiredService<DbSessionFactory>());
         services.AddScoped<IUserDal, UserDal>();
         services.AddScoped<ICaseDal, CaseDal>();
+        services.AddScoped<IPersonDal, PersonDal>();
         services.AddScoped<IAuditDal, AuditDal>();
         return services;
     }

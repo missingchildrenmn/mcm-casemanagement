@@ -1,0 +1,96 @@
+@page "/people/{Id:guid}"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonEdit> PersonPortal
+
+<PageTitle>Person · MCM Case Manager</PageTitle>
+
+@if (error is not null)
+{
+    <h1>Person</h1>
+    <div class="alert alert-warning">@error</div>
+    <a href="people">Back to people</a>
+}
+else if (person is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0 me-auto">@person.FullName</h1>
+        <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
+    </div>
+
+    <ContactSafety Person="person" />
+
+    <dl class="person-details">
+        <dt>Born</dt>
+        <dd>@PersonText.Born(person.BirthDate, person.BirthYear)</dd>
+        <dt>Gender</dt>
+        <dd>@(person.Gender is null ? "—" : PersonValues.Display(PersonValues.Genders, person.Gender))</dd>
+        <dt>Other names</dt>
+        <dd>
+            @if (person.Aliases.Count == 0)
+            {
+                <span>—</span>
+            }
+            else
+            {
+                @string.Join("; ", person.Aliases.Select(a => $"{a.Name} ({PersonValues.Display(PersonValues.AliasKinds, a.Kind).ToLowerInvariant()})"))
+            }
+        </dd>
+        <dt>Languages</dt>
+        <dd>
+            @if (person.Languages.Count == 0)
+            {
+                <span>—</span>
+            }
+            else
+            {
+                <ul class="list-unstyled mb-0">
+                    @foreach (var l in person.Languages)
+                    {
+                        <li>
+                            @l.LanguageName
+                            @if (l.IsPrimary) { <span class="text-muted"> (primary)</span> }
+                            @if (l.CanInterpret) { <span class="text-muted"> · can interpret</span> }
+                            @if (!string.IsNullOrWhiteSpace(l.Notes)) { <span class="text-muted"> · @l.Notes</span> }
+                        </li>
+                    }
+                </ul>
+            }
+        </dd>
+        <dt>Notes</dt>
+        <dd class="person-notes">@(string.IsNullOrWhiteSpace(person.Notes) ? "—" : person.Notes)</dd>
+    </dl>
+
+    <p><a href="people">Back to people</a></p>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private PersonEdit? person;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        person = null;
+        error = null;
+        try
+        {
+            person = await PersonPortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            error = ex.BusinessException switch
+            {
+                RecordNotFoundException notFound => notFound.Message,
+                Csla.Security.SecurityException => "Your role doesn't include seeing people.",
+                _ => "This person couldn't be opened. Try again; if it keeps failing, tell the administrator.",
+            };
+        }
+    }
+}

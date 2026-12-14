@@ -1,0 +1,22 @@
+@* A property's broken rules, from CSLA (validation runs in the business object). *@
+@if (!string.IsNullOrEmpty(Property.ErrorText))
+{
+    <div class="field-error" id="@Id">@Property.ErrorText</div>
+}
+@if (!string.IsNullOrEmpty(Property.WarningText))
+{
+    <div class="field-warning">@Property.WarningText</div>
+}
+@if (!string.IsNullOrEmpty(Property.InformationText))
+{
+    <div class="form-text">@Property.InformationText</div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    /// <summary>Id of the error text, for the input's aria-describedby.</summary>
+    [Parameter]
+    public string? Id { get; set; }
+}

@@ -1,0 +1,102 @@
+@using Mcm.CaseManager.Business.People
+@*
+    Safe-contact instructions and languages, shown wherever someone is about to contact the
+    person (PER-3, PER-11). Unsafe methods stay visible, struck through, so nobody uses them by
+    mistake from memory or an old note.
+*@
+<section class="contact-safety" aria-labelledby="@headingId">
+    <h2 id="@headingId" class="contact-safety-title">Before contacting @Person.FullName</h2>
+
+    <p class="contact-safety-languages">
+        @if (Person.Languages.Primary is { } primary)
+        {
+            <span>Primary language: <strong>@primary.LanguageName</strong></span>
+        }
+        else
+        {
+            <span>Primary language not recorded</span>
+        }
+        @if (Person.Languages.Count(l => !l.IsPrimary) is > 0)
+        {
+            <span> · Also: @string.Join(", ", Person.Languages.Where(l => !l.IsPrimary).Select(l => l.LanguageName))</span>
+        }
+        @if (Person.InterpreterNeeded)
+        {
+            <span class="badge text-bg-warning ms-2">Needs an interpreter</span>
+        }
+    </p>
+
+    @if (current.Count == 0)
+    {
+        <p class="mb-0">No contact methods recorded.</p>
+    }
+    else
+    {
+        <ul class="contact-list">
+            @foreach (var c in current)
+            {
+                <li class="@(c.IsUnsafe ? "contact contact-unsafe" : "contact")">
+                    <span class="@BadgeClass(c)">@BadgeText(c)</span>
+                    <span class="contact-kind">@PersonValues.Display(PersonValues.ContactKinds, c.Kind)</span>
+                    <span class="contact-value">@c.Value</span>
+                    @if (c.IsPreferred)
+                    {
+                        <span class="badge text-bg-light border ms-1">Preferred</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(c.Instructions))
+                    {
+                        <div class="contact-instructions">@c.Instructions</div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (old.Count > 0)
+    {
+        <details class="mt-2">
+            <summary>No longer in use (@old.Count)</summary>
+            <ul class="contact-list mt-1">
+                @foreach (var c in old)
+                {
+                    <li class="contact contact-old">
+                        <span class="contact-kind">@PersonValues.Display(PersonValues.ContactKinds, c.Kind)</span>
+                        <span class="contact-value">@c.Value</span>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+</section>
+
+@code {
+    private readonly string headingId = "cs" + Guid.NewGuid().ToString("N")[..8];
+    private List<ContactMethodEdit> current = [];
+    private List<ContactMethodEdit> old = [];
+
+    [Parameter, EditorRequired]
+    public PersonEdit Person { get; set; } = null!;
+
+    protected override void OnParametersSet()
+    {
+        // Safe first, then not confirmed, then unsafe; preferred first within each.
+        current = [.. Person.ContactMethods.Where(c => c.IsCurrent)
+            .OrderBy(c => c.IsSafe ? 0 : c.IsUnsafe ? 2 : 1)
+            .ThenByDescending(c => c.IsPreferred)];
+        old = [.. Person.ContactMethods.Where(c => !c.IsCurrent)];
+    }
+
+    private static string BadgeClass(ContactMethodEdit c) => c.Safety switch
+    {
+        PersonValues.SafetySafe => "badge safety-badge safety-safe",
+        PersonValues.SafetyUnsafe => "badge safety-badge safety-unsafe",
+        _ => "badge safety-badge safety-unknown",
+    };
+
+    private static string BadgeText(ContactMethodEdit c) => c.Safety switch
+    {
+        PersonValues.SafetySafe => "Safe to use",
+        PersonValues.SafetyUnsafe => "Don't use",
+        _ => "Not confirmed: ask first",
+    };
+}
