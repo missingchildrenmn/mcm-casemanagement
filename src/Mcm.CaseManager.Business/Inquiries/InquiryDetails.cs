@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Csla;
+using Csla.Rules;
 using Mcm.CaseManager.Business.People;
 using Mcm.CaseManager.Dal;
 
@@ -149,6 +150,21 @@ public partial class TipEdit : BusinessBase<TipEdit>
         base.AddBusinessRules();
         BusinessRules.AddRule(new OneOfRule(VerificationProperty, InquiryValues.Verification, allowEmpty: false, "Choose a verification status."));
         BusinessRules.AddRule(new NotInFutureRule(InformationAtProperty, "That time can't be in the future."));
+        BusinessRules.AddRule(new MayChangeProtection(SourceProtectedProperty));
+    }
+
+    /// <summary>
+    /// TIP-2: only one who may see the source changes its protection (the data layer keeps the
+    /// stored value for anyone else).
+    /// </summary>
+    private sealed class MayChangeProtection : AuthorizationRule
+    {
+        public MayChangeProtection(Csla.Core.IPropertyInfo sourceProtected)
+            : base(AuthorizationActions.WriteProperty, sourceProtected)
+            => CacheResult = false;
+
+        protected override void Execute(IAuthorizationContext context)
+            => context.HasPermission = context.Target is TipEdit { Parent: not InquiryEdit { SourceHidden: true } };
     }
 
     [CreateChild]

@@ -92,9 +92,14 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             WITH rows AS ({RowsSql(k)}{teamFiles})
             SELECT c.id AS "Id", c.at AS "At", c.table_name AS "Table", c.record_id AS "RecordId", c.operation AS "Operation",
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
-                   c.old_values::text AS "OldValues", c.new_values::text AS "NewValues"
+                   -- TIP-2: a protected source's earlier values are left out for one who can't see it.
+                   CASE WHEN hide.caller THEN (c.old_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                        ELSE c.old_values::text END AS "OldValues",
+                   CASE WHEN hide.caller THEN (c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                        ELSE c.new_values::text END AS "NewValues"
               FROM audit.change_log c
               JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
+              CROSS JOIN LATERAL (SELECT c.table_name = 'mcm.inquiry' AND NOT mcm.can_see_tip_source(@userId, c.record_id) AS caller) hide
               LEFT JOIN mcm.app_user u ON u.id = c.user_id
              ORDER BY c.id
             """, new { table = k.Table, id, idText = id.ToString(), children = k.Children, userId = s.UserId }, ct));

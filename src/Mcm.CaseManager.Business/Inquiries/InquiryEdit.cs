@@ -55,6 +55,12 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
 
     public partial string? CallerPersonName { get; private set; }
 
+    /// <summary>
+    /// TIP-2: a source-protected tip whose caller this user may not see. The data layer returns
+    /// no caller and keeps the stored one on save; the caller properties can't be read or changed.
+    /// </summary>
+    public partial bool SourceHidden { get; private set; }
+
     [Display(Name = "Who it is about")]
     [StringLength(200)]
     public partial string? AboutName { get; set; }
@@ -133,6 +139,27 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         BusinessRules.AddRule(new ChosenRule(TypeIdProperty, "Choose a type."));
         BusinessRules.AddRule(new OneOfRule(ChannelProperty, InquiryValues.Channels, allowEmpty: true, "Choose how they contacted us."));
         BusinessRules.AddRule(new OneOfRule(DescriptionSourceProperty, InquiryValues.Sources, allowEmpty: true, "Choose where this came from."));
+        foreach (var caller in new Csla.Core.IPropertyInfo[] { CallerNameProperty, CallerPhoneProperty, CallerPersonIdProperty, CallerPersonNameProperty })
+        {
+            BusinessRules.AddRule(new SourceVisible(AuthorizationActions.ReadProperty, caller, SourceHiddenProperty));
+            BusinessRules.AddRule(new SourceVisible(AuthorizationActions.WriteProperty, caller, SourceHiddenProperty));
+        }
+    }
+
+    /// <summary>TIP-2: the caller of a source-protected tip only for those who may see the source.</summary>
+    private sealed class SourceVisible : AuthorizationRule
+    {
+        private readonly Csla.Core.IPropertyInfo _hidden;
+
+        public SourceVisible(AuthorizationActions action, Csla.Core.IPropertyInfo caller, Csla.Core.IPropertyInfo hidden)
+            : base(action, caller)
+        {
+            _hidden = hidden;
+            CacheResult = false;
+        }
+
+        protected override void Execute(IAuthorizationContext context)
+            => context.HasPermission = context.Target is not null && ReadProperty(context.Target, _hidden) is false;
     }
 
     [ObjectAuthorizationRules]
@@ -224,6 +251,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(CallerPhoneProperty, data.CallerPhone);
         LoadProperty(CallerPersonIdProperty, data.CallerPersonId);
         LoadProperty(CallerPersonNameProperty, data.CallerPersonName);
+        LoadProperty(SourceHiddenProperty, data.SourceHidden);
         LoadProperty(AboutNameProperty, data.AboutName);
         LoadProperty(AboutAgeProperty, data.AboutAge);
         LoadProperty(PoliceAgencyProperty, data.PoliceAgency);

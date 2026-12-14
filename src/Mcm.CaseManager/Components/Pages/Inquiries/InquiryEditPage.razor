@@ -64,6 +64,14 @@ else
 
                 <fieldset class="form-section">
                     <legend>Caller</legend>
+                    @if (q.SourceHidden)
+                    {
+                        @* TIP-2: kept as it is; this user may not see or change it. *@
+                        <p class="protected-source"><span class="badge text-bg-warning">Protected source</span>
+                            <span class="text-muted small">Only Directors and the case workers working this tip can see who gave it.</span></p>
+                    }
+                    else
+                    {
                     <div class="row g-3">
                         <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.CallerName)" Hint="Leave empty if they didn't give it." />
                         <TextField Class="col-md-6" Property="vm.GetPropertyInfo(() => q.CallerPhone)" Type="tel" />
@@ -72,6 +80,7 @@ else
                                   Disabled="!vm.GetPropertyInfo(() => q.CallerName).CanWrite"
                                   Hint="Optional; can be done later. The name and phone as given stay on the inquiry."
                                   OnChosen="c => q.SetCallerPerson(c.Id, c.Name)" />
+                    }
                 </fieldset>
 
                 <fieldset class="form-section">
@@ -140,7 +149,9 @@ else
                     </div>
                 </fieldset>
                 <TextField Property="vm.GetPropertyInfo(() => t.InformationWhere, TipKey)" Rows="2" />
-                @* Source protection (TIP-2) is offered once it is enforced on the server. *@
+                @* TIP-2: who may see the caller. *@
+                <CheckField Property="vm.GetPropertyInfo(() => t.SourceProtected, TipKey)"
+                            Hint="The caller's name, phone and person record are then seen only by Directors, the intake team for the first 48 hours, and after that the case workers with edit access to the tip's cases. The tip won't show in the caller's history for anyone else." />
                 <div class="row g-3">
                     <ChoiceField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.Verification, TipKey)" Items="InquiryValues.Verification" />
                     <LookupField Class="col-md-6" Property="vm.GetPropertyInfo(() => t.FollowUpUserId, TipKey)" Items="users"

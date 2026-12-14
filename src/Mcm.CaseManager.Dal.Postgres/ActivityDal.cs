@@ -177,7 +177,9 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
              WHERE a.inquiry_id IN (
                        SELECT x.id FROM mcm.inquiry x
                          LEFT JOIN mcm.inquiry_help_request h ON h.inquiry_id = x.id
-                        WHERE x.caller_person_id = @personId OR h.subject_person_id = @personId)
+                        -- TIP-2: not a protected tip's activities for one who can't see its source.
+                        WHERE (x.caller_person_id = @personId AND mcm.can_see_tip_source(@userId, x.id))
+                           OR h.subject_person_id = @personId)
                AND mcm.can_see_inquiry(@userId, a.inquiry_id)
              ORDER BY a.occurred_at DESC, a.id DESC
              LIMIT @limit

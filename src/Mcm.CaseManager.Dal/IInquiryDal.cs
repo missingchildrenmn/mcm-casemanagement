@@ -63,7 +63,9 @@ public sealed record InquiryData(
     long Version,
     HelpRequestData? HelpRequest,
     TipData? Tip,
-    IReadOnlyList<LinkedInquiryData> Linked);
+    IReadOnlyList<LinkedInquiryData> Linked,
+    // TIP-2: a source-protected tip whose caller this user may not see; the caller fields are null.
+    bool SourceHidden = false);
 
 public sealed record InquiryInsertResult(Guid Id, string Number, DateTimeOffset RecordedAt, long Version);
 
@@ -128,4 +130,5 @@ public sealed record InquiryListItemData(
     string? Priority,
     string? Disposition,
     bool SourceProtected,
-    string? PersonRole);
+    string? PersonRole,
+    bool SourceHidden = false);
