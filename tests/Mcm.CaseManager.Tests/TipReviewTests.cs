@@ -117,8 +117,10 @@ public sealed class TipReviewTests
         await using var host = HostFor(await SignInAsync(worker));
         var q = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();
         var tipType = (await host.GetDataPortal<LookupList>().PortalFetchAsync(LookupKind.InquiryTypes)).First(t => t.Code == InquiryValues.TypeTip);
-        q.SetType(tipType);
         q.RecordForCase(caseId);
+        Assert.IsFalse(q.IsValid, "recorded from a case, it must be a tip");
+        q.SetType(tipType);
+        Assert.IsTrue(q.IsValid);
         q.Description = "Synthetic: seen at a bus stop.";
         q = await q.SaveAsync();
 

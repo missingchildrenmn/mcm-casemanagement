@@ -32,7 +32,7 @@ else
     {
         <p class="text-muted">Another inquiry from the same call. The two will be linked.</p>
     }
-    @if (q.IsNew && ForCase is not null)
+    @if (q.IsNew && q.AttachToCaseId is not null)
     {
         <p class="text-muted tip-for-case">A tip about a case: saved as a tip, it is attached to the case and the case's people are alerted.</p>
     }

@@ -52,6 +52,11 @@ public partial class InquiryTimeline : ReadOnlyBase<InquiryTimeline>
             if (ids.Count > 0)
                 await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: type, RecordIds: ids, Detail: "inquiry timeline"));
         }
+        // The numbers of the cases it was attached to are a lookup, as on the tip itself (CASE-11).
+        var cases = rows.Where(r => r.Kind == CaseTimelineKinds.TipCase && r.LinkId is not null).Select(r => r.LinkId!.Value).Distinct().ToList();
+        if (cases.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.CaseLookup, RecordType: "case", RecordIds: cases,
+                Detail: $"tip's cases: tip {inquiryId}"));
         await session.CommitAsync();
     }
 
@@ -62,6 +67,5 @@ public partial class InquiryTimeline : ReadOnlyBase<InquiryTimeline>
         (CaseTimelineKinds.File, "document"),
         (CaseTimelineKinds.Task, "task"),
         (CaseTimelineKinds.Referral, "referral"),
-        (CaseTimelineKinds.TipCase, "case"),
     ];
 }

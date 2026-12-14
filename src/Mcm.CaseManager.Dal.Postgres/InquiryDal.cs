@@ -247,7 +247,8 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             InquiryListKind.Unclassified => ("t.code = 'unclassified' AND i.status = 'open'", "i.received_at"),
             InquiryListKind.OpenHelpRequests => ("t.code = 'help_request' AND i.status = 'open'", "i.received_at"),
             InquiryListKind.NewTips => ("""
-                t.code = 'tip' AND mcm.tip_in_window(i.id) AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
+                t.code = 'tip' AND i.status = 'open' AND mcm.tip_in_window(i.id)
+                AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)
                 """, "i.recorded_at"),
             InquiryListKind.UnattachedTips => ("""
                 t.code = 'tip' AND i.status = 'open' AND NOT mcm.tip_in_window(i.id)
