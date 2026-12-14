@@ -42,6 +42,15 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Display(Name = "Value of an hour of volunteer time ($)")]
     public partial decimal? VolunteerHourValue { get; set; }
 
+    [Display(Name = "Email people when they have new alerts")]
+    public partial bool MailAlerts { get; set; }
+
+    [Display(Name = "Email people when tasks are due and certifications need renewing")]
+    public partial bool MailTaskReminders { get; set; }
+
+    [Display(Name = "Email a monthly \"log your hours\" reminder")]
+    public partial bool MailHoursReminder { get; set; }
+
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
@@ -91,6 +100,9 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
             ClosureNeedsApproval = data.ClosureNeedsApproval;
             ReportMinCount = data.ReportMinCount;
             VolunteerHourValue = data.VolunteerHourValue;
+            MailAlerts = data.MailAlerts;
+            MailTaskReminders = data.MailTaskReminders;
+            MailHoursReminder = data.MailHoursReminder;
         }
         await BusinessRules.CheckRulesAsync();
     }
@@ -98,5 +110,6 @@ public partial class SettingsEdit : BusinessBase<SettingsEdit>
     [Update]
     private async Task Update([Inject] ISettingsDal dal)
         => await dal.UpdateAsync(new SettingsData(ReadProperty(MaxUploadMegabytesProperty), ReadProperty(TrainingReminderDaysProperty), ReadProperty(ExpectedReferencesProperty), ReadProperty(AccessCodeDaysProperty), ReadProperty(SkipSecondFactorForMcmTenantProperty),
-            ReadProperty(ClosureNeedsApprovalProperty), ReadProperty(ReportMinCountProperty), ReadProperty(VolunteerHourValueProperty)));
+            ReadProperty(ClosureNeedsApprovalProperty), ReadProperty(ReportMinCountProperty), ReadProperty(VolunteerHourValueProperty),
+            ReadProperty(MailAlertsProperty), ReadProperty(MailTaskRemindersProperty), ReadProperty(MailHoursReminderProperty)));
 }

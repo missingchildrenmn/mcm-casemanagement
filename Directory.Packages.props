@@ -20,6 +20,8 @@
     <!-- Reading .eml and .msg files to show them in the browser (DOC-2); both MIT-licensed. -->
     <PackageVersion Include="MimeKit" Version="5.1.0" />
     <PackageVersion Include="MsgReader" Version="6.2.1" />
+    <!-- Content-free reminder emails over SMTP (TASK-3); MIT-licensed, by MimeKit's author. Mail is one of the few allowed outside services. -->
+    <PackageVersion Include="MailKit" Version="5.1.0" />
     <!-- Sign-in with Microsoft, Google and Apple accounts (ADM-2): the sign-in providers are the only identity services used. -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />

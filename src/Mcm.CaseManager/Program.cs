@@ -38,6 +38,12 @@ builder.Services.AddScoped<IUserContext, CslaUserContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 // LINK-2: the nightly cross-case match check.
 builder.Services.AddHostedService<NightlyMatchCheck>();
+// TASK-3, HOME-4, TEAM-15, VOL-7: content-free reminder emails ("Mail" settings; off when not set).
+var mailOptions = builder.Configuration.GetSection(Mcm.CaseManager.Mail.MailOptions.Section).Get<Mcm.CaseManager.Mail.MailOptions>()
+    ?? new Mcm.CaseManager.Mail.MailOptions();
+builder.Services.AddSingleton(mailOptions);
+builder.Services.AddSingleton<Mcm.CaseManager.Mail.IMailSender, Mcm.CaseManager.Mail.MailSender>();
+builder.Services.AddHostedService<Mcm.CaseManager.Mail.ReminderMailer>();
 builder.Services.AddSingleton<DocumentUploads>();
 builder.Services.AddScoped<DocumentFiles>();
 
