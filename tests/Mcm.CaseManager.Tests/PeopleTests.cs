@@ -272,6 +272,20 @@ public sealed class PeopleTests
         CollectionAssert.AreEqual(new[] { id }, entry.RecordIds);
     }
 
+    /// <summary>PER-10: no free-form field that labels a person exists on the person tables.</summary>
+    [TestMethod]
+    public async Task PeopleHaveNoLabelFields()
+    {
+        await using var connection = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString);
+        var columns = (await connection.QueryAsync<string>("""
+            SELECT table_name || '.' || column_name FROM information_schema.columns
+             WHERE table_schema = 'mcm' AND table_name IN ('person', 'person_alias', 'person_language', 'contact_method')
+            """)).ToList();
+        string[] labelWords = ["flag", "label", "risk", "warning", "category", "rating"];
+        var offenders = columns.Where(c => labelWords.Any(w => c.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        Assert.IsEmpty(offenders, string.Join(", ", offenders));
+    }
+
     /// <summary>AUD-1: changes to people and their rows reach the change log, with the user.</summary>
     [TestMethod]
     public async Task ChangesToPeopleAreInTheChangeLog()

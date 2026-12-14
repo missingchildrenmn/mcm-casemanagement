@@ -7,13 +7,13 @@ using Npgsql;
 namespace Mcm.CaseManager.SyntheticData;
 
 /// <summary>
-/// Fills a development or test database with fake users and cases (requirements AI-4). Every
+/// Fills a development or test database with fake users, cases and people (requirements AI-4). Every
 /// name is generated; nothing comes from real people. Refuses to run unless the database is
 /// marked development or test by the bootstrap script.
 /// </summary>
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
-    public sealed record Result(int Users, int Cases, int Assignments);
+    public sealed record Result(int Users, int Cases, int Assignments, int People);
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -36,14 +36,31 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
                 $"Refusing to write synthetic data: this database is marked '{environment ?? "(not set)"}'. " +
                 "Only databases marked development or test may hold synthetic data.");
 
-        if (await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.app_user", cancellationToken: ct)) > 0)
-            return new Result(0, 0, 0);
+        // Each part is added once, when its tables are empty, so a database made by an earlier
+        // stage gets the newer parts too.
+        var addUsers = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.app_user", cancellationToken: ct)) == 0;
+        var addPeople = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.person", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople)
+            return new Result(0, 0, 0, 0);
 
-        var faker = new Faker("en_US") { Random = new Randomizer(seed) };
         await using var tx = await connection.BeginTransactionAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition(
             "SELECT set_config('app.request_id', @r, true)", new { r = Guid.CreateVersion7().ToString() }, tx, cancellationToken: ct));
 
+        var (users, cases, assignments) = addUsers
+            ? await AddUsersAndCasesAsync(connection, tx, new Faker("en_US") { Random = new Randomizer(seed) }, caseCount, ct)
+            : (0, 0, 0);
+        var people = addPeople
+            ? await SyntheticPeople.AddAsync(connection, tx, seed + 1, ct)
+            : 0;
+
+        await tx.CommitAsync(ct);
+        return new Result(users, cases, assignments, people);
+    }
+
+    private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(
+        NpgsqlConnection connection, NpgsqlTransaction tx, Faker faker, int caseCount, CancellationToken ct)
+    {
         var users = new List<(Guid Id, string[] Roles)>();
         foreach (var (label, roles) in UserTemplates)
         {
@@ -93,7 +110,6 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
             }
         }
 
-        await tx.CommitAsync(ct);
-        return new Result(users.Count, caseCount, assignments);
+        return (users.Count, caseCount, assignments);
     }
 }

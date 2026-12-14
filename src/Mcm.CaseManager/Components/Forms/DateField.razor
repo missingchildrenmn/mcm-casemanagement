@@ -1,0 +1,32 @@
+@using System.Globalization
+@* A date picker for a DateTime? CSLA property (date only). *@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        <input id="@id" type="date" class="@(HasError ? "form-control is-invalid" : "form-control")" value="@Text" @onchange="e => Text = e.Value as string ?? string.Empty"
+               max="@Max" disabled="@(!Property.CanWrite)" aria-invalid="@HasError" />
+        <FieldMessages Property="Property" />
+    </div>
+}
+
+@code {
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Max { get; set; }
+    [Parameter] public string Class { get; set; } = "mb-3";
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+
+    private string Text
+    {
+        get => Property.Value is DateTime d ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty;
+        set => Property.Value = DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d
+            : null;
+    }
+}

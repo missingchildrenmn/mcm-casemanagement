@@ -1,0 +1,46 @@
+@* A text box bound to a CSLA property: label, value, rule messages, read/write permission. *@
+@if (Property.CanRead)
+{
+    <div class="@Class">
+        <label class="form-label" for="@id">@(Label ?? Property.FriendlyName)</label>
+        @if (Rows > 1)
+        {
+            <textarea id="@id" class="@InputClass" rows="@Rows" @bind="Text" @bind:event="oninput"
+                      disabled="@(!Property.CanWrite)" aria-invalid="@HasError" aria-describedby="@ErrorId"></textarea>
+        }
+        else
+        {
+            <input id="@id" class="@InputClass" type="@Type" @bind="Text" @bind:event="oninput" autocomplete="off"
+                   inputmode="@InputMode" disabled="@(!Property.CanWrite)" aria-invalid="@HasError" aria-describedby="@ErrorId" />
+        }
+        @if (Hint is not null)
+        {
+            <div class="form-text">@Hint</div>
+        }
+        <FieldMessages Property="Property" Id="@($"{id}-error")" />
+    </div>
+}
+
+@code {
+    private readonly string id = "f" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public Csla.Blazor.IPropertyInfo Property { get; set; } = null!;
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? InputMode { get; set; }
+    [Parameter] public int Rows { get; set; } = 1;
+    [Parameter] public string Class { get; set; } = "mb-3";
+
+    private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
+    private string? ErrorId => HasError ? $"{id}-error" : null;
+    private string InputClass => HasError ? "form-control is-invalid" : "form-control";
+
+    private string Text
+    {
+        get => Property.Value?.ToString() ?? string.Empty;
+        set => Property.Value = value;
+    }
+}

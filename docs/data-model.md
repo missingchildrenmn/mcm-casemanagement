@@ -73,16 +73,40 @@ erDiagram
 
 ### People
 
-**person**: id, given name, family name, other names (aliases, nicknames, former names),
-date of birth or approximate birth year, gender, interpreter needed, do-not-disclose flag and
-reason, notes, merged-into (for merged duplicates).
+Built in stage 2 (migration `0004_people.sql`) except where marked later.
 
-**person_language**: person, language, primary (yes/no), can interpret (yes/no), notes.
-(PER-11, TEAM-2)
+**person**: id, given name, family name (at least one of the two), date of birth or
+approximate birth year (never both), gender, interpreter needed, notes, merged-into (for merged
+duplicates, PER-6). Later: do-not-disclose and its reason (PER-8).
 
-**contact_method**: person, kind (phone, email, address, social, other), value, safe-to-use,
-instructions ("texts only", "no voicemail"), preferred, valid from/to, organization connection
-(optional `person_organization`: set for a professional's work phone or email, PRO-5).
+**person_alias**: person, name, kind (alias, nickname, former name, other). Searched like the
+person's own name.
+
+**language**: Administrator-maintained lookup list (name, sort order, retired), seeded with
+English, Spanish and languages commonly spoken in Minnesota.
+
+**person_language**: person, language, primary (at most one per person), can interpret,
+notes. (PER-11, TEAM-2)
+
+**contact_method**: person, kind (phone, email, address, social, other), value, safety
+(`safe`, `unsafe`: never use it, or `unknown`: not confirmed, ask first), instructions ("texts
+only", "no voicemail"), preferred, still in use (a number no longer in use stays on record,
+since it still identifies a repeat caller), and a stored match value (a phone's digits, or
+lower-case unaccented text) used by search and duplicate checks. Later: organization
+connection (optional `person_organization`: set for a professional's work phone or email,
+PRO-5).
+
+Who may see and edit a person is decided in one place, `mcm.can_see_person` /
+`mcm.can_edit_person`: for now the intake team, case workers and Directors (who search all
+people to recognize repeat callers). Later stages narrow it there (protection of MCM's own
+people, TEAM-8 to TEAM-12; people linked only to cases the user can't see).
+
+**Search and duplicate checks** (PER-4, PER-5) use `pg_trgm` and `unaccent` through
+`mcm.search_text` (lower case, no accents) and `mcm.name_similarity` (trigram similarity,
+also with the words sorted, so word order doesn't matter). Search matches names and other
+names (similar or partial), phone digits whatever the formatting, and email text. A
+duplicate warning needs a similar name or other name plus the same date of birth (or about the
+same age), phone or email.
 
 **person_relationship**: person A, person B, relationship type (parent of, guardian of,
 sibling of, partner of, ...), notes. Standing relationships between people, independent of
