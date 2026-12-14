@@ -23,6 +23,18 @@
                     }
                     <span class="badge @(c.IsOpen ? "text-bg-success" : "text-bg-secondary")">@(c.IsOpen ? "Open" : "Closed")</span>
                     <span class="text-muted small">matched on @c.MatchedOn</span>
+                    @if (OnAttach.HasDelegate && c.Id is { } attachTo)
+                    {
+                        @if (AttachedIds?.Contains(attachTo) == true)
+                        {
+                            <span class="badge text-bg-info">Tip attached</span>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-outline-primary btn-sm ms-auto attach-tip" disabled="@Busy"
+                                    @onclick="() => OnAttach.InvokeAsync(attachTo)">Attach the tip</button>
+                        }
+                    }
                 </div>
                 <div>@(string.IsNullOrEmpty(c.SubjectNames) ? "No subject recorded" : c.SubjectNames)</div>
                 <div class="small">
@@ -65,4 +77,12 @@
 
 @code {
     [Parameter, EditorRequired] public CaseLookup Results { get; set; } = null!;
+
+    /// <summary>Offers "Attach the tip" on each case it may go to (TIP-5, TIP-11).</summary>
+    [Parameter] public EventCallback<Guid> OnAttach { get; set; }
+
+    /// <summary>Cases the tip is already attached to.</summary>
+    [Parameter] public IReadOnlyCollection<Guid>? AttachedIds { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
 }

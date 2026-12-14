@@ -128,6 +128,12 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             ?? throw new RecordNotFoundException(NotEditable);
         if (inquiry.RelatedInquiryId is { } related && !await CanSeeAsync(s, related, ct))
             throw new RecordNotFoundException("The linked inquiry doesn't exist, or you can't see it.");
+        // TIP-12: a tip attached to a case stays a tip (the database refuses it too).
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+            SELECT EXISTS (SELECT 1 FROM mcm.inquiry i JOIN mcm.tip_case tc ON tc.inquiry_id = i.id
+                            WHERE i.id = @Id AND i.type_id IS DISTINCT FROM @TypeId)
+            """, new { inquiry.Id, inquiry.TypeId }, ct)))
+            throw new ChangeRefusedException("This tip is attached to a case, so it stays a tip. Detach it from its cases first.");
 
         var args = InquiryArgs(inquiry, s.UserId);
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""

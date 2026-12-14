@@ -5,6 +5,8 @@
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<InquiryEdit> InquiryPortal
 @inject IDataPortal<CaseLookup> CaseLookupPortal
+@inject IDataPortal<TipCaseCommand> TipCasePortal
+@inject IDataPortal<TipCases> TipCasesPortal
 @inject Csla.Blazor.ViewModel<InquiryEdit> vm
 @inject IDataPortal<LookupList> LookupPortal
 @inject NavigationManager Navigation
@@ -182,6 +184,32 @@ else
     private string? matchError;
     private (string Name, string Reference) matchedFor = (string.Empty, string.Empty);
     private CancellationTokenSource? matchDelay;
+    private readonly HashSet<Guid> attachedHere = [];
+    // The type as saved: an attach acts on the saved record, not on a type picked but not saved.
+    private bool savedTip;
+    private bool attaching;
+    private string? attachError;
+
+    private async Task AttachTipAsync(Guid caseId)
+    {
+        if (vm.Model is not { IsNew: false } model || !savedTip || attaching)
+            return;
+        attaching = true;
+        attachError = null;
+        try
+        {
+            _ = await TipCasePortal.PortalExecuteAsync(model.Id, caseId, true);
+            attachedHere.Add(caseId);
+        }
+        catch (DataPortalException ex)
+        {
+            attachError = UiMessages.For(ex, "The tip couldn't be attached.");
+        }
+        finally
+        {
+            attaching = false;
+        }
+    }
 
     /// <summary>INQ-11: existing cases that match the name or the police case number.</summary>
     private RenderFragment MatchPanel => @<text>
@@ -197,7 +225,19 @@ else
                         ? "This tip may be about an existing case. Pass it to the case's tip contact shown here."
                         : "This person may already have a case. Contact its lead contact before starting a new intake.")
                 </div>
-                <CaseLookupResults Results="matches" />
+                @if (savedTip && vm.Model is { IsNew: false, TypeCode: InquiryValues.TypeTip })
+                {
+                    @* TIP-5, TIP-11: one tap attaches a saved tip to the matched case. *@
+                    <CaseLookupResults Results="matches" OnAttach="AttachTipAsync" AttachedIds="attachedHere" Busy="attaching" />
+                }
+                else
+                {
+                    <CaseLookupResults Results="matches" />
+                }
+                @if (attachError is not null)
+                {
+                    <div class="text-danger small mt-1">@attachError</div>
+                }
             </aside>
         }
     </text>;
@@ -258,10 +298,30 @@ else
         else
             await vm.RefreshAsync(async () => await InquiryPortal.PortalCreateAsync());
 
+        attachedHere.Clear();
+        savedTip = vm.Model is { IsNew: false, TypeCode: InquiryValues.TypeTip };
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
         else
+        {
+            if (savedTip)
+                await LoadAttachedAsync(vm.Model.Id);
             await MatchCasesAsync();
+        }
+    }
+
+    // The cases the tip is already attached to show as attached in the match panel.
+    private async Task LoadAttachedAsync(Guid tipId)
+    {
+        try
+        {
+            var attached = await TipCasesPortal.PortalFetchAsync(tipId, true);
+            attachedHere.UnionWith(attached.Cases.Select(c => c.CaseId));
+        }
+        catch (DataPortalException)
+        {
+            // Only a hint: the match panel then offers the attach, which does nothing twice.
+        }
     }
 
     /// <summary>

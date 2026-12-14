@@ -211,6 +211,9 @@ public static class AlertKinds
     public const string SecondFactorLockout = "second_factor_lockout";
     public const string SecondFactorReset = "second_factor_reset";
     public const string ClosureRequest = "closure_request";
+
+    /// <summary>A tip was attached to a case of the user's (TIP-6); linked to the tip.</summary>
+    public const string NewTip = "new_tip";
 }
 
 public sealed record AlertData(

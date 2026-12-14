@@ -497,7 +497,10 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                    CASE WHEN a.record_type = 'user' THEN (SELECT u.display_name FROM mcm.app_user u WHERE u.id = a.record_id)
                         -- A case's number only while the user may see the case.
                         WHEN a.record_type = 'case' AND mcm.can_see_case(@me, a.record_id)
-                        THEN (SELECT c.number FROM mcm.case_file c WHERE c.id = a.record_id) END AS "RecordLabel",
+                        THEN (SELECT c.number FROM mcm.case_file c WHERE c.id = a.record_id)
+                        -- A tip's number only while the user may see it (HOME-4).
+                        WHEN a.record_type = 'inquiry' AND mcm.can_see_inquiry(@me, a.record_id)
+                        THEN (SELECT i.number FROM mcm.inquiry i WHERE i.id = a.record_id) END AS "RecordLabel",
                    a.raised_at AS "RaisedAt", a.read_at AS "ReadAt"
               FROM mcm.alert a
              WHERE a.user_id = @me
