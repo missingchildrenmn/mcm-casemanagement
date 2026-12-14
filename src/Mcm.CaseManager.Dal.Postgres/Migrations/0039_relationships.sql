@@ -21,6 +21,7 @@ CREATE UNIQUE INDEX person_relationship_pair
         (CASE WHEN kind IN ('parent', 'guardian') THEN person_a_id ELSE least(person_a_id, person_b_id) END),
         (CASE WHEN kind IN ('parent', 'guardian') THEN person_b_id ELSE greatest(person_a_id, person_b_id) END),
         kind);
+CREATE INDEX person_relationship_a ON mcm.person_relationship (person_a_id);
 CREATE INDEX person_relationship_b ON mcm.person_relationship (person_b_id);
 SELECT mcm.enable_standard_triggers('mcm.person_relationship');
 
@@ -39,6 +40,28 @@ AS $$
                WHEN 'friend' THEN 'friend of'
                ELSE 'other relationship with'
            END
+$$;
+
+-- PER-6: a merge rewrites the record's relationships too, so the Director must see the client data
+-- of everyone it is related to (never their own record, TEAM-11). As 0030, plus the last line.
+CREATE OR REPLACE FUNCTION mcm.can_merge_person(p_user uuid, p_person uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog
+SET jit = off
+AS $$
+    SELECT mcm.user_has_role(p_user, 'director')
+       AND EXISTS (SELECT 1 FROM mcm.person p WHERE p.id = p_person AND p.merged_into IS NULL)
+       AND mcm.can_see_person(p_user, p_person)
+       AND mcm.can_see_client_data(p_user, p_person)
+       AND NOT EXISTS (SELECT 1 FROM mcm.app_user u WHERE u.id = p_user AND u.person_id = p_person)
+       AND NOT EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.person_id = p_person AND NOT mcm.can_see_case(p_user, cp.case_id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.missing_person_profile mp WHERE mp.person_id = p_person AND NOT mcm.can_see_case(p_user, mp.case_id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.inquiry i WHERE i.caller_person_id = p_person AND NOT mcm.can_see_inquiry(p_user, i.id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.subject_person_id = p_person AND NOT mcm.can_see_inquiry(p_user, h.inquiry_id))
+       AND NOT EXISTS (SELECT 1 FROM mcm.person_relationship r
+                        WHERE p_person IN (r.person_a_id, r.person_b_id)
+                          AND NOT mcm.can_see_client_data(p_user, CASE WHEN r.person_a_id = p_person THEN r.person_b_id ELSE r.person_a_id END))
 $$;
 
 -- PER-6: as a merge begins (the merged record is marked, before its links move), the pair's own

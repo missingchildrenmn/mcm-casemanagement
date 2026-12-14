@@ -135,6 +135,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                    u.display_name AS "UserName", c.db_login AS "DbLogin",
                    -- PER-6: a change made to a record later merged into this one.
                    CASE WHEN c.table_name = 'mcm.person' THEN c.record_id <> @id
+                        WHEN c.table_name = 'mcm.person_relationship'
+                        THEN EXISTS (SELECT 1 FROM unnest(ARRAY[coalesce(c.new_values ->> 'person_a_id', c.old_values ->> 'person_a_id'),
+                                                                coalesce(c.new_values ->> 'person_b_id', c.old_values ->> 'person_b_id')]) AS side(id)
+                                      WHERE side.id <> @idText AND side.id = ANY(@idTexts))
                         ELSE coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') <> @idText
                              AND coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') = ANY(@idTexts) END AS "FromMerged",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.

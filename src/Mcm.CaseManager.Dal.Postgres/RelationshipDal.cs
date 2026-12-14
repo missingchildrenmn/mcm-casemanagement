@@ -52,11 +52,19 @@ public sealed class RelationshipDal(DbSessionFactory sessions) : IRelationshipDa
             throw new ChangeRefusedException("A person can't be related to themselves.");
         var (a, b) = parsed.ThisIsA ? (personId, otherPersonId) : (otherPersonId, personId);
         await using var s = await sessions.BeginAsync(ct);
+        // Locked so a merge (which locks both its records for update) can't move one of them away
+        // between this check and the insert; a merge that got there first is seen as merged.
         var both = await s.Connection.ExecuteScalarAsync<int>(s.Command($"""
-            SELECT count(*) FROM mcm.person p WHERE p.id IN (@personId, @otherPersonId) AND {OpenPersonSql}
+            SELECT count(*) FROM (SELECT 1 FROM mcm.person p WHERE p.id IN (@personId, @otherPersonId) AND {OpenPersonSql}
+                                  ORDER BY p.id FOR KEY SHARE) x
             """, new { personId, otherPersonId, userId = s.UserId }, ct));
         if (both != 2)
             throw new RecordNotFoundException("One of the people doesn't exist, or you can't change their record.");
+        if (parsed.Kind is "parent" or "guardian"
+            && await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.person_relationship WHERE person_a_id = @b AND person_b_id = @a AND kind = @kind)
+                """, new { a, b, kind = parsed.Kind }, ct)))
+            throw new ChangeRefusedException("The opposite relationship is already recorded: remove it first if it was a mistake.");
         var id = await s.Connection.QuerySingleOrDefaultAsync<Guid?>(s.Command("""
             INSERT INTO mcm.person_relationship (person_a_id, person_b_id, kind, notes)
             VALUES (@a, @b, @kind, @notes)

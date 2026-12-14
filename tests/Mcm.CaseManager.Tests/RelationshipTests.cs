@@ -56,14 +56,16 @@ public sealed class RelationshipTests
         var ofChild = await host.GetDataPortal<PersonRelationships>().PortalFetchAsync(child);
         CollectionAssert.AreEquivalent(new[] { "child of", "relative of" }, ofChild.Relationships.Select(r => r.Label).ToArray());
 
-        // The same relationship again, from either side, is refused; so is a symmetric one reversed.
-        foreach (var (from, to, relation) in new[] { (parent, child, Relations.ParentOf), (child, parent, Relations.ChildOf), (child, aunt, Relations.Relative) })
+        // The same relationship again, from either side, is refused; so is a two-way one reversed,
+        // and the opposite of a parent relationship.
+        foreach (var (from, to, relation) in new[] { (parent, child, Relations.ParentOf), (child, parent, Relations.ChildOf), (child, aunt, Relations.Relative),
+                     (parent, child, Relations.ChildOf) })
         {
             var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(from, to, relation, (string?)null));
             Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
         }
-        // But the reverse of a directional one is a different relationship.
-        _ = await command.PortalExecuteAsync(parent, child, Relations.WardOf, (string?)null);
+        // Another kind between the same two people is a different relationship.
+        _ = await command.PortalExecuteAsync(child, parent, Relations.WardOf, (string?)null);
         // Nobody is related to themselves, "other" needs a note, and the kind must be known.
         foreach (var (to, relation) in new[] { (child, Relations.Sibling), (aunt, Relations.Other), (aunt, "cousin") })
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(child, to, relation, (string?)null));
@@ -119,6 +121,10 @@ public sealed class RelationshipTests
             StringAssert.Contains(warnings, "Related to someone in this case: sibling of Sample Subject");
             Assert.IsFalse(candidates.Single(x => x.UserId == worker).Warnings.Contains("Related to", StringComparison.Ordinal));
         }
+        Assert.IsTrue(await ScalarAsync<bool>("""
+            SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND action = 'view' AND case_id = @caseId
+                            AND detail = 'assignment choices (relationships with participants)' AND record_ids = ARRAY[@subject]::uuid[])
+            """, new { director, caseId, subject }), "The participant a warning names is logged.");
         await using (var host = HostFor(await SignInAsync(worker)))
             Assert.IsEmpty((await host.GetDataPortal<PersonRelationships>().PortalFetchAsync(subject)).Relationships,
                 "The worker sees the subject but not their relationship with a team member.");
@@ -156,5 +162,29 @@ public sealed class RelationshipTests
         Assert.AreEqual(parentOfMerged.Id, rows.Single(r => r.Label == "child of").Id, "A relationship only the merged record had moves.");
         Assert.AreEqual(0, await ScalarAsync<int>(
             "SELECT count(*) FROM mcm.person_relationship WHERE @merged IN (person_a_id, person_b_id)", new { merged }));
+    }
+
+    [TestMethod]
+    public async Task ADirectorCantMergeARecordRelatedToTheirOwn()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var otherDirector = await TestData.CreateUserAsync("director");
+        var own = await TestData.CreatePersonAsync("Sample", Unique("Director"));
+        await ExecAsync("UPDATE mcm.app_user SET person_id = @own WHERE id = @director", new { own, director });
+        var kept = await TestData.CreatePersonAsync("Sample", Unique("Kept"));
+        var merged = await TestData.CreatePersonAsync("Sample", Unique("Merged"));
+        await using (var host = HostFor(await SignInAsync(otherDirector)))
+            _ = await host.GetDataPortal<RelationshipCommand>().PortalExecuteAsync(merged, own, Relations.Relative, (string?)null);
+
+        // TEAM-11: the merge would rewrite a relationship on the Director's own record.
+        await using (var host = HostFor(await SignInAsync(director)))
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(kept, merged, "Synthetic: same child", (Guid?)null));
+        Assert.AreEqual(0, await ScalarAsync<int>("SELECT count(*) FROM mcm.person WHERE id = @merged AND merged_into IS NOT NULL", new { merged }));
+        await using (var host = HostFor(await SignInAsync(otherDirector)))
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(kept, merged, "Synthetic: same child", (Guid?)null);
+        Assert.AreEqual(1, await ScalarAsync<int>(
+            "SELECT count(*) FROM mcm.person_relationship WHERE @kept IN (person_a_id, person_b_id) AND @own IN (person_a_id, person_b_id)",
+            new { kept, own }));
     }
 }

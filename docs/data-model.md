@@ -114,15 +114,17 @@ same age), phone or email.
 **person_relationship** (built in 0039): person A, person B, kind (parent, guardian, sibling,
 partner, relative, friend, other), notes. Standing relationships between people, independent of
 any case (PER-7). Parent and guardian read from A to B ("A is the parent of B", so B is "child of"
-or "under the guardianship of" A); the others read both ways, and each pair is recorded once
-(a unique index over the pair in either order). "Other" needs a note saying how. A relationship
+or "under the guardianship of" A); the others read both ways. Each relationship is recorded once
+(a unique index over the pair in either order for the two-way kinds), and a parent or guardian
+relationship is refused when its opposite is already recorded. "Other" needs a note saying how. A relationship
 is client data about both people: it is shown, added or removed only when the user may see the
 client data of both (`mcm.can_see_client_data`), so a relationship with one of MCM's own people
 is for Directors, and nobody sees those on their own record. The person page lists them (each view
 is logged against everyone named); a person's history includes them; the consolidated PEP file
 lists them with the contact details. A merge (PER-6) drops the pair's relationships with each
 other and folds a relationship both records had with the same person into the kept one's row,
-notes kept (a trigger as the merge begins).
+notes kept (a trigger as the merge begins). A Director may merge a record only when they may see
+the client data of everyone it is related to (`mcm.can_merge_person`).
 
 **consent** (built in 0019): a signed consent form (PER-9), the only consent or publicity permission MCM keeps:
 case, subject (one of the case's subjects), signed by (another person on the case), relationship or

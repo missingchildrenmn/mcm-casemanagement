@@ -150,13 +150,20 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                                 JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = u.person_id THEN r.person_b_id ELSE r.person_a_id END
                                WHERE u.person_id IN (r.person_a_id, r.person_b_id)
                                  AND EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.case_id = @caseId AND cp.person_id = o.id)) x),
-                            '{}') AS "Relationships"
+                            '{}') AS "Relationships",
+                   coalesce((SELECT array_agg(DISTINCT o.id)
+                               FROM mcm.person_relationship r
+                               JOIN mcm.person o ON o.id = CASE WHEN r.person_a_id = u.person_id THEN r.person_b_id ELSE r.person_a_id END
+                              WHERE u.person_id IN (r.person_a_id, r.person_b_id)
+                                AND mcm.can_see_client_data(@userId, u.person_id) AND mcm.can_see_client_data(@userId, o.id)
+                                AND EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.case_id = @caseId AND cp.person_id = o.id)),
+                            '{}') AS "RelatedPersonIds"
               FROM mcm.app_user u
              WHERE u.status = 'active' AND mcm.user_has_role(u.id, 'case_worker')
              ORDER BY u.display_name
             """, new { caseId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned, r.CaseRoles, r.Relationships))];
+        return [.. rows.Select(r => new AssignmentCandidateData(r.UserId, r.Name, r.PersonId, r.Skills, r.Languages, r.IsAssigned, r.CaseRoles, r.Relationships, r.RelatedPersonIds))];
     }
 
     public async Task<Guid> AssignAsync(Guid caseId, Guid userId, string access, bool makeLead, CancellationToken ct = default)
@@ -506,6 +513,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         public bool IsAssigned { get; set; }
         public string[] CaseRoles { get; set; } = [];
         public string[] Relationships { get; set; } = [];
+        public Guid[] RelatedPersonIds { get; set; } = [];
     }
 
     private sealed class ActiveRow

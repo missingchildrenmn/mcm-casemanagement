@@ -69,6 +69,11 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
         if (people.Count > 0)
             await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: people, CaseId: caseId,
                 Detail: "assignment choices (skills, languages, screening and compliance)"));
+        // TEAM-7: a warning names the participant a candidate is related to (PER-7).
+        var related = rows.SelectMany(r => r.RelatedPersonIds).Distinct().ToList();
+        if (related.Count > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: related, CaseId: caseId,
+                Detail: "assignment choices (relationships with participants)"));
         await session.CommitAsync();
     }
 
@@ -85,9 +90,12 @@ public partial class AssignmentCandidateList : ReadOnlyListBase<AssignmentCandid
         if (relationships is { Count: > 0 })
         {
             var named = relationships.Where(r => r.Length > 0).ToList();
-            warnings.Add(named.Count > 0
-                ? "Related to someone in this case: " + string.Join("; ", named) + "."
-                : "Has a recorded relationship with someone in this case.");
+            if (named.Count > 0)
+                warnings.Add("Related to someone in this case: " + string.Join("; ", named) + ".");
+            if (named.Count < relationships.Count)
+                warnings.Add(named.Count > 0
+                    ? "Has another recorded relationship with someone in this case."
+                    : "Has a recorded relationship with someone in this case.");
         }
         if (personId is not { } id)
         {
