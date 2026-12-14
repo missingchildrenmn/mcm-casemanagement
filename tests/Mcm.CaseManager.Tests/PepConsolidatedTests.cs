@@ -76,6 +76,40 @@ public sealed class PepConsolidatedTests
     }
 
     [TestMethod]
+    public async Task AHighlightFollowsAPartAMergeFolds()
+    {
+        var (director, lead, pep) = await DesignatedAsync();
+        var duplicate = await TestData.CreatePersonAsync("Rowan", Unique("Dup"));
+        // Both have the same part in one case.
+        var caseId = await TestData.CreateCaseAsync();
+        await TestData.AssignAsync(caseId, lead, "edit", lead: true);
+        await using (var host = HostFor(await SignInAsync(lead)))
+        {
+            foreach (var who in new[] { pep, duplicate })
+            {
+                var p = await host.GetDataPortal<CaseParticipantEdit>().PortalCreateAsync(caseId);
+                p.PersonId = who;
+                p.Role = ParticipantRoles.Other;
+                _ = await p.SaveAsync();
+            }
+        }
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            // Designated too, so the Director can mark the duplicate's part on its own file.
+            _ = await host.GetDataPortal<PepDesignationCommand>().PortalExecuteAsync(duplicate, true, "Synthetic: a pattern");
+            var dupFile = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(duplicate);
+            var part = dupFile.Items.Single(i => i.Kind == PepItemKinds.Participation && i.CaseId == caseId);
+            _ = await host.GetDataPortal<PepHighlightCommand>().PortalExecuteAsync(duplicate, PepItemKinds.Participation, part.Id, (string?)"Synthetic: drove the family");
+
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(pep, duplicate, "Synthetic: same person", (Guid?)null);
+            var file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep);
+            var kept = file.Items.Single(i => i.Kind == PepItemKinds.Participation && i.CaseId == caseId);
+            Assert.AreEqual("Synthetic: drove the family", kept.HighlightComment);
+            Assert.AreEqual(0, file.LostHighlights.Count);
+        }
+    }
+
+    [TestMethod]
     public async Task DirectorsMarkHighlightsOnItemsOfTheFile()
     {
         var (director, lead, pep) = await DesignatedAsync();
@@ -106,6 +140,14 @@ public sealed class PepConsolidatedTests
         _ = await cmd.PortalExecuteAsync(pep, marked.HighlightId!.Value);
         file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep);
         Assert.IsFalse(file.Items.Any(i => i.IsHighlight));
+
+        // A highlight whose item leaves the file is listed apart, so it can be removed.
+        _ = await cmd.PortalExecuteAsync(pep, PepItemKinds.Finding, finding.Id, (string?)"Synthetic: kept apart");
+        await using (var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            await conn.ExecuteAsync("UPDATE mcm.pep_highlight SET item_id = @other WHERE person_id = @pep", new { other = Guid.NewGuid(), pep });
+        file = await host.GetDataPortal<PepConsolidatedFile>().PortalFetchAsync(pep);
+        Assert.AreEqual("Synthetic: kept apart", file.LostHighlights.Single().Comment);
+        _ = await cmd.PortalExecuteAsync(pep, file.LostHighlights[0].HighlightId);
 
         await using (var workerHost = HostFor(await SignInAsync(lead)))
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>

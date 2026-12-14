@@ -34,7 +34,14 @@ public sealed record PepConsolidatedData(
     DateOnly? BirthDate,
     int? BirthYear,
     IReadOnlyList<PepItemData> Items,
-    IReadOnlyList<PepIdentityData> Identity);
+    IReadOnlyList<PepIdentityData> Identity,
+    IReadOnlyList<PepLostHighlightData> LostHighlights);
+
+/// <summary>
+/// A highlight whose item is no longer on the file (unlinked, removed or moved to someone else):
+/// shown so a Director can remove it. It comes back with its item if the item is linked again.
+/// </summary>
+public sealed record PepLostHighlightData(Guid HighlightId, string Kind, string? Comment, DateTimeOffset MarkedAt);
 
 /// <summary>Something drawn from a case or inquiry (PEP-11).</summary>
 /// <param name="Title">What it is, such as a role, a record type or a file name.</param>

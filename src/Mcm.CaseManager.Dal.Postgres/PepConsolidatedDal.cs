@@ -11,7 +11,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
 {
     private const string MaySql = "SELECT mcm.user_has_role(@userId, 'director') AND mcm.can_see_pep_file(@userId, @personId)";
 
-    // Every item that belongs on the file (mcm.pep_item_belongs says the same for one item).
+    // Every item that belongs on the file; marking a highlight checks the item against the same query.
     private const string ItemsSql = """
         WITH items AS (
             SELECT 'case_participant' AS kind, cp.id, cp.created_at AS at, c.id AS case_id, c.number AS case_number,
@@ -66,7 +66,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
                x.inquiry_id AS "InquiryId", x.inquiry_number AS "InquiryNumber", x.title AS "Title",
                nullif(x.detail, '') AS "Detail", x.unconfirmed AS "Unconfirmed",
                h.id AS "HighlightId", h.comment AS "HighlightComment"
-          FROM (SELECT DISTINCT ON (kind, id) * FROM items ORDER BY kind, id) x
+          FROM (SELECT DISTINCT ON (kind, id) * FROM items ORDER BY kind, id, case_id IS NULL, case_number) x
           LEFT JOIN mcm.pep_highlight h ON h.person_id = @personId AND h.item_kind = x.kind AND h.item_id = x.id
          ORDER BY x.at DESC NULLS LAST, x.kind, x.id
         """;
@@ -105,10 +105,19 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
         }
         var items = await s.Connection.QueryAsync<ItemRow>(s.Command(ItemsSql, args, ct));
         var identity = await s.Connection.QueryAsync<IdentityRow>(s.Command(IdentitySql, args, ct));
+        var lost = await s.Connection.QueryAsync<LostRow>(s.Command($"""
+            SELECT h.id AS "HighlightId", h.item_kind AS "Kind", h.comment AS "Comment", h.marked_at AS "MarkedAt"
+              FROM mcm.pep_highlight h
+             WHERE h.person_id = @personId
+               AND NOT EXISTS (SELECT 1 FROM ({ItemsSql}) x WHERE x."Kind" = h.item_kind AND x."Id" = h.item_id)
+             ORDER BY h.marked_at
+            """, args, ct));
         await s.CommitAsync(ct);
         return new PepConsolidatedData(personId, head.Name, head.BirthDate is { } b ? DateOnly.FromDateTime(b) : null, head.BirthYear,
             [.. items.Select(i => i.ToData())],
-            [.. identity.Select(i => new PepIdentityData(i.Section, i.Kind, i.Value, string.IsNullOrEmpty(i.Note) ? null : i.Note))]);
+            [.. identity.Select(i => new PepIdentityData(i.Section, i.Kind, i.Value, string.IsNullOrEmpty(i.Note) ? null : i.Note))],
+            [.. lost.Select(l => new PepLostHighlightData(l.HighlightId, l.Kind, l.Comment,
+                new DateTimeOffset(DateTime.SpecifyKind(l.MarkedAt, DateTimeKind.Utc))))]);
     }
 
     public async Task<Guid> MarkAsync(Guid personId, string itemKind, Guid itemId, string? comment, CancellationToken ct = default)
@@ -182,6 +191,14 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
 
         public PepItemData ToData() => new(Kind, Id, At is { } a ? new DateTimeOffset(DateTime.SpecifyKind(a, DateTimeKind.Utc)) : null,
             CaseId, CaseNumber, InquiryId, InquiryNumber, Title, Detail, Unconfirmed, HighlightId, HighlightComment);
+    }
+
+    private sealed class LostRow
+    {
+        public Guid HighlightId { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public string? Comment { get; set; }
+        public DateTime MarkedAt { get; set; }
     }
 
     private sealed class IdentityRow

@@ -27,21 +27,25 @@ CREATE TABLE mcm.pep_highlight (
     CONSTRAINT pep_highlight_once UNIQUE (person_id, item_kind, item_id) DEFERRABLE INITIALLY DEFERRED
 );
 
--- PER-6: an item marked on both records is kept once, with both comments.
+-- PER-6: an item marked on both records is kept once, with both comments (a repeated one once).
+-- Too long to join, the merge is refused (MM001, as the merge's own refusals).
 CREATE FUNCTION mcm.pep_highlight_settle()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 DECLARE
-    v_kept uuid;
+    v_kept   uuid;
+    v_joined text;
 BEGIN
-    SELECT h.id INTO v_kept FROM mcm.pep_highlight h
+    SELECT h.id, mcm.merge_text(h.comment, NEW.comment) INTO v_kept, v_joined FROM mcm.pep_highlight h
      WHERE h.person_id = NEW.person_id AND h.item_kind = NEW.item_kind AND h.item_id = NEW.item_id AND h.id <> NEW.id;
     IF v_kept IS NOT NULL THEN
-        UPDATE mcm.pep_highlight h
-           SET comment = concat_ws(E'\n', nullif(h.comment, ''), nullif(NEW.comment, ''))
-         WHERE h.id = v_kept;
+        IF char_length(v_joined) > 10000 THEN
+            RAISE EXCEPTION 'The highlight comments on the two records are too long to keep together: shorten one, then merge.'
+                USING ERRCODE = 'MM001';
+        END IF;
+        UPDATE mcm.pep_highlight h SET comment = v_joined WHERE h.id = v_kept;
         DELETE FROM mcm.pep_highlight WHERE id = NEW.id;
     END IF;
     RETURN NULL;
@@ -52,3 +56,27 @@ CREATE TRIGGER pep_highlight_settle
     FOR EACH ROW WHEN (NEW.person_id IS DISTINCT FROM OLD.person_id)
     EXECUTE FUNCTION mcm.pep_highlight_settle();
 SELECT mcm.enable_standard_triggers('mcm.pep_highlight');
+
+-- PER-6: a merge folds the merged record's part in a case into the kept record's same part, and
+-- removes it. A highlight on the removed part moves to the kept part, so it isn't lost.
+CREATE FUNCTION mcm.case_participant_highlight_follow()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+DECLARE
+    v_kept uuid;
+BEGIN
+    SELECT k.id INTO v_kept
+      FROM mcm.person p
+      JOIN mcm.case_participant k ON k.person_id = p.merged_into AND k.case_id = OLD.case_id AND k.role = OLD.role
+     WHERE p.id = OLD.person_id;
+    IF v_kept IS NOT NULL THEN
+        UPDATE mcm.pep_highlight SET item_id = v_kept WHERE item_kind = 'case_participant' AND item_id = OLD.id;
+    END IF;
+    RETURN OLD;
+END
+$$;
+CREATE TRIGGER case_participant_highlight_follow
+    BEFORE DELETE ON mcm.case_participant
+    FOR EACH ROW EXECUTE FUNCTION mcm.case_participant_highlight_follow();

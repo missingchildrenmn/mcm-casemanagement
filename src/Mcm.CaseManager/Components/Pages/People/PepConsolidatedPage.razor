@@ -77,6 +77,21 @@ else
                 }
             </ul>
         }
+        @if (file.LostHighlights.Count > 0)
+        {
+            <div class="small text-muted pep-lost-highlights">
+                Highlights on items no longer on this file (unlinked or removed since):
+                <ul class="mb-0">
+                    @foreach (var l in file.LostHighlights)
+                    {
+                        <li @key="l.HighlightId">
+                            @KindName(l.Kind), marked @AccessText.When(l.MarkedAt)@(l.Comment is null ? "" : $": {l.Comment}")
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1" disabled="@busy" @onclick="() => UnmarkAsync(l.HighlightId)">Remove</button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
     </section>
 
     @foreach (var (kind, heading) in Sections)

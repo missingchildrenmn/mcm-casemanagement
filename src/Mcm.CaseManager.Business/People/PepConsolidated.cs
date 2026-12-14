@@ -99,6 +99,39 @@ public partial class PepIdentityList : ReadOnlyListBase<PepIdentityList, PepIden
     }
 }
 
+/// <summary>A highlight whose item is no longer on the file, so a Director can remove it.</summary>
+[CslaImplementProperties]
+public partial class PepLostHighlightInfo : ReadOnlyBase<PepLostHighlightInfo>
+{
+    public partial Guid HighlightId { get; private set; }
+    public partial string Kind { get; private set; }
+    public partial string? Comment { get; private set; }
+    public partial DateTime MarkedAt { get; private set; }
+
+    [FetchChild]
+    private void FetchChild(PepLostHighlightData data)
+    {
+        LoadProperty(HighlightIdProperty, data.HighlightId);
+        LoadProperty(KindProperty, data.Kind);
+        LoadProperty(CommentProperty, data.Comment);
+        LoadProperty(MarkedAtProperty, data.MarkedAt.UtcDateTime);
+    }
+}
+
+public partial class PepLostHighlightList : ReadOnlyListBase<PepLostHighlightList, PepLostHighlightInfo>
+{
+    [FetchChild]
+    private async Task FetchChild(IReadOnlyList<PepLostHighlightData> rows, [Inject] IChildDataPortal<PepLostHighlightInfo> childPortal)
+    {
+        using (LoadListMode)
+        {
+            foreach (var row in rows)
+                Add(await childPortal.FetchChildAsync(row));
+        }
+        IsReadOnly = true;
+    }
+}
+
 /// <summary>The Directors' consolidated file of a PEP (PEP-11). Every view is logged (PEP-9).</summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -110,6 +143,7 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
     public partial int? BirthYear { get; private set; }
     public partial PepItemList Items { get; private set; }
     public partial PepIdentityList Identity { get; private set; }
+    public partial PepLostHighlightList LostHighlights { get; private set; }
 
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
@@ -117,7 +151,8 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
 
     [Fetch]
     private async Task Fetch(Guid personId, [Inject] IPepConsolidatedDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
-        [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal)
+        [Inject] IChildDataPortal<PepItemList> itemsPortal, [Inject] IChildDataPortal<PepIdentityList> identityPortal,
+        [Inject] IChildDataPortal<PepLostHighlightList> lostPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetAsync(personId);
@@ -133,6 +168,7 @@ public partial class PepConsolidatedFile : ReadOnlyBase<PepConsolidatedFile>
         LoadProperty(BirthYearProperty, data.BirthYear);
         LoadProperty(ItemsProperty, await itemsPortal.FetchChildAsync(data.Items));
         LoadProperty(IdentityProperty, await identityPortal.FetchChildAsync(data.Identity));
+        LoadProperty(LostHighlightsProperty, await lostPortal.FetchChildAsync(data.LostHighlights));
         // PEP-9, AUD-9: logged against the person, every item and every case and inquiry it draws
         // from, so the view shows in each of their access reports.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "pep_file",
