@@ -29,6 +29,14 @@
                         {
                             <a class="ms-1" href="inquiries/@inquiryId">Open the tip</a>
                         }
+                        @if (a.Kind == Mcm.CaseManager.Dal.AlertKinds.PepRequest && a.PersonId is { } requested && a.RecordLabel is not null)
+                        {
+                            <a class="ms-1" href="people/@requested">Open the person</a>
+                        }
+                        @if (a.Kind == Mcm.CaseManager.Dal.AlertKinds.PepLinked && a.PersonId is { } pep && a.RecordLabel is not null)
+                        {
+                            <a class="ms-1" href="people/@pep/pep">Open the file</a>
+                        }
                         @if (a.Kind == Mcm.CaseManager.Dal.AlertKinds.PossibleMatch)
                         {
                             <AuthorizeView Roles="@McmRoles.Director" Context="_">

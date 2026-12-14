@@ -290,7 +290,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                    (SELECT l.name FROM mcm.person_language pl JOIN mcm.language l ON l.id = pl.language_id
                      WHERE pl.person_id = p.id AND pl.is_primary) AS "PrimaryLanguage",
                    p.interpreter_needed AND mcm.can_see_client_data(@userId, p.id) AS "InterpreterNeeded",
-                   b.matched_on AS "MatchedOn", b.matched_text AS "MatchedText", b.score::float8 AS "Score"
+                   b.matched_on AS "MatchedOn", b.matched_text AS "MatchedText", b.score::float8 AS "Score",
+                   mcm.can_see_pep_flag(@userId, p.id) AS "IsPep"
               FROM best b
               JOIN mcm.person p ON p.id = b.id
              WHERE p.merged_into IS NULL AND mcm.can_see_person(@userId, p.id)
@@ -299,7 +300,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             """, new { userId = s.UserId, query, limit, threshold = SearchThreshold }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PersonSearchData(r.Id, r.GivenName, r.FamilyName, AsDate(r.BirthDate),
-            r.BirthYear, r.PrimaryLanguage, r.InterpreterNeeded, r.MatchedOn, r.MatchedText, r.Score))];
+            r.BirthYear, r.PrimaryLanguage, r.InterpreterNeeded, r.MatchedOn, r.MatchedText, r.Score, r.IsPep))];
     }
 
     public async Task<IReadOnlyList<PersonDuplicateData>> FindDuplicatesAsync(DuplicateCheckData candidate, CancellationToken ct = default)
@@ -362,7 +363,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             SELECT id AS "Id", given_name AS "GivenName", family_name AS "FamilyName",
                    CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_date END AS "BirthDate",
                    CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_year END AS "BirthYear",
-                   name_score::float8 AS "NameScore", reasons AS "Reasons"
+                   name_score::float8 AS "NameScore", reasons AS "Reasons",
+                   mcm.can_see_pep_flag(@userId, id) AS "IsPep"
               FROM scored
              WHERE reasons <> ''
              ORDER BY name_score DESC, family_name, given_name
@@ -381,7 +383,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PersonDuplicateData(r.Id, r.GivenName, r.FamilyName, AsDate(r.BirthDate),
-            r.BirthYear, r.NameScore, r.Reasons))];
+            r.BirthYear, r.NameScore, r.Reasons, r.IsPep))];
     }
 
     public async Task<IReadOnlyList<LanguageData>> ListLanguagesAsync(CancellationToken ct = default)
@@ -461,6 +463,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
 
     private sealed class SearchRow
     {
+        public bool IsPep { get; set; }
         public Guid Id { get; set; }
         public string GivenName { get; set; } = string.Empty;
         public string FamilyName { get; set; } = string.Empty;
@@ -475,6 +478,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
 
     private sealed class DuplicateRow
     {
+        public bool IsPep { get; set; }
         public Guid Id { get; set; }
         public string GivenName { get; set; } = string.Empty;
         public string FamilyName { get; set; } = string.Empty;

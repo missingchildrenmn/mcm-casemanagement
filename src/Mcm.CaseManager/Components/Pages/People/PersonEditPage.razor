@@ -156,6 +156,11 @@ else
                         <li>
                             <a href="people/@d.Id" target="_blank">@d.FullName</a>
                             (born @PersonText.Born(d.BirthDate, d.BirthYear)): @d.Reasons
+                            @if (d.IsPep)
+                            {
+                                @* PEP-7: a duplicate must not hide the link. *@
+                                <strong class="pep-match"> · possible match with a PEP</strong>
+                            }
                         </li>
                     }
                 </ul>

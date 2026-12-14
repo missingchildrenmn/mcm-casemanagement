@@ -686,6 +686,9 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
     public partial DateTime RaisedAt { get; private set; }
     public partial DateTime? ReadAt { get; private set; }
 
+    /// <summary>The person the alert is about, for a link to them (PEP alerts).</summary>
+    public partial Guid? PersonId { get; private set; }
+
     public bool IsUnread => ReadAt is null;
 
     public string Text => Kind switch
@@ -704,6 +707,12 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
         AlertKinds.RelatedCase => RecordLabel is null
             ? "A Director linked a case of yours to a related case, but you can't open it now."
             : $"Case {RecordLabel} was linked to a related case: see its related cases.",
+        AlertKinds.PepRequest => RecordLabel is null
+            ? "Someone asked the Directors to designate a person as a PEP, but you can't open the person now."
+            : $"Someone asked the Directors to designate {RecordLabel} as a PEP.",
+        AlertKinds.PepLinked => RecordLabel is null
+            ? "A PEP was linked to a case or an inquiry, but you can't open the file now."
+            : $"A PEP turned up again: {RecordLabel}.",
         _ => "Alert.",
     };
 
@@ -717,6 +726,7 @@ public partial class AlertInfo : ReadOnlyBase<AlertInfo>
         LoadProperty(RecordLabelProperty, data.RecordLabel);
         LoadProperty(RaisedAtProperty, data.RaisedAt);
         LoadProperty(ReadAtProperty, data.ReadAt);
+        LoadProperty(PersonIdProperty, data.PersonId);
     }
 }
 

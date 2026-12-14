@@ -47,6 +47,7 @@
                 {
                     <li>
                         <button type="button" class="btn btn-link p-0" @onclick="() => ChooseAsync(p.Id, p.FullName)">@p.FullName</button>
+                        <PepBadge IsPep="p.IsPep" />
                         <span class="text-muted small">born @PersonText.Born(p.BirthDate, p.BirthYear)</span>
                     </li>
                 }

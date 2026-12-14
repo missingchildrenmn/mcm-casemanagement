@@ -500,7 +500,27 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
                         THEN (SELECT c.number FROM mcm.case_file c WHERE c.id = a.record_id)
                         -- A tip's number only while the user may see it (HOME-4).
                         WHEN a.record_type = 'inquiry' AND mcm.can_see_inquiry(@me, a.record_id)
-                        THEN (SELECT i.number FROM mcm.inquiry i WHERE i.id = a.record_id) END AS "RecordLabel",
+                        THEN (SELECT i.number FROM mcm.inquiry i WHERE i.id = a.record_id)
+                        -- A person's name only while the user may see the person.
+                        WHEN a.record_type = 'person' AND mcm.can_see_person(@me, a.record_id)
+                        THEN (SELECT concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) FROM mcm.person p WHERE p.id = a.record_id)
+                        -- PEP-5: the person, where they turned up, and their other cases, while the
+                        -- user may see the file.
+                        WHEN a.record_type = 'pep_link'
+                        THEN (SELECT concat(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ': ',
+                                            coalesce('case ' || c.number, 'inquiry ' || i.number),
+                                            (SELECT '; their other cases: ' || string_agg(DISTINCT oc.number, ', ')
+                                               FROM mcm.person_links(l.person_id) ol
+                                               JOIN mcm.case_file oc ON oc.id = ol.case_id
+                                              WHERE ol.case_id IS DISTINCT FROM l.case_id
+                                                AND (NOT ol.protected OR mcm.user_has_role(@me, 'director'))))
+                                FROM mcm.pep_link l
+                                JOIN mcm.person p ON p.id = l.person_id
+                                LEFT JOIN mcm.case_file c ON c.id = l.case_id
+                                LEFT JOIN mcm.inquiry i ON i.id = l.inquiry_id
+                               WHERE l.id = a.record_id AND mcm.can_see_pep_file(@me, l.person_id)) END AS "RecordLabel",
+                   CASE WHEN a.record_type = 'person' THEN a.record_id
+                        WHEN a.record_type = 'pep_link' THEN (SELECT l.person_id FROM mcm.pep_link l WHERE l.id = a.record_id) END AS "PersonId",
                    a.raised_at AS "RaisedAt", a.read_at AS "ReadAt"
               FROM mcm.alert a
              WHERE a.user_id = @me
@@ -509,7 +529,7 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
              LIMIT 50
             """, new { me = s.UserId }, ct));
         await s.CommitAsync(ct);
-        return [.. rows.Select(r => new AlertData(r.Id, r.Kind, r.RecordType, r.RecordId, r.RecordLabel, r.RaisedAt, r.ReadAt))];
+        return [.. rows.Select(r => new AlertData(r.Id, r.Kind, r.RecordType, r.RecordId, r.RecordLabel, r.RaisedAt, r.ReadAt, r.PersonId))];
     }
 
     public async Task MarkAlertReadAsync(Guid alertId, CancellationToken ct = default)
@@ -672,5 +692,6 @@ public sealed class AccessDal(DbSessionFactory sessions) : IAccessDal
         public string? RecordLabel { get; set; }
         public DateTime RaisedAt { get; set; }
         public DateTime? ReadAt { get; set; }
+        public Guid? PersonId { get; set; }
     }
 }

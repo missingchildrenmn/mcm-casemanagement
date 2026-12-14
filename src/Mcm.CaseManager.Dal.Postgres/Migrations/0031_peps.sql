@@ -61,6 +61,8 @@ CREATE TABLE mcm.pep_request (
 CREATE INDEX pep_request_person_idx ON mcm.pep_request (person_id);
 SELECT mcm.enable_standard_triggers('mcm.pep_request');
 REVOKE UPDATE, DELETE ON mcm.pep_request FROM mcm_app;
+-- Only a merge (PER-6) moves one to the kept record.
+GRANT UPDATE (person_id) ON mcm.pep_request TO mcm_app;
 
 -- PEP-5: each time a PEP is linked to a case or an inquiry; the alerts point here, and the
 -- case numbers they name are read from it when shown.
@@ -79,6 +81,8 @@ CREATE TABLE mcm.pep_link (
 CREATE INDEX pep_link_person_idx ON mcm.pep_link (person_id);
 SELECT mcm.enable_standard_triggers('mcm.pep_link');
 REVOKE UPDATE, DELETE ON mcm.pep_link FROM mcm_app;
+-- Only a merge (PER-6) moves one to the kept record.
+GRANT UPDATE (person_id) ON mcm.pep_link TO mcm_app;
 
 ALTER TABLE mcm.alert DROP CONSTRAINT alert_kind_check;
 ALTER TABLE mcm.alert ADD CONSTRAINT alert_kind_check

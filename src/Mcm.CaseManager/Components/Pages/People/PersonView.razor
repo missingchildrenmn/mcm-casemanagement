@@ -53,6 +53,11 @@ else
 
     <ContactSafety Person="person" />
 
+    @if (person.ClientDataVisible)
+    {
+        <PepSection PersonId="person.Id" />
+    }
+
     <dl class="person-details">
         @if (person.ClientDataVisible)
         {
