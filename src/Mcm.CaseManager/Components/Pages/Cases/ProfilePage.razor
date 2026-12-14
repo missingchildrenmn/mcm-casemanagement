@@ -23,9 +23,18 @@ else
     var m = vm.Model;
     <h1>@m.PersonName</h1>
     <p class="text-muted small">
-        Missing-person profile. It belongs to the person, so another case about them shows the same profile.
-        Photos are files on <a href="people/@m.PersonId">their person record</a>.
+        Missing-person profile for this case. Photos are files on <a href="people/@m.PersonId">their person record</a>.
     </p>
+    @if (m.FromEarlierCase)
+    {
+        <div class="alert alert-info" role="note">
+            The description is copied from their profile on an earlier case. Check it, then save it for this case.
+            @if (m.CanEdit && !m.IsDirty)
+            {
+                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" @onclick="() => m.KeepEarlierDescription()">Keep it as it is</button>
+            }
+        </div>
+    }
     <form class="profile-form" @onsubmit="SaveAsync">
         <fieldset disabled="@(!m.CanEdit)">
             <h2 class="h5">Description</h2>

@@ -123,9 +123,11 @@ legal documents behind the signer's authority, are documents linked to it (CASE-
 expiry. **consent_service** lists the services it covers (one row per service). Most services
 need no consent; see `publicity`.
 
-**missing_person_profile**: person (one per subject), height, weight, build, hair, eyes,
-distinguishing features, medical or risk notes, last seen at (date/time), last seen location,
-circumstances. Photos are documents linked to the person.
+**missing_person_profile**: case and person (one per subject of a case, since last seen and the
+circumstances belong to one disappearance), height, weight, build, hair, eyes, distinguishing
+features, medical or risk notes, last seen at (date/time), last seen location, circumstances. A
+second case about the same person starts from the description on their latest profile in a case
+the user may see. Photos are documents linked to the person.
 
 ### Affiliations and the team directory
 
@@ -375,11 +377,12 @@ hand-set value is kept only while the age can't be worked out. `mcm.can_see_case
 included (TEAM-11), and a Director who takes part in a case never manages its assignments; the assignment list warns when a candidate takes part in the case (TEAM-7;
 relationships with participants follow PER-7 in stage 11). A person's page lists the cases they are
 part of that the user may see and counts the others ("linked to 1 other case; ask a Director",
-HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is reached only
-through a case where the person is a subject, so it follows the case's access (TEAM-8 lets those
-assigned see a team member's case); a second case about the same person shows the same profile. Its change
-history isn't in the person's History panel yet, since the person panel is open to the whole
-intake team; the case timeline (8e) covers it.
+HOME-3); for MCM's own people and the user's own record it shows nothing. The profile is one per case
+and subject and follows the case's access (TEAM-8 lets those assigned see a team member's case);
+its changes show in the case's History panel. Adding a participant needs the user to see the
+person's client side; adding someone who uses the app needs a Director, and is refused if it would
+leave no Director who can see the case (TEAM-11). A participation that has ended still counts for
+TEAM-11.
 
 **publicity**: case, type (admin list: poster or flyer, alert, social media post, press
 release, shared public information, other), where it ran, started at, ended at (set when it is taken down), approved by,

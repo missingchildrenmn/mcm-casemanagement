@@ -421,7 +421,26 @@ public partial class ExternalReferenceEdit : BusinessBase<ExternalReferenceEdit>
         base.AddBusinessRules();
         BusinessRules.AddRule(new Required(KindProperty) { MessageText = "Choose the kind of reference." });
         BusinessRules.AddRule(new Required(ReferenceNumberProperty) { MessageText = "Give the reference number." });
-        BusinessRules.AddRule(new MaxLength(ReferenceNumberProperty, 100));
+        BusinessRules.AddRule(new TrimmedMaxLength(ReferenceNumberProperty, 100));
+    }
+
+    /// <summary>The length the data layer stores: without spaces around it.</summary>
+    private sealed class TrimmedMaxLength : BusinessRule
+    {
+        private readonly int _max;
+
+        public TrimmedMaxLength(Csla.Core.IPropertyInfo property, int max)
+            : base(property)
+        {
+            _max = max;
+            InputProperties.Add(property);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[PrimaryProperty!] is string text && text.Trim().Length > _max)
+                context.AddErrorResult($"At most {_max} characters.");
+        }
     }
 
     [ObjectAuthorizationRules]
@@ -501,8 +520,9 @@ public partial class RemoveExternalReferenceCommand : CommandBase<RemoveExternal
 }
 
 /// <summary>
-/// The missing-person profile of one of the case's subjects (CASE-5). It belongs to the person,
-/// so a second case about them starts from it; it is opened and changed through a case.
+/// The missing-person profile of one of the case's subjects (CASE-5): one per case, since last
+/// seen and the circumstances belong to one disappearance. A second case about the same person
+/// starts from the description on an earlier case the user may see.
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -546,6 +566,16 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
     /// <summary>Whether the current user may change it (edit access to the case).</summary>
     public partial bool CanEdit { get; private set; }
 
+    /// <summary>Whether the description was copied from their profile on an earlier case (not saved here yet).</summary>
+    public partial bool FromEarlierCase { get; private set; }
+
+    /// <summary>Keeps the copied description as it is, so it can be saved for this case unchanged.</summary>
+    public void KeepEarlierDescription()
+    {
+        if (FromEarlierCase)
+            MarkDirty();
+    }
+
     public partial long Version { get; private set; }
 
     protected override void AddBusinessRules()
@@ -587,6 +617,7 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
         LoadProperty(LastSeenLocationProperty, data.LastSeenLocation);
         LoadProperty(CircumstancesProperty, data.Circumstances);
         LoadProperty(CanEditProperty, data.CanEdit);
+        LoadProperty(FromEarlierCaseProperty, data.FromEarlierCase);
         LoadProperty(VersionProperty, data.Version);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [data.PersonId], CaseId: caseId,
             Detail: "missing-person profile"));
@@ -603,6 +634,7 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
             ReadProperty(LastSeenAtProperty), ReadProperty(LastSeenLocationProperty), ReadProperty(CircumstancesProperty),
             ReadProperty(ProfileIdProperty) is null ? null : ReadProperty(VersionProperty)));
         LoadProperty(ProfileIdProperty, id);
+        LoadProperty(FromEarlierCaseProperty, false);
         LoadProperty(VersionProperty, version);
     }
 

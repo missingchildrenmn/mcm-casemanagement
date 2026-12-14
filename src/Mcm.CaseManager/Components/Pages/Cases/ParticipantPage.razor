@@ -82,7 +82,7 @@ else
         @if (confirmRemove)
         {
             <div class="alert alert-warning mt-3" role="alert">
-                <p class="mb-2">Take @m.PersonName off this case as @ParticipantRoles.DisplayName(m.Role).ToLowerInvariant()? The case's history keeps a record of it.</p>
+                <p class="mb-2">Take @m.PersonName off this case as @ParticipantRoles.DisplayName(savedRole).ToLowerInvariant()? The case's history keeps a record of it.</p>
                 <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="RemoveAsync">Take off the case</button>
                 <button type="button" class="btn btn-link btn-sm" @onclick="() => confirmRemove = false">Cancel</button>
             </div>
@@ -105,6 +105,9 @@ else
     private bool busy;
     private bool confirmRemove;
 
+    /// <summary>The role as saved: removing takes off that row, whatever the form now says.</summary>
+    private string savedRole = string.Empty;
+
     protected override async Task OnParametersSetAsync()
     {
         vm.ModelPropertyChanged -= OnChanged;
@@ -117,6 +120,8 @@ else
             : await ParticipantPortal.PortalCreateAsync(CaseId));
         if (vm.Model is null)
             loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        else
+            savedRole = vm.Model.Role;
     }
 
     private async void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => await InvokeAsync(StateHasChanged);

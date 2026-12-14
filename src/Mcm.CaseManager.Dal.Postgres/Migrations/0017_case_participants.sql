@@ -33,11 +33,13 @@ CREATE TABLE mcm.case_participant (
 CREATE INDEX case_participant_person_idx ON mcm.case_participant (person_id);
 SELECT mcm.enable_standard_triggers('mcm.case_participant');
 
--- The missing-person profile (CASE-5): one per person, kept with the person so a second case
--- about the same person starts from it. Photos are files linked to the person.
+-- The missing-person profile (CASE-5): one per subject of a case, since last seen and the
+-- circumstances belong to one disappearance. A second case about the same person starts from the
+-- description in the first. Photos are files linked to the person.
 CREATE TABLE mcm.missing_person_profile (
     id                       uuid PRIMARY KEY DEFAULT uuidv7(),
-    person_id                uuid NOT NULL UNIQUE REFERENCES mcm.person (id),
+    case_id                  uuid NOT NULL REFERENCES mcm.case_file (id),
+    person_id                uuid NOT NULL REFERENCES mcm.person (id),
     height                   text,
     weight                   text,
     build                    text,
@@ -51,8 +53,10 @@ CREATE TABLE mcm.missing_person_profile (
     created_at               timestamptz NOT NULL,
     created_by               uuid,
     updated_at               timestamptz NOT NULL,
-    updated_by               uuid
+    updated_by               uuid,
+    UNIQUE (case_id, person_id)
 );
+CREATE INDEX missing_person_profile_person_idx ON mcm.missing_person_profile (person_id);
 SELECT mcm.enable_standard_triggers('mcm.missing_person_profile');
 
 -- Numbers other agencies use for the case (CASE-6). The law-enforcement report number is matched
@@ -75,7 +79,8 @@ CREATE INDEX external_reference_match_idx ON mcm.external_reference (match_key);
 SELECT mcm.enable_standard_triggers('mcm.external_reference');
 
 -- Nobody sees their own file (TEAM-11): a participant sees the case only when a Director has
--- assigned them to it; that includes Directors.
+-- assigned them to it; that includes Directors. A participation that has ended still counts: it
+-- is still their file.
 CREATE FUNCTION mcm.is_case_participant(p_user uuid, p_case uuid)
 RETURNS boolean
 LANGUAGE sql STABLE

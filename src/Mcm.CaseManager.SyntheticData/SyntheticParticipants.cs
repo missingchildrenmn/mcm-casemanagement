@@ -42,11 +42,12 @@ internal static class SyntheticParticipants
                 ON CONFLICT DO NOTHING
                 """, new { caseId, subject, parent }, tx, cancellationToken: ct));
             await connection.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO mcm.missing_person_profile (person_id, height, build, hair, eyes, last_seen_at, last_seen_location, circumstances)
-                VALUES (@subject, @height, @build, @hair, @eyes, @lastSeen, @place, 'Synthetic: left after an argument at home.')
-                ON CONFLICT (person_id) DO NOTHING
+                INSERT INTO mcm.missing_person_profile (case_id, person_id, height, build, hair, eyes, last_seen_at, last_seen_location, circumstances)
+                VALUES (@caseId, @subject, @height, @build, @hair, @eyes, @lastSeen, @place, 'Synthetic: left after an argument at home.')
+                ON CONFLICT (case_id, person_id) DO NOTHING
                 """, new
             {
+                caseId,
                 subject,
                 height = $"{random.Int(4, 6)} ft {random.Int(0, 11)} in",
                 build = random.ArrayElement(Builds),

@@ -47,9 +47,29 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         Check(participant);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, participant.CaseId, ct);
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @PersonId AND merged_into IS NULL)", participant, ct)))
-            throw new ChangeRefusedException("That person doesn't exist.");
+        // Only someone whose client side the user may see (TEAM-9, TEAM-11).
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @PersonId AND merged_into IS NULL)
+                   AND mcm.can_see_client_data(@userId, @PersonId)
+                """, new { participant.PersonId, userId = s.UserId }, ct)))
+            throw new ChangeRefusedException("That person doesn't exist, or you can't add them.");
+        // Adding someone who uses the app hides the case from them (TEAM-11), so only a Director
+        // does it, and never so that no Director can see the case.
+        var linkedUsers = (await s.Connection.QueryAsync<Guid>(s.Command(
+            "SELECT id FROM mcm.app_user WHERE person_id = @PersonId", participant, ct))).ToList();
+        if (linkedUsers.Count > 0)
+        {
+            if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                    "SELECT mcm.user_has_role(@userId, 'director')", new { userId = s.UserId }, ct)))
+                throw new ChangeRefusedException("They use this app, so only a Director can add them to a case (TEAM-11).");
+            if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM mcm.app_user u
+                         WHERE u.status = 'active' AND mcm.user_has_role(u.id, 'director')
+                           AND NOT (u.id = ANY(@linkedUsers)) AND NOT mcm.is_case_participant(u.id, @CaseId))
+                    """, new { linkedUsers = linkedUsers.ToArray(), participant.CaseId }, ct)))
+                throw new ChangeRefusedException("Adding them would leave no Director who can see this case.");
+        }
         await CheckRoleAndAgeAsync(s, participant, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""
             INSERT INTO mcm.case_participant (case_id, person_id, role, from_on, to_on, notes, is_tip_contact,
@@ -192,13 +212,26 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     {
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<ProfileRow>(s.Command($"""
-            SELECT m.id AS "Id", p.id AS "PersonId", {NameSql} AS "PersonName", m.height AS "Height", m.weight AS "Weight",
-                   m.build AS "Build", m.hair AS "Hair", m.eyes AS "Eyes", m.distinguishing_features AS "DistinguishingFeatures",
-                   m.risk_notes AS "RiskNotes", m.last_seen_at AS "LastSeenAt", m.last_seen_location AS "LastSeenLocation",
+            SELECT m.id AS "Id", p.id AS "PersonId", {NameSql} AS "PersonName",
+                   -- A first profile on this case starts from the description in their latest profile on
+                   -- another case the user may see; last seen and circumstances start empty.
+                   CASE WHEN m.id IS NULL THEN prev.height ELSE m.height END AS "Height",
+                   CASE WHEN m.id IS NULL THEN prev.weight ELSE m.weight END AS "Weight",
+                   CASE WHEN m.id IS NULL THEN prev.build ELSE m.build END AS "Build",
+                   CASE WHEN m.id IS NULL THEN prev.hair ELSE m.hair END AS "Hair",
+                   CASE WHEN m.id IS NULL THEN prev.eyes ELSE m.eyes END AS "Eyes",
+                   CASE WHEN m.id IS NULL THEN prev.distinguishing_features ELSE m.distinguishing_features END AS "DistinguishingFeatures",
+                   CASE WHEN m.id IS NULL THEN prev.risk_notes ELSE m.risk_notes END AS "RiskNotes",
+                   m.last_seen_at AS "LastSeenAt", m.last_seen_location AS "LastSeenLocation",
                    m.circumstances AS "Circumstances", mcm.can_edit_case(@userId, @caseId) AS "CanEdit",
+                   m.id IS NULL AND prev.id IS NOT NULL AS "FromEarlierCase",
                    coalesce(m.xmin::text::bigint, 0) AS "Version"
               FROM mcm.person p
-              LEFT JOIN mcm.missing_person_profile m ON m.person_id = p.id
+              LEFT JOIN mcm.missing_person_profile m ON m.person_id = p.id AND m.case_id = @caseId
+              LEFT JOIN LATERAL (
+                  SELECT o.* FROM mcm.missing_person_profile o
+                   WHERE o.person_id = p.id AND o.case_id <> @caseId AND mcm.can_see_case(@userId, o.case_id)
+                   ORDER BY o.updated_at DESC LIMIT 1) prev ON true
              WHERE p.id = @personId AND mcm.can_see_case(@userId, @caseId)
                AND EXISTS (SELECT 1 FROM mcm.case_participant cp
                             WHERE cp.case_id = @caseId AND cp.person_id = p.id AND cp.role = 'subject')
@@ -206,7 +239,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await s.CommitAsync(ct);
         return row is null ? null : new MissingPersonProfileData(row.Id, row.PersonId, row.PersonName, row.Height, row.Weight,
             row.Build, row.Hair, row.Eyes, row.DistinguishingFeatures, row.RiskNotes, Utc(row.LastSeenAt), row.LastSeenLocation,
-            row.Circumstances, row.CanEdit, row.Version);
+            row.Circumstances, row.CanEdit, row.FromEarlierCase, row.Version);
     }
 
     public async Task<(Guid Id, long Version)> SaveProfileAsync(MissingPersonProfileUpdate profile, CancellationToken ct = default)
@@ -222,6 +255,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
             throw new ChangeRefusedException("A profile is for one of the case's subjects (CASE-5).");
         var values = new
         {
+            profile.CaseId,
             profile.PersonId,
             Height = Trim(profile.Height),
             Weight = Trim(profile.Weight),
@@ -238,13 +272,13 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         IdVersionRow? row;
         if (profile.Version is null)
         {
-            // A new profile; if someone else added one meanwhile, the unique person makes this fail as a conflict.
+            // A new profile; if someone else added one meanwhile, the unique case and person make this a conflict.
             row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command("""
-                INSERT INTO mcm.missing_person_profile (person_id, height, weight, build, hair, eyes, distinguishing_features,
+                INSERT INTO mcm.missing_person_profile (case_id, person_id, height, weight, build, hair, eyes, distinguishing_features,
                                                        risk_notes, last_seen_at, last_seen_location, circumstances)
-                VALUES (@PersonId, @Height, @Weight, @Build, @Hair, @Eyes, @DistinguishingFeatures,
+                VALUES (@CaseId, @PersonId, @Height, @Weight, @Build, @Hair, @Eyes, @DistinguishingFeatures,
                         @RiskNotes, @LastSeenAt, @LastSeenLocation, @Circumstances)
-                ON CONFLICT (person_id) DO NOTHING
+                ON CONFLICT (case_id, person_id) DO NOTHING
                 RETURNING id AS "Id", xmin::text::bigint AS "Version"
                 """, values, ct));
         }
@@ -255,7 +289,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
                    SET height = @Height, weight = @Weight, build = @Build, hair = @Hair, eyes = @Eyes,
                        distinguishing_features = @DistinguishingFeatures, risk_notes = @RiskNotes, last_seen_at = @LastSeenAt,
                        last_seen_location = @LastSeenLocation, circumstances = @Circumstances
-                 WHERE person_id = @PersonId AND xmin::text::bigint = @Version
+                 WHERE case_id = @CaseId AND person_id = @PersonId AND xmin::text::bigint = @Version
                 RETURNING id AS "Id", xmin::text::bigint AS "Version"
                 """, values, ct));
         }
@@ -448,6 +482,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         public string? LastSeenLocation { get; set; }
         public string? Circumstances { get; set; }
         public bool CanEdit { get; set; }
+        public bool FromEarlierCase { get; set; }
         public long Version { get; set; }
     }
 

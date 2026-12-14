@@ -116,7 +116,7 @@ public sealed record ExternalReferenceUpdate(
 public sealed record MissingPersonProfileData(
     Guid? Id, Guid PersonId, string PersonName, string? Height, string? Weight, string? Build, string? Hair, string? Eyes,
     string? DistinguishingFeatures, string? RiskNotes, DateTimeOffset? LastSeenAt, string? LastSeenLocation,
-    string? Circumstances, bool CanEdit, long Version);
+    string? Circumstances, bool CanEdit, bool FromEarlierCase, long Version);
 
 public sealed record MissingPersonProfileUpdate(
     Guid CaseId, Guid PersonId, string? Height, string? Weight, string? Build, string? Hair, string? Eyes,

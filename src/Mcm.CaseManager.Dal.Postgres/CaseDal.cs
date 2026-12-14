@@ -271,7 +271,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         => await s.Connection.QuerySingleOrDefaultAsync<string>(s.Command(
                "SELECT status FROM mcm.case_file WHERE id = @caseId AND mcm.can_see_case(@userId, id) AND NOT mcm.is_case_participant(@userId, id) FOR UPDATE",
                new { caseId, userId = s.UserId }, ct))
-           ?? throw new RecordNotFoundException("That case doesn't exist.");
+           ?? throw new RecordNotFoundException("That case doesn't exist, or you can't manage its assignments.");
 
     private static Task<bool> HasLeadAsync(DbSession s, Guid caseId, CancellationToken ct)
         => s.Connection.ExecuteScalarAsync<bool>(s.Command(

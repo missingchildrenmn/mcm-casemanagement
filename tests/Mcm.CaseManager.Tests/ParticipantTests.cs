@@ -182,10 +182,18 @@ public sealed class ParticipantTests
             profile.Eyes = "brown";
             profile = await profile.SaveAsync();
 
-            // The same person in another case has the same profile.
+            // Another case about the same person starts from the description, not the last-seen details.
             var again = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(secondCase, subject);
+            Assert.IsTrue(again.FromEarlierCase);
+            Assert.IsNull(again.ProfileId);
             Assert.AreEqual("5 ft 2 in", again.Height);
             Assert.AreEqual("brown", again.Eyes);
+            Assert.IsNull(again.LastSeenLocation);
+            again.KeepEarlierDescription();
+            again.LastSeenLocation = "A bus stop";
+            again = await again.SaveAsync();
+            var first = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, subject);
+            Assert.AreEqual("Example Park", first.LastSeenLocation, "Each case keeps its own last-seen details.");
 
             // Only subjects have a profile.
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, parent));
@@ -335,6 +343,18 @@ public sealed class ParticipantTests
         // TEAM-11: a Director who is part of the case doesn't see it.
         await using (var host = HostFor(await SignInAsync(otherDirector)))
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId));
+
+        // A case worker can't add someone who uses the app, nor one of MCM's own people.
+        var editor = await TestData.CreateUserAsync("case_worker");
+        await TestData.AssignAsync(caseId, editor, "edit");
+        var colleague = await TestData.CreateUserAsync("case_worker");
+        var colleaguePerson = await TestData.CreatePersonAsync("Sample", Unique("Colleague"));
+        await LinkUserAsync(colleague, colleaguePerson);
+        await using (var host = HostFor(await SignInAsync(editor)))
+        {
+            var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await AddAsync(host, caseId, colleaguePerson, ParticipantRoles.Other));
+            Assert.IsInstanceOfType<ChangeRefusedException>(ex.BusinessException);
+        }
 
         // Unless a Director assigns them.
         await TestData.AssignAsync(caseId, otherDirector, "read");
