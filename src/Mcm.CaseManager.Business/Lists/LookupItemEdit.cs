@@ -40,7 +40,16 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
 
     public partial long Version { get; private set; }
 
+    /// <summary>
+    /// Positions only: holding it puts a person in the team directory and protects their client
+    /// history (TEAM-1, TEAM-8).
+    /// </summary>
+    [Display(Name = "Team position (listed in the team directory; protects their client history)")]
+    public partial bool IsTeam { get; set; }
+
     public bool HasDefinition => LookupLists.HasDefinition(List);
+
+    public bool HasTeamFlag => List == LookupLists.AffiliationTypes;
 
     protected override void AddBusinessRules()
     {
@@ -62,6 +71,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
     {
         LoadProperty(ListProperty, LookupLists.Check(list));
         LoadProperty(SortOrderProperty, 100);
+        LoadProperty(IsTeamProperty, list == LookupLists.AffiliationTypes);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -78,6 +88,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(RetiredProperty, data.Retired);
         LoadProperty(CodeProperty, data.Code);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(IsTeamProperty, data.IsTeam);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -96,7 +107,8 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
     private LookupItemData ToData() => new(
         ReadProperty(IdProperty), ReadProperty(NameProperty).Trim(),
         HasDefinition ? ListText.Clean(ReadProperty(DefinitionProperty)) : null,
-        ReadProperty(SortOrderProperty), ReadProperty(RetiredProperty), null, ReadProperty(VersionProperty));
+        ReadProperty(SortOrderProperty), ReadProperty(RetiredProperty), null, ReadProperty(VersionProperty),
+        HasTeamFlag && ReadProperty(IsTeamProperty));
 }
 
 /// <summary>Display names for the lookup lists.</summary>
@@ -108,6 +120,8 @@ public static class ListText
         LookupLists.ActivityTypes => "Activity types",
         LookupLists.CaseCategories => "Case categories",
         LookupLists.Languages => "Languages",
+        LookupLists.AffiliationTypes => "Positions (affiliation types)",
+        LookupLists.Skills => "Skills",
         _ => list,
     };
 

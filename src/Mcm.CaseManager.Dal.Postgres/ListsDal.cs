@@ -48,9 +48,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
 
     private static string Code(string list) => list == LookupLists.InquiryTypes ? "code" : "NULL::text";
 
+    private static string IsTeam(string list) => list == LookupLists.AffiliationTypes ? "is_team" : "false";
+
     private static string Columns(string list) => $"""
         id AS "Id", name AS "Name", {Definition(list)} AS "Definition", sort_order AS "SortOrder", retired AS "Retired",
-        {Code(list)} AS "Code", xmin::text::bigint AS "Version"
+        {Code(list)} AS "Code", xmin::text::bigint AS "Version", {IsTeam(list)} AS "IsTeam"
         """;
 
     public async Task<IReadOnlyList<LookupItemData>> ListAsync(string list, CancellationToken ct = default)
@@ -83,6 +85,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         await ListAdmin.EnsureAdministratorAsync(s, ct);
         var definitionColumn = LookupLists.HasDefinition(list) ? ", definition" : string.Empty;
         var definitionValue = LookupLists.HasDefinition(list) ? ", @Definition" : string.Empty;
+        if (list == LookupLists.AffiliationTypes)
+        {
+            definitionColumn += ", is_team";
+            definitionValue += ", @IsTeam";
+        }
         var row = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleAsync<(Guid, long)>(s.Command($"""
             INSERT INTO mcm.{list} (name, sort_order, retired{definitionColumn})
             VALUES (@Name, @SortOrder, @Retired{definitionValue})
@@ -104,6 +111,8 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
                 "SELECT code IS NOT NULL FROM mcm.inquiry_type WHERE id = @Id", item, ct)))
             throw new ChangeRefusedException("This type has its own tab or review list, so it can be renamed but not retired.");
         var definition = LookupLists.HasDefinition(list) ? ", definition = @Definition" : string.Empty;
+        if (list == LookupLists.AffiliationTypes)
+            definition += ", is_team = @IsTeam";
         var version = await ListAdmin.RefusalsAsync(() => s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
             UPDATE mcm.{list}
                SET name = @Name, sort_order = @SortOrder, retired = @Retired{definition}
@@ -162,8 +171,9 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         public bool Retired { get; set; }
         public string? Code { get; set; }
         public long Version { get; set; }
+        public bool IsTeam { get; set; }
 
-        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version);
+        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam);
     }
 }
 

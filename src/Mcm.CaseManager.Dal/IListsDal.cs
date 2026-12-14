@@ -29,8 +29,10 @@ public static class LookupLists
     public const string InquiryTypes = "inquiry_type";
     public const string ActivityTypes = "activity_type";
     public const string CaseCategories = "case_category";
+    public const string AffiliationTypes = "affiliation_type";
+    public const string Skills = "skill";
 
-    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages];
+    public static readonly IReadOnlyList<string> All = [InquiryTypes, ActivityTypes, CaseCategories, Languages, AffiliationTypes, Skills];
 
     /// <summary>Lists whose entries carry a definition shown to users (CASE-22).</summary>
     public static bool HasDefinition(string list) => list != Languages;
@@ -39,8 +41,9 @@ public static class LookupLists
         => All.Contains(list) ? list : throw new ArgumentException("There is no such list.", nameof(list));
 }
 
+/// <param name="IsTeam">For positions only: whether holding it puts a person in the team directory and protects their client history (TEAM-8).</param>
 public sealed record LookupItemData(
-    Guid Id, string Name, string? Definition, int SortOrder, bool Retired, string? Code, long Version);
+    Guid Id, string Name, string? Definition, int SortOrder, bool Retired, string? Code, long Version, bool IsTeam = false);
 
 /// <summary>Something that looks like the name being entered (ADM-4).</summary>
 /// <param name="Kind">same_name, similar_name, retired, parent, child, name_is_keyword or keyword_is_name.</param>

@@ -52,6 +52,16 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
 
     public partial ContactMethodList ContactMethods { get; private set; }
 
+    /// <summary>
+    /// Whether this user may see the person's client side (date of birth, notes, other names,
+    /// tasks, files, history). False for a team member unless the user is a Director, and for
+    /// the user's own record (TEAM-8, TEAM-9, TEAM-11); those fields then arrive empty.
+    /// </summary>
+    public partial bool ClientDataVisible { get; private set; }
+
+    /// <summary>Whether this user may change the record (checked again in SQL).</summary>
+    public partial bool CanEdit { get; private set; }
+
     public string FullName => PersonValues.FullName(GivenName, FamilyName);
 
     protected override void AddBusinessRules()
@@ -94,6 +104,8 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         LoadProperty(AliasesProperty, await aliasesPortal.CreateChildAsync());
         LoadProperty(LanguagesProperty, await languagesPortal.CreateChildAsync());
         LoadProperty(ContactMethodsProperty, await contactsPortal.CreateChildAsync());
+        LoadProperty(ClientDataVisibleProperty, true);
+        LoadProperty(CanEditProperty, true);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -127,6 +139,8 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
         LoadProperty(InterpreterNeededProperty, data.InterpreterNeeded);
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(VersionProperty, data.Version);
+        LoadProperty(ClientDataVisibleProperty, data.ClientDataVisible);
+        LoadProperty(CanEditProperty, data.CanEdit);
         LoadProperty(AliasesProperty, await aliasesPortal.FetchChildAsync(data.Aliases));
         LoadProperty(LanguagesProperty, await languagesPortal.FetchChildAsync(data.Languages));
         LoadProperty(ContactMethodsProperty, await contactsPortal.FetchChildAsync(data.ContactMethods));

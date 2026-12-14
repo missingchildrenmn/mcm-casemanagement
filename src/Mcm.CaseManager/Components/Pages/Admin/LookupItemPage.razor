@@ -33,6 +33,10 @@ else
         }
         <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => m.SortOrder)" InvalidValue="-1"
                      Hint="Lower numbers come first; entries with the same number are listed by name." />
+        @if (m.HasTeamFlag)
+        {
+            <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.IsTeam)" />
+        }
         <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.Retired)" />
 
         @if (saveError is not null)

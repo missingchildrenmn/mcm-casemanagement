@@ -2,7 +2,9 @@
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.People
 @using Mcm.CaseManager.Business.Inquiries
+@using Mcm.CaseManager.Business.Team
 @inject IDataPortal<PersonEdit> PersonPortal
+@inject IDataPortal<TeamDetailsEdit> TeamPortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<ActivityList> ActivityPortal
 
@@ -22,12 +24,27 @@ else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <h1 class="mb-0 me-auto">@person.FullName</h1>
-        <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
+        @if (person.CanEdit)
+        {
+            <a class="btn btn-primary" href="people/@person.Id/edit">Edit</a>
+        }
     </div>
+
+    @if (!person.ClientDataVisible)
+    {
+        @* TEAM-9, TEAM-11: directory details only, with no hint of any client history. *@
+        <div class="alert alert-info protected-notice" role="note">
+            @(team?.IsTeamMember == true
+                ? "This person is on the MCM team. Only their directory details are shown here."
+                : "Only directory details are shown here.")
+        </div>
+    }
 
     <ContactSafety Person="person" />
 
     <dl class="person-details">
+        @if (person.ClientDataVisible)
+        {
         <dt>Born</dt>
         <dd>@PersonText.Born(person.BirthDate, person.BirthYear)</dd>
         <dt>Gender</dt>
@@ -43,6 +60,7 @@ else
                 @string.Join("; ", person.Aliases.Select(a => $"{a.Name} ({PersonValues.Display(PersonValues.AliasKinds, a.Kind).ToLowerInvariant()})"))
             }
         </dd>
+        }
         <dt>Languages</dt>
         <dd>
             @if (person.Languages.Count == 0)
@@ -64,10 +82,76 @@ else
                 </ul>
             }
         </dd>
+        @if (person.ClientDataVisible)
+        {
         <dt>Notes</dt>
         <dd class="person-notes">@(string.IsNullOrWhiteSpace(person.Notes) ? "—" : person.Notes)</dd>
+        }
     </dl>
 
+    @if (team is not null && (team.Affiliations.Count > 0 || team.Skills.Count > 0 || isDirector))
+    {
+        <section class="mt-4 team-section">
+            <div class="d-flex align-items-center gap-2">
+                <h2 class="h5 mb-0 me-auto">Positions and skills</h2>
+                @if (isDirector && person.ClientDataVisible)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="people/@person.Id/team">Change</a>
+                }
+            </div>
+            @if (team.Affiliations.Count == 0 && team.Skills.Count == 0)
+            {
+                <p class="text-muted mt-2">None recorded.</p>
+            }
+            else
+            {
+                <dl class="person-details mt-2">
+                    <dt>Positions</dt>
+                    <dd>
+                        @if (team.Affiliations.Count == 0)
+                        {
+                            <span>—</span>
+                        }
+                        else
+                        {
+                            <ul class="list-unstyled mb-0">
+                                @foreach (var a in team.Affiliations)
+                                {
+                                    <li>
+                                        @a.TypeName
+                                        <span class="text-muted">@TeamText.Dates(a.StartedOn, a.EndedOn)</span>
+                                        @if (!string.IsNullOrWhiteSpace(a.Notes)) { <span class="text-muted"> · @a.Notes</span> }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </dd>
+                    <dt>Skills</dt>
+                    <dd>
+                        @if (team.Skills.Count == 0)
+                        {
+                            <span>—</span>
+                        }
+                        else
+                        {
+                            <ul class="list-unstyled mb-0">
+                                @foreach (var s in team.Skills)
+                                {
+                                    <li>
+                                        <span title="@s.SkillDefinition">@s.SkillName</span>
+                                        @if (!string.IsNullOrWhiteSpace(s.Note)) { <span class="text-muted"> · @s.Note</span> }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </dd>
+                </dl>
+            }
+        </section>
+    }
+
+    @if (person.ClientDataVisible)
+    {
     @* HOME-1: what MCM already has with this person, as caller or as the subject of a help request. *@
     <section class="mt-4">
         <h2 class="h5">Inquiries</h2>
@@ -99,6 +183,7 @@ else
 
     <RecordTasksAndFiles Kind="@RecordRef.Person" Id="person.Id" />
     <RecordHistoryPanel Kind="person" Id="person.Id" />
+    }
 
     <p class="mt-4"><a href="people">Back to people</a></p>
 }
@@ -107,7 +192,11 @@ else
     [Parameter]
     public Guid Id { get; set; }
 
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
     private PersonEdit? person;
+    private TeamDetailsEdit? team;
+    private bool isDirector;
     private InquiryList? inquiries;
     private ActivityList? activities;
     private string? error;
@@ -116,6 +205,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         person = null;
+        team = null;
         inquiries = null;
         activities = null;
         error = null;
@@ -135,6 +225,18 @@ else
         }
 
         if (person is null)
+            return;
+        if (AuthenticationState is not null)
+            isDirector = (await AuthenticationState).User.IsInRole(McmRoles.Director);
+        try
+        {
+            team = await TeamPortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex)
+        {
+            historyError = UiMessages.For(ex, "Their positions and skills couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+        if (!person.ClientDataVisible)
             return;
         try
         {

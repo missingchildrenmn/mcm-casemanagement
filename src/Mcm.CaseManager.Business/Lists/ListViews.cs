@@ -15,6 +15,7 @@ public partial class LookupAdminInfo : ReadOnlyBase<LookupAdminInfo>
     public partial string? Definition { get; private set; }
     public partial int SortOrder { get; private set; }
     public partial bool Retired { get; private set; }
+    public partial bool IsTeam { get; private set; }
 
     [FetchChild]
     private void FetchChild(LookupItemData data)
@@ -24,6 +25,7 @@ public partial class LookupAdminInfo : ReadOnlyBase<LookupAdminInfo>
         LoadProperty(DefinitionProperty, data.Definition);
         LoadProperty(SortOrderProperty, data.SortOrder);
         LoadProperty(RetiredProperty, data.Retired);
+        LoadProperty(IsTeamProperty, data.IsTeam);
     }
 }
 

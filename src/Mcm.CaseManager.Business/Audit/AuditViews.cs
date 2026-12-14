@@ -334,6 +334,10 @@ public static class AuditText
         ["mcm.document_link"] = "file link",
         ["mcm.document_chunk"] = "file contents",
         ["mcm.tag"] = "tag",
+        ["mcm.person_affiliation"] = "position",
+        ["mcm.person_skill"] = "skill",
+        ["mcm.affiliation_type"] = "position type",
+        ["mcm.skill"] = "skill (list entry)",
     };
 
     public static string? Table(string? table)
@@ -364,6 +368,11 @@ public static class AuditText
         ["created_by_user"] = "Created by",
         ["sha256"] = "Fingerprint (SHA-256)",
         ["size_bytes"] = "Size (bytes)",
+        ["affiliation_type_id"] = "Position",
+        ["skill_id"] = "Skill",
+        ["started_on"] = "From",
+        ["ended_on"] = "To",
+        ["is_team"] = "Team position",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>
