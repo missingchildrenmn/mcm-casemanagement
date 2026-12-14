@@ -184,7 +184,8 @@ Person search and the caller-history screen return directory fields only for pro
 **inquiry**: every incoming contact, whatever its type (INQ-1 to INQ-3). Main tab columns: id,
 number, received at (the only required column, defaulting to now), channel, inquiry type
 (admin-maintained list; "not yet classified" by default), first recorded as (the type it was
-first saved with), caller name and caller phone as given (text), caller person (optional link
+first saved with), recorded at (when it was first saved; starts the 48-hour intake window for a
+tip, TIP-12), caller name and caller phone as given (text), caller person (optional link
 to a `person`, can be added later), about name and about age or date of birth as given (text,
 INQ-1; matched against case subjects, INQ-11), description (the intake member's prose), recorded by,
 related inquiry (INQ-9), back-entered. The caller's name and phone stay as given even when a
@@ -298,12 +299,14 @@ contact person (optional), method, agency reference number.
 **referral**: case or inquiry, organization, referred at, reason, status, outcome, follow-up
 task.
 
-Access to tips (TIP-5 to TIP-8): an inquiry of the tip type with no case is visible to the
-intake team and Directors, like any inquiry. Once attached to a case (`inquiry_tip.case`) it is
-case content (assigned people and Directors), plus its recorder (`inquiry.recorded_by`), who can
-still read and correct that one tip. For a tip with `inquiry_tip.source_protected` set, the
-caller columns (caller name, caller phone, caller person) are returned only to Directors, the
-case workers assigned to `inquiry_tip.case` and the recorder (TIP-2); everyone else gets them
+Access to tips (TIP-5 to TIP-8, TIP-12): an inquiry of the tip type is visible to Directors
+always; to the intake team while `now() < inquiry.recorded_at + intake window` (a setting,
+default 48 hours); and after that, if `inquiry_tip.case` is empty, to every user with the case
+worker role, or if it is set, to the case's assigned case workers (case content). For a tip with
+`inquiry_tip.source_protected` set, the caller columns (caller name, caller phone, caller person)
+are returned only to Directors, the intake team within the window, and after it to case workers
+with an **edit** assignment on `inquiry_tip.case` (or every case worker while the tip has no
+case) (TIP-2); everyone else gets them
 as null with a "protected source" marker, and every query that goes from a person to their
 inquiries (caller history, person search, PEP shared file, professional contact report) leaves
 the tip out for them. The rule is a CSLA authorization rule on those properties backed by the

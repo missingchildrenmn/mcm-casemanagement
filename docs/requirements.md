@@ -41,8 +41,8 @@ Roles are assigned per person in Microsoft 365. One person can hold several.
 | Role | Can do |
 |---|---|
 | **Director** | Everything: all inquiries, cases, tips (including protected sources) and documents. Assigns people to cases, approves case closure, maintains affiliations and the team directory. (MCM's Executive Director and anyone she designates.) |
-| **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, and attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers; the professional directory (PRO-5). Otherwise sees cases only when assigned to them. |
-| **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. The professional directory (PRO-5). |
+| **Intake team** | All inquiries; intake assessments and the decision to open a case; recording and reviewing new tips, which they see for 48 hours after a tip is recorded (TIP-12), and in that time attaching a tip to any case, including cases they aren't assigned to (TIP-5); repeat callers; the professional directory (PRO-5). Otherwise sees cases only when assigned to them. |
+| **Case worker** | Cases assigned to them, with edit or read-only access as the assignment says, and the inquiries, people, documents and tasks linked to those cases. All tips not attached to a case (TIP-12). The professional directory (PRO-5). |
 | **Administrator** | Technical administration: lookup lists, settings, the audit log, who has which role. Does not by itself grant access to any inquiry or case. |
 | **Reporter** | De-identified, aggregate reports only (board and grant reporting). No access to records. |
 
@@ -75,11 +75,12 @@ Two extra permissions, granted to named people only:
   name(s), whether it's open or closed, its assigned case worker(s), and the case's tip contacts
   (the detective or other professional tips go to: name, agency and work contact details only)
   (CASE-11, CASE-31).
-- **Tips**: a tip attached to a case is case content, visible to the case's assigned people and
-  Directors. The person who recorded a tip can still see and correct that tip, and nothing else
-  in the case.
-- **Source-protected tips**: the source's identity is visible only to Directors, the case workers
-  assigned to the tip's case, and the person who recorded the tip. It never shows anywhere else,
+- **Tips** (TIP-12): for 48 hours after a tip is recorded, the whole intake team sees it. After
+  that, a tip not attached to a case is visible to all case workers and Directors, and a tip
+  attached to a case is case content, visible to the case's assigned people and Directors.
+- **Source-protected tips** (TIP-2): the source's identity is visible to Directors, to the intake
+  team during the first 48 hours, and then to the case workers with edit access to the tip's case
+  (or, for a tip not attached to a case, to all case workers). It never shows anywhere else,
   including the caller-history screen and other people's searches.
 - **Background records** (criminal records and similar, BGC-1 to BGC-6) belong to a person's
   participation in one case. They are visible only to people who can see that case, and never
@@ -210,10 +211,10 @@ for the details of each type.
 | INQ-4 | **Help request details**: the missing person (subject), last confirmed contact, police agency and report number, evidence status, triage priority, and disposition (information given, referred, intake started, insufficient actionable information, duplicate, out of scope, other). | P |
 | INQ-5 | Mark where each key fact came from: caller-reported, documented, confirmed by law enforcement, verified by MCM. | P |
 | INQ-6 | Start an intake from a help request. | M |
-| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases, and tips attached to their cases (section 2). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
+| INQ-7 | Inquiries are visible to the intake team and Directors; a case worker sees only the inquiries that led to their cases. Tips follow their own rule (TIP-12). Inquiries involving MCM's own people are protected (TEAM-8, TEAM-10). | P |
 | INQ-8 | An inquiry closed for insufficient information can be reopened when new information arrives; reopening is recorded. | P |
 | INQ-9 | A call that is both a request for help and a tip is recorded as two inquiries from the same call, linked to each other. | M |
-| INQ-10 | **Review lists** for the intake team: inquiries not yet classified, open help requests, and tips not attached to a case (TIP-9), oldest first. | P |
+| INQ-10 | **Review lists** for the intake team: inquiries not yet classified, open help requests, and tips recorded in the last 48 hours that are not attached to a case (TIP-9), oldest first. | P |
 | INQ-11 | **Automatic case match**: as soon as a name is entered in "who it is about" (or as a help request's subject), the inquiry form searches existing cases' subjects, including other names and aliases and tolerant of misspellings (as PER-4), using the limited case lookup (CASE-11). Matches appear beside the form with only what the lookup shows: case number, subject name(s), open or closed, lead contact and tip contacts. For a tip, one tap attaches it to the matched case (TIP-5) and shows who to pass it to (TIP-11). For any other type, the match warns that the person may already have a case, naming its lead contact, so the intake member can reach them instead of starting a duplicate intake. The intake team can also run the case lookup by hand. | M |
 
 ### 4.4 Caller history (the "front door")
@@ -407,16 +408,17 @@ tip afterwards.
 | ID | Requirement | Pri |
 |---|---|---|
 | TIP-1 | **Tip details tab** (all optional): when the caller got the information (date/time, exact or approximate, for example "about three weeks ago"), where they got it (location, free text), confidentiality (TIP-2), verification status (starts as "unverified"; corroborated, verified, discounted, could not be verified) and follow-up owner. The intake member taking the call only needs the main tab; the rest is filled in later by whoever works the tip. | M |
-| TIP-2 | Confidentiality levels: **standard** (the caller's identity is visible to anyone who can see the tip, and the tip shows in the caller's history); **source-protected** (the caller's identity, meaning their name, phone and linked person record, is visible only to Directors, the case workers assigned to the tip's case, and the person who recorded the tip). For everyone else, including other intake team members while the tip is unattached, a source-protected tip shows "Protected source" in place of the caller, and it never appears in the caller's history (INQ-7), person search results, a PEP's shared file or the professional contact report. Passing a source-protected tip to an agency (TIP-3) shows a reminder not to name the source without the case worker's or a Director's agreement. | M |
+| TIP-2 | Confidentiality levels: **standard** (the caller's identity is visible to anyone who can see the tip, and the tip shows in the caller's history); **source-protected** (the caller's identity, meaning their name, phone and linked person record, is visible only to Directors; to the intake team during the first 48 hours (TIP-12); after that, to the case workers with **edit** access to the tip's case, or to all case workers if the tip is not attached to a case). For everyone else, including read-only case workers on the case, a source-protected tip shows "Protected source" in place of the caller, and it never appears in the caller's history (INQ-7), person search results, a PEP's shared file or the professional contact report. Passing a source-protected tip to an agency (TIP-3) shows a reminder not to name the source without the case worker's or a Director's agreement. | M |
 | TIP-3 | **Passing a tip to an agency** is an activity on the tip (type "passed to agency"): the agency (from the organization list, for example an out-of-state police department), the officer or person spoken to if known (a professional, PRO-1), how (phone, email, online form, in person), any reference number the agency gave, who at MCM did it and when. A tip can be passed to any number of agencies. | M |
 | TIP-4 | A tip has a follow-up owner and can have tasks. The intake team reviews new tips. | M |
-| TIP-5 | The intake team (and Directors) can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). | M |
+| TIP-5 | During the first 48 hours (TIP-12) the intake team can attach a tip to **any** case, whether or not they are assigned to it, choosing the case through the limited case lookup (CASE-11). Directors can do so at any time. A case worker can attach a tip that isn't attached to any case to a case they have edit access to. | M |
 | TIP-6 | Attaching a tip to a case makes it part of the case (visible to the case's assigned people and Directors) and **alerts** the case's assigned case worker(s) and the Director(s): an alert on their "my work" screen, a task to review the tip, and an email that says only that a new tip is waiting, with a link (no case number, names or tip content, as TASK-3). A tip recorded directly from a case alerts them the same way. | M |
-| TIP-7 | The person who recorded a tip keeps access to it, to read and correct it, after it is attached to a case they can't see. They see nothing else in the case. | M |
-| TIP-8 | The intake team or a Director can move a tip to a different case or detach it, for example when it was attached to the wrong case. Every move is recorded in the change log. | M |
-| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". They appear in the intake team's review lists (INQ-10). | M |
+| TIP-7 | Within the first 48 hours (TIP-12), the person who recorded a tip, like the rest of the intake team, can read and correct it even after it is attached to a case they can't see. They see nothing else in the case. After 48 hours they lose access unless they can see it in another way (for example as a case worker on that case). | M |
+| TIP-8 | The intake team (during the first 48 hours) or a Director (any time) can move a tip to a different case or detach it, for example when it was attached to the wrong case. Every move is recorded in the change log. | M |
+| TIP-9 | **Unattached tips**: tips about cases outside MCM's caseload, or about cases that may not exist, stay unattached. They can be passed to law enforcement or other agencies (TIP-3), attached to a case later, linked to a PEP (PEP-2), or closed as "could not be verified". They appear in the intake team's review list for their first 48 hours (INQ-10), and after that in a review list for case workers and Directors. | M |
 | TIP-10 | **Tip activity log**: each tip shows a timeline of everything done with it: activities (calls, emails, follow-up with the caller, passing to agencies), type, status and verification changes, attachment to cases and documents added. | M |
-| TIP-11 | **A tip about an existing case** goes to the case's tip contact without the intake member seeing the case: they find the case through the limited case lookup (CASE-11), attach the tip (TIP-5), pass it to the tip contact shown there, and record that as a "passed to agency" activity on the tip (TIP-3), which they can still open (TIP-7). The case's assigned case workers and Directors get the usual new-tip alert (TIP-6) and see that the tip has already been passed on. | M |
+| TIP-11 | **A tip about an existing case** goes to the case's tip contact without the intake member seeing the case: they find the case through the limited case lookup (CASE-11), attach the tip (TIP-5), pass it to the tip contact shown there, and record that as a "passed to agency" activity on the tip (TIP-3), which they can still open during the first 48 hours (TIP-7). The case's assigned case workers and Directors get the usual new-tip alert (TIP-6) and see that the tip has already been passed on. | M |
+| TIP-12 | **Who sees a tip, over time**: for the first **48 hours** after a tip is recorded (a setting, default 48 hours), the whole intake team sees it, attached or not, including a protected source. After that, a tip that isn't attached to a case is visible to all case workers and Directors; a tip attached to a case is visible to the case's assigned case workers and Directors, like any case content. The intake team, including whoever recorded it, no longer sees it. The 48 hours count from when the tip was recorded in the app, not from the time of the call, so a tip entered late still gets its intake window. | M |
 
 ### 4.9 Documents
 
