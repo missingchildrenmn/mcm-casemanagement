@@ -1,0 +1,122 @@
+@page "/admin/audit"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Administrator}")]
+@using Mcm.CaseManager.Business.Audit
+@using Mcm.CaseManager.Business.Inquiries
+@inject IDataPortal<AuditSearch> SearchPortal
+@inject IDataPortal<AuditUserList> UserPortal
+
+<PageTitle>Audit search · MCM Case Manager</PageTitle>
+
+<h1>Audit search</h1>
+<p class="text-muted">
+    Both audit logs: what people opened, searched and ran (access), and what they added, changed or
+    removed (changes). Changes show which fields changed, not their values; a record's own History
+    shows the values. This search is itself recorded.
+</p>
+
+<form class="audit-filters row g-2 align-items-end mb-3" @onsubmit="SearchAsync">
+    <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="a-user">Who</label>
+        <select id="a-user" class="form-select" @bind="userId">
+            <option value="@Guid.Empty">Anyone</option>
+            @foreach (var u in users ?? [])
+            {
+                <option value="@u.Id">@u.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="a-log">Log</label>
+        <select id="a-log" class="form-select" @bind="log">
+            <option value="">Both</option>
+            <option value="access">Access</option>
+            <option value="change">Changes</option>
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="a-action">What</label>
+        <select id="a-action" class="form-select" @bind="action">
+            <option value="">Anything</option>
+            @foreach (var (value, display) in AuditText.Actions)
+            {
+                <option value="@value">@display</option>
+            }
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="a-from">From</label>
+        <input id="a-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-sm-6 col-lg-2">
+        <label class="form-label" for="a-to">To</label>
+        <input id="a-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-sm-6 col-lg-3">
+        <label class="form-label" for="a-record">Record id (optional)</label>
+        <input id="a-record" class="form-control" @bind="recordText" placeholder="Paste an id" />
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-primary" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (rows is not null)
+{
+    <AuditRowsTable Rows="rows" Limit="AuditSearch.Limit" />
+}
+
+@code {
+    private IReadOnlyList<LookupInfo>? users;
+    private Guid userId;
+    private string log = string.Empty;
+    private string action = string.Empty;
+    private DateTime? from;
+    private DateTime? to;
+    private string? recordText;
+    private AuditSearch? rows;
+    private bool searching;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            users = await UserPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        error = null;
+        var record = Guid.Empty;
+        if (!string.IsNullOrWhiteSpace(recordText) && !Guid.TryParse(recordText.Trim(), out record))
+        {
+            error = "That isn't a record id. Copy it from the address bar of the record's page.";
+            return;
+        }
+        searching = true;
+        try
+        {
+            rows = await SearchPortal.PortalFetchAsync(log, userId, record, action, Day(from), Day(to));
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    internal static string Day(DateTime? value)
+        => value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+}

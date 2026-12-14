@@ -91,6 +91,10 @@ else
             }
         </div>
     </form>
+    @if (!t.IsNew)
+    {
+        <RecordHistoryPanel Kind="task" Id="t.Id" />
+    }
 }
 
 @code {

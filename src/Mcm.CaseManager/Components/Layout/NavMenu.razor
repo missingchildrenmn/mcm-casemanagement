@@ -9,7 +9,11 @@
     <AuthorizeView Roles="@McmRoles.Administrator">
         <NavLink class="app-nav-link" href="admin/lists">Lists</NavLink>
     </AuthorizeView>
+    <AuthorizeView Roles="@McmRoles.Director">
+        <NavLink class="app-nav-link" href="reports/sign-ins">Sign-ins</NavLink>
+    </AuthorizeView>
     <AuthorizeView Roles="@($"{McmRoles.Administrator},{McmRoles.Director}")">
+        <NavLink class="app-nav-link" href="admin/audit">Audit search</NavLink>
         <NavLink class="app-nav-link" href="admin/audit-check">Audit check</NavLink>
     </AuthorizeView>
 </nav>

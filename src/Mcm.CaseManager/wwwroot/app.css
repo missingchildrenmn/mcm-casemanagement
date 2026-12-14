@@ -575,3 +575,13 @@ h1:focus {
 .tag-open { min-width: 2.75rem; font-size: 1.25rem; }
 .tag-browse { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .375rem; padding: .5rem; }
 .tag-try { max-width: 40rem; }
+
+/* Stage 5b: history and audit reports (AUD-4, AUD-6, AUD-9, AUD-10) */
+.history-list { margin: 0; }
+.history-entry { border-left: 3px solid var(--bs-border-color, #dee2e6); padding: .35rem 0 .35rem .75rem; margin-bottom: .5rem; }
+.history-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+.history-fields { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .1rem .75rem; margin: .25rem 0 0; font-size: .9rem; }
+.history-fields dt { font-weight: 500; }
+.history-fields dd { margin: 0; overflow-wrap: anywhere; }
+.history-old { text-decoration: line-through; color: #6c757d; }
+.audit-ids { font-family: var(--bs-font-monospace, monospace); font-size: .75rem; overflow-wrap: anywhere; max-width: 16rem; }

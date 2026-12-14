@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuditDal, AuditDal>();
         services.AddScoped<ILookupAdminDal, LookupAdminDal>();
         services.AddScoped<ITagDal, TagDal>();
+        services.AddScoped<IAuditReportDal, AuditReportDal>();
         return services;
     }
 }
