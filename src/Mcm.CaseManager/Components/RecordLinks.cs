@@ -15,6 +15,7 @@ public static class RecordLinks
         RecordRef.Publicity => $"publicity/{id}",
         RecordRef.Finding => $"findings/{id}",
         RecordRef.PepRecord => $"pep-records/{id}",
+        RecordRef.PepNote => $"pep-notes/{id}",
         _ => string.Empty,
     };
 
@@ -31,6 +32,7 @@ public static class RecordLinks
         RecordRef.Publicity => "publicity",
         RecordRef.Finding => "background finding",
         RecordRef.PepRecord => "outside record",
+        RecordRef.PepNote => "PEP file note",
         _ => "record",
     };
 }
