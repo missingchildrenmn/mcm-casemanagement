@@ -207,6 +207,8 @@ else
 
         if (vm.Model is null)
             loadError = Message(vm.Exception, OpenFailed) ?? OpenFailed;
+        else if (!vm.Model.CanEdit)
+            loadError = "Only a Director can change a team member's record, and nobody can change their own.";
     }
 
     /// <summary>

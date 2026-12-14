@@ -98,8 +98,11 @@ PRO-5).
 
 Who may see and edit a person is decided in one place, `mcm.can_see_person` /
 `mcm.can_edit_person`: for now the intake team, case workers and Directors (who search all
-people to recognize repeat callers). Later stages narrow it there (protection of MCM's own
-people, TEAM-8 to TEAM-12; people linked only to cases the user can't see).
+people to recognize repeat callers). What is recorded about a person as a client (date of birth,
+gender, notes, other names, tasks, files, history) is further limited by
+`mcm.can_see_client_data`, and changing the record follows the same rule (see "Protected
+people" below). Later stages narrow `can_see_person` for people linked only to cases the user
+can't see.
 
 **Search and duplicate checks** (PER-4, PER-5) use `pg_trgm` and `unaccent` through
 `mcm.search_text` (lower case, no accents) and `mcm.name_similarity` (trigram similarity,
@@ -129,8 +132,8 @@ circumstances. Photos are documents linked to the person.
 MCM's own people are ordinary `person` rows, so a client who later volunteers is one record.
 
 **affiliation_type**: admin-maintained lookup list of positions (volunteer, staff, board member,
-Family Support Person, ...), with a "team" flag marking the types that put a person in the team
-directory.
+Family Support Person, ...), with a "team" flag (`is_team`, on by default) marking the types that
+put a person in the team directory and protect their client history.
 
 **person_affiliation**: person, affiliation type, from, to, notes (PER-12). Any number per
 person, overlapping or in sequence. "Client" is not an affiliation: it is derived from
@@ -141,8 +144,11 @@ person, overlapping or in sequence. "Client" is not an affiliation: it is derive
 **person_skill**: person, skill, note. (TEAM-4 to TEAM-6)
 
 The **team directory** (TEAM-1) is a query: people with a current affiliation of a "team" type,
-returning only directory fields (name, contact methods, affiliations, languages, skills). It
-never joins to inquiries, cases or anything else about the person as a client (TEAM-3). The
+returning only directory fields (name, current contact methods not marked unsafe, current
+team positions, languages with whether they interpret, skills). It never joins to inquiries,
+cases or anything else about the person as a client (TEAM-3). Every role may search it; each
+search is access-logged with the people returned. Positions and skills are changed only by
+Directors, and never on their own record, checked in SQL (`TeamDal`). The
 conflict-of-interest check (TEAM-7) runs when a case assignment is saved: it looks for the
 assignee's person among the case's participants and their `person_relationship` rows.
 
@@ -204,6 +210,19 @@ aren't Directors:
 
 Person search and the caller-history screen return directory fields only for protected people
 (TEAM-9). Tests cover each of these paths, as for case-level access (SEC-2).
+
+In SQL (0010): `mcm.is_team_person(person)` is the protection test.
+`mcm.can_see_client_data(user, person)` is true for the intake team, case workers and Directors,
+except for a protected person (Directors only) and the user's own person
+(`app_user.person_id`, nobody). `can_edit_person`, the person branches of `can_see_link` and
+`can_see_task`, and a person's History use it. `mcm.inquiry_hidden_from(user, inquiry)` hides an
+inquiry whose caller or help-request subject is the user's own person, or is protected unless the
+user is a Director or recorded the inquiry; `can_see_inquiry` applies it. The user who does a
+task on a person keeps it when the person becomes protected. Protection is never lifted by an
+edit: a team position someone has held can't be unticked as "team" (trigger
+`affiliation_type_keep_team`), and a Director ends a person's team position rather than
+removing or retyping their only one (`TeamDal`). The case parts
+(participants, findings, assignment by a Director) follow when those tables arrive.
 
 ### Inquiries and intakes
 

@@ -1,0 +1,164 @@
+@page "/team"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<TeamDirectory> DirectoryPortal
+@inject IDataPortal<TeamChoiceList> ChoicePortal
+
+<PageTitle>Team directory · MCM Case Manager</PageTitle>
+
+<h1>Team directory</h1>
+<p class="text-muted">
+    Everyone with a current team position, whether or not they use this system. Find someone who
+    speaks a language, can interpret, or has a skill.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (languages is null || skills is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <form class="row g-2 align-items-end mb-3 team-filters" @onsubmit="SearchAsync">
+        <div class="col-md-3">
+            <label class="form-label" for="team-language">Language</label>
+            <select id="team-language" class="form-select" @bind="languageId">
+                <option value="@Guid.Empty">Any</option>
+                @foreach (var l in languages)
+                {
+                    <option value="@l.Id">@l.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <div class="form-check">
+                <input id="team-interpreters" class="form-check-input" type="checkbox" @bind="interpretersOnly" disabled="@(languageId == Guid.Empty)" />
+                <label class="form-check-label" for="team-interpreters">Can interpret</label>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="team-skill">Skill</label>
+            <select id="team-skill" class="form-select" @bind="skillId">
+                <option value="@Guid.Empty">Any</option>
+                @foreach (var s in skills)
+                {
+                    <option value="@s.Id">@s.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label" for="team-name">Name</label>
+            <input id="team-name" class="form-control" @bind="name" maxlength="100" />
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-primary" disabled="@searching">@(searching ? "Searching…" : "Search")</button>
+        </div>
+    </form>
+
+    @if (searchError is not null)
+    {
+        <div class="alert alert-warning">@searchError</div>
+    }
+    else if (members is not null)
+    {
+        @if (members.Count == 0)
+        {
+            <p class="text-muted">Nobody matches.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle team-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Positions</th>
+                        <th>Languages</th>
+                        <th>Skills</th>
+                        <th>How to reach them</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in members)
+                    {
+                        <tr @key="m.PersonId">
+                            <td>
+                                @if (canOpenPeople)
+                                {
+                                    <a href="people/@m.PersonId">@m.Name</a>
+                                }
+                                else
+                                {
+                                    @m.Name
+                                }
+                            </td>
+                            <td>@m.Positions</td>
+                            <td>@(m.Languages ?? "—")</td>
+                            <td>@(m.Skills ?? "—")</td>
+                            <td class="small">@(m.Contacts ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private TeamChoiceList? languages;
+    private TeamChoiceList? skills;
+    private TeamDirectory? members;
+    private Guid languageId;
+    private bool interpretersOnly;
+    private Guid skillId;
+    private string? name;
+    private bool searching;
+    private bool canOpenPeople;
+    private string? loadError;
+    private string? searchError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            var user = (await AuthenticationState).User;
+            canOpenPeople = McmRoles.RecordRoles.Any(user.IsInRole);
+        }
+        try
+        {
+            languages = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Languages);
+            skills = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Skills);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (searching)
+            return;
+        searching = true;
+        searchError = null;
+        try
+        {
+            members = await DirectoryPortal.PortalFetchAsync(
+                languageId, interpretersOnly && languageId != Guid.Empty, skillId, name?.Trim() ?? string.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            searchError = UiMessages.For(ex, "The search didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+}

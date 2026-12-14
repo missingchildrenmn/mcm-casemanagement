@@ -58,6 +58,10 @@ else
                     <tr class="@(item.Retired ? "text-muted" : null)" @key="item.Id">
                         <td>
                             <a href="admin/lists/@current/@item.Id">@item.Name</a>
+                            @if (item.IsTeam)
+                            {
+                                <span class="badge text-bg-info ms-1">Team</span>
+                            }
                             @if (item.Retired)
                             {
                                 <span class="badge text-bg-secondary ms-1">Retired</span>

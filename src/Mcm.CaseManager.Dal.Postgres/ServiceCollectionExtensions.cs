@@ -33,6 +33,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILookupAdminDal, LookupAdminDal>();
         services.AddScoped<ITagDal, TagDal>();
         services.AddScoped<IAuditReportDal, AuditReportDal>();
+        services.AddScoped<ITeamDal, TeamDal>();
         return services;
     }
 }

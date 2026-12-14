@@ -11,8 +11,10 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
 
     private static readonly Dictionary<string, KindInfo> Kinds = new()
     {
-        [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_person", "person_id",
-            ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link"]),
+        // A person's history is client data: a team member's is for Directors only (TEAM-8, TEAM-11).
+        [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
+            ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
+             "mcm.person_affiliation", "mcm.person_skill"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.document_link"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -173,6 +175,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         var k = Kinds[kind];
         await using var s = await sessions.BeginAsync(ct);
         await EnsureDirectorAsync(s, ct);
+        // Not on a record the Director can't see: their own (TEAM-11).
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {k.CanSee}(@userId, @id)", new { userId = s.UserId, id }, ct)))
+            throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
         // The record, the rows that belong to it, and the records that hang off it: for an inquiry
         // its activities, tasks and files; for a person their tasks and files.
         // From the change log as well as the current tables, so something unlinked or moved
@@ -256,6 +261,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.activity_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.case_category WHERE id = ANY(@ids)
             UNION ALL SELECT id, mcm.tag_path(id) FROM mcm.tag WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.affiliation_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.skill WHERE id = ANY(@ids)
             UNION ALL SELECT id, concat_ws(' ', nullif(given_name, ''), nullif(family_name, '')) FROM mcm.person
                        WHERE id = ANY(@ids) AND mcm.can_see_person(@userId, id)
             UNION ALL SELECT id, number FROM mcm.inquiry WHERE id = ANY(@ids) AND mcm.can_see_inquiry(@userId, id)

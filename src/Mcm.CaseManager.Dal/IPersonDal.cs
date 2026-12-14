@@ -61,7 +61,9 @@ public sealed record PersonData(
     long Version,
     IReadOnlyList<PersonAliasData> Aliases,
     IReadOnlyList<PersonLanguageData> Languages,
-    IReadOnlyList<ContactMethodData> ContactMethods);
+    IReadOnlyList<ContactMethodData> ContactMethods,
+    bool ClientDataVisible = true,
+    bool CanEdit = true);
 
 public sealed record PersonAliasData(Guid Id, string Name, string Kind);
 

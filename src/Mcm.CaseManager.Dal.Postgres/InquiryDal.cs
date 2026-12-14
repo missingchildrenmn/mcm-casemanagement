@@ -143,12 +143,10 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             RETURNING xmin::text::bigint
             """, args, ct))
             ?? throw new ConcurrencyException("Someone else saved this inquiry after you opened it. Reload to see their changes, then make yours again.");
-        // A change of type can take the inquiry out of the user's reach (a tip past the intake
-        // window, TIP-12); refuse it instead of saving something they then can't open.
-        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT mcm.can_edit_inquiry(@userId, @Id)", new { userId = s.UserId, inquiry.Id }, ct)))
-            throw new ChangeRefusedException(
-                "This can't be made a tip by you now: tips older than the intake window are seen only by case workers and Directors. Ask one of them to change the type.");
+        // A change can take the inquiry out of the user's reach (a tip past the intake window,
+        // TIP-12; a protected person or the user's own record, TEAM-8, TEAM-11); refuse it instead
+        // of saving something they then can't open.
+        await EnsureStillEditableAsync(s, inquiry.Id, ct);
         if (before != inquiry.Status)
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_by)
@@ -156,6 +154,18 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                 """, new { inquiry.Id, before, inquiry.Status, reason = statusChangeReason, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return version;
+    }
+
+    private static async Task EnsureStillEditableAsync(DbSession s, Guid inquiryId, CancellationToken ct)
+    {
+        var (editable, hidden) = await s.Connection.QuerySingleAsync<(bool, bool)>(s.Command(
+            "SELECT mcm.can_edit_inquiry(@userId, @inquiryId), mcm.inquiry_hidden_from(@userId, @inquiryId)",
+            new { userId = s.UserId, inquiryId }, ct));
+        if (editable)
+            return;
+        throw new ChangeRefusedException(hidden
+            ? "This would link the inquiry to a member of the MCM team, or to you: such inquiries are handled by Directors (or the person who recorded it). Ask a Director."
+            : "This can't be made a tip by you now: tips older than the intake window are seen only by case workers and Directors. Ask one of them to change the type.");
     }
 
     public async Task UpsertHelpRequestAsync(Guid inquiryId, HelpRequestData data, CancellationToken ct = default)
@@ -180,6 +190,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             }, ct));
         if (count != 1)
             throw new RecordNotFoundException(NotEditable);
+        await EnsureStillEditableAsync(s, inquiryId, ct);
         await s.CommitAsync(ct);
     }
 

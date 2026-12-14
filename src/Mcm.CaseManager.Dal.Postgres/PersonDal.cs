@@ -23,7 +23,9 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             SELECT id AS "Id", given_name AS "GivenName", family_name AS "FamilyName",
                    birth_date AS "BirthDate", birth_year AS "BirthYear", gender AS "Gender",
                    interpreter_needed AS "InterpreterNeeded", notes AS "Notes",
-                   xmin::text::bigint AS "Version"
+                   xmin::text::bigint AS "Version",
+                   mcm.can_see_client_data(@userId, id) AS "ClientDataVisible",
+                   mcm.can_edit_person(@userId, id) AS "CanEdit"
               FROM mcm.person
              WHERE id = @personId AND merged_into IS NULL AND mcm.can_see_person(@userId, id)
             """, args, ct));
@@ -54,10 +56,23 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             """, args, ct));
         await s.CommitAsync(ct);
 
+        // For a team member, others see only directory details (TEAM-9): no date of birth,
+        // gender, notes or other names, and only the contacts the directory shows (current phones
+        // and emails not marked unsafe, without instructions), so nothing from a time as a client.
+        if (!row.ClientDataVisible)
+            return new PersonData(row.Id, row.GivenName, row.FamilyName, null, null, null, false, null,
+                row.Version, [],
+                [.. languages.Select(l => l with { Notes = null })],
+                [.. contacts.Where(DirectoryContact).Select(c => c with { Instructions = null })],
+                ClientDataVisible: false, CanEdit: row.CanEdit);
         return new PersonData(row.Id, row.GivenName, row.FamilyName, AsDate(row.BirthDate), row.BirthYear,
             row.Gender, row.InterpreterNeeded, row.Notes, row.Version,
-            [.. aliases], [.. languages], [.. contacts]);
+            [.. aliases], [.. languages], [.. contacts], CanEdit: row.CanEdit);
     }
+
+    /// <summary>The contacts the team directory shows; the same rule as <c>TeamDal.ListDirectoryAsync</c>.</summary>
+    internal static bool DirectoryContact(ContactMethodData c)
+        => c.IsCurrent && c.Safety != "unsafe" && c.Kind is "phone" or "email";
 
     public async Task<(Guid Id, long Version)> InsertAsync(PersonData person, CancellationToken ct = default)
     {
@@ -220,19 +235,21 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                                       AND (' ' || mcm.search_text(a.name)) LIKE '% ' || replace(replace(replace(q.t, '\', '\\'), '%', '\%'), '_', '\_') || '%'
                                      THEN 0.9 END)
                   FROM mcm.person_alias a, q
-                 WHERE q.t <> ''
+                 WHERE q.t <> '' AND mcm.can_see_client_data(@userId, a.person_id)
                 UNION ALL
                 SELECT c.person_id, 'phone', c.value,
                        CASE WHEN c.match_value = q.d THEN 1.0
                             ELSE 0.5 + 0.45 * length(q.d)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'phone' AND length(q.d) >= 4 AND strpos(c.match_value, q.d) > 0
+                   AND (mcm.can_see_client_data(@userId, c.person_id) OR (c.is_current AND c.safety <> 'unsafe' AND c.kind IN ('phone', 'email')))
                 UNION ALL
                 SELECT c.person_id, 'email', c.value,
                        CASE WHEN c.match_value = q.t THEN 1.0
                             ELSE 0.4 + 0.5 * length(q.t)::float8 / greatest(length(c.match_value), 1) END
                   FROM mcm.contact_method c, q
                  WHERE c.kind = 'email' AND length(q.t) >= 3 AND strpos(c.match_value, q.t) > 0
+                   AND (mcm.can_see_client_data(@userId, c.person_id) OR (c.is_current AND c.safety <> 'unsafe' AND c.kind IN ('phone', 'email')))
             ),
             best AS (
                 SELECT DISTINCT ON (id) id, matched_on, matched_text, score
@@ -242,10 +259,11 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                           CASE matched_on WHEN 'name' THEN 0 WHEN 'other name' THEN 1 ELSE 2 END
             )
             SELECT p.id AS "Id", p.given_name AS "GivenName", p.family_name AS "FamilyName",
-                   p.birth_date AS "BirthDate", p.birth_year AS "BirthYear",
+                   CASE WHEN mcm.can_see_client_data(@userId, p.id) THEN p.birth_date END AS "BirthDate",
+                   CASE WHEN mcm.can_see_client_data(@userId, p.id) THEN p.birth_year END AS "BirthYear",
                    (SELECT l.name FROM mcm.person_language pl JOIN mcm.language l ON l.id = pl.language_id
                      WHERE pl.person_id = p.id AND pl.is_primary) AS "PrimaryLanguage",
-                   p.interpreter_needed AS "InterpreterNeeded",
+                   p.interpreter_needed AND mcm.can_see_client_data(@userId, p.id) AS "InterpreterNeeded",
                    b.matched_on AS "MatchedOn", b.matched_text AS "MatchedText", b.score::float8 AS "Score"
               FROM best b
               JOIN mcm.person p ON p.id = b.id
@@ -284,7 +302,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                  CROSS JOIN LATERAL (
                         SELECT p.given_name || ' ' || p.family_name AS name
                         UNION ALL
-                        SELECT a.name FROM mcm.person_alias a WHERE a.person_id = p.id) AS x
+                        SELECT a.name FROM mcm.person_alias a
+                         WHERE a.person_id = p.id AND mcm.can_see_client_data(@userId, p.id)) AS x
                  CROSS JOIN n
                  WHERE p.merged_into IS NULL
                    AND (@exclude::uuid IS NULL OR p.id <> @exclude::uuid)
@@ -295,23 +314,28 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 SELECT p.id, p.given_name, p.family_name, p.birth_date, p.birth_year, c.name_score,
                        concat_ws('; ',
                            CASE WHEN @birthDate::date IS NOT NULL AND p.birth_date = @birthDate::date
+                                 AND mcm.can_see_client_data(@userId, p.id)
                                 THEN 'same date of birth' END,
-                           CASE WHEN NOT (@birthDate::date IS NOT NULL AND p.birth_date IS NOT NULL)
+                           CASE WHEN mcm.can_see_client_data(@userId, p.id)
+                                 AND NOT (@birthDate::date IS NOT NULL AND p.birth_date IS NOT NULL)
                                  AND abs(coalesce(extract(year FROM p.birth_date)::int, p.birth_year)
                                          - coalesce(extract(year FROM @birthDate::date)::int, @birthYear::int)) <= 1
                                 THEN 'about the same age' END,
                            CASE WHEN EXISTS (SELECT 1 FROM mcm.contact_method cm JOIN phones ON phones.d = cm.match_value
-                                              WHERE cm.person_id = p.id AND cm.kind = 'phone')
+                                              WHERE cm.person_id = p.id AND cm.kind = 'phone'
+                                                AND (mcm.can_see_client_data(@userId, p.id) OR (cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email'))))
                                 THEN 'same phone' END,
                            CASE WHEN EXISTS (SELECT 1 FROM mcm.contact_method cm JOIN emails ON emails.e = cm.match_value
-                                              WHERE cm.person_id = p.id AND cm.kind = 'email')
+                                              WHERE cm.person_id = p.id AND cm.kind = 'email'
+                                                AND (mcm.can_see_client_data(@userId, p.id) OR (cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email'))))
                                 THEN 'same email' END) AS reasons
                   FROM cand c
                   JOIN mcm.person p ON p.id = c.id
                  WHERE c.name_score >= @threshold
             )
             SELECT id AS "Id", given_name AS "GivenName", family_name AS "FamilyName",
-                   birth_date AS "BirthDate", birth_year AS "BirthYear",
+                   CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_date END AS "BirthDate",
+                   CASE WHEN mcm.can_see_client_data(@userId, id) THEN birth_year END AS "BirthYear",
                    name_score::float8 AS "NameScore", reasons AS "Reasons"
               FROM scored
              WHERE reasons <> ''
@@ -405,6 +429,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
         public bool InterpreterNeeded { get; set; }
         public string? Notes { get; set; }
         public long Version { get; set; }
+        public bool ClientDataVisible { get; set; }
+        public bool CanEdit { get; set; }
     }
 
     private sealed class SearchRow

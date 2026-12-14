@@ -1,0 +1,216 @@
+@page "/people/{Id:guid}/team"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using System.Runtime.CompilerServices
+@using Mcm.CaseManager.Business.Team
+@using Mcm.CaseManager.Business.People
+@using Mcm.CaseManager.Components.Forms
+@inject IDataPortal<TeamDetailsEdit> TeamPortal
+@inject IDataPortal<PersonEdit> PersonPortal
+@inject IDataPortal<TeamChoiceList> ChoicePortal
+@inject Csla.Blazor.ViewModel<TeamDetailsEdit> vm
+@inject IChildDataPortal<AffiliationEdit> AffiliationPortal
+@inject IChildDataPortal<PersonSkillEdit> SkillPortal
+@inject NavigationManager Navigation
+
+<PageTitle>Positions and skills · MCM Case Manager</PageTitle>
+
+@if (loadError is not null)
+{
+    <h1>Positions and skills</h1>
+    <div class="alert alert-warning">@loadError</div>
+    <a href="people/@Id">Back to the person</a>
+}
+else if (vm.Model is null || positions is null || skills is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var t = vm.Model;
+    <h1>Positions and skills: @personName</h1>
+    <p class="text-muted">
+        A team position (Volunteer, Staff, Board member and the like) lists the person in the team
+        directory and protects anything about them as a client: from then on only Directors see it.
+        Former team members stay protected.
+    </p>
+
+    <form class="team-form" @onsubmit="SaveAsync">
+        <fieldset class="form-section">
+            <legend>Positions</legend>
+            @if (t.Affiliations.Count == 0)
+            {
+                <p class="text-muted small">No positions recorded.</p>
+            }
+            @foreach (var a in t.Affiliations)
+            {
+                <div class="row g-2 child-row" @key="a">
+                    <div class="col-md-3">
+                        <label class="form-label" for="@($"pos-{Key(a)}")">Position</label>
+                        <select id="@($"pos-{Key(a)}")" class="form-select" value="@a.AffiliationTypeId"
+                                @onchange="e => ChoosePosition(a, e.Value as string)">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var choice in Choices(positions, a.AffiliationTypeId, a.TypeName))
+                            {
+                                <option value="@choice.Id">@choice.Name</option>
+                            }
+                        </select>
+                        <FieldMessages Property="vm.GetPropertyInfo(() => a.AffiliationTypeId, Key(a))" />
+                    </div>
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => a.StartedOn, Key(a))" />
+                    <DateField Class="col-6 col-md-2" Property="vm.GetPropertyInfo(() => a.EndedOn, Key(a))" />
+                    <TextField Class="col-8 col-md-3" Property="vm.GetPropertyInfo(() => a.Notes, Key(a))" />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => t.Affiliations.Remove(a)">Remove</button>
+                    </div>
+                </div>
+            }
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddPositionAsync">Add a position</button>
+            <div class="form-text">
+                When someone leaves a position, set the end date: they stay protected as a former team member.
+                Remove a position only if it was entered by mistake.
+            </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+            <legend>Skills</legend>
+            @if (t.Skills.Count == 0)
+            {
+                <p class="text-muted small">No skills recorded.</p>
+            }
+            @foreach (var s in t.Skills)
+            {
+                <div class="row g-2 child-row" @key="s">
+                    <div class="col-md-4">
+                        <label class="form-label" for="@($"skill-{Key(s)}")">Skill</label>
+                        <select id="@($"skill-{Key(s)}")" class="form-select" value="@s.SkillId" disabled="@(!s.IsNew)"
+                                @onchange="e => ChooseSkill(s, e.Value as string)">
+                            <option value="@Guid.Empty">Choose…</option>
+                            @foreach (var choice in Choices(skills, s.SkillId, s.SkillName))
+                            {
+                                <option value="@choice.Id">@choice.Name</option>
+                            }
+                        </select>
+                        <FieldMessages Property="vm.GetPropertyInfo(() => s.SkillId, Key(s))" />
+                    </div>
+                    <TextField Class="col-8 col-md-6" Property="vm.GetPropertyInfo(() => s.Note, Key(s))"
+                               Hint="For example “LCSW, 10 years in child protection”." />
+                    <div class="col-4 col-md-2 child-remove">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => t.Skills.Remove(s)">Remove</button>
+                    </div>
+                </div>
+            }
+            <FieldMessages Property="vm.GetPropertyInfo(() => t.Skills)" />
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddSkillAsync">Add a skill</button>
+        </fieldset>
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+            <a class="btn btn-outline-secondary" href="people/@Id">Cancel</a>
+            @if (!t.IsValid)
+            {
+                <span class="text-danger small">Fix the items marked in red to save.</span>
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TeamChoiceList? positions;
+    private TeamChoiceList? skills;
+    private string personName = string.Empty;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    private readonly ConditionalWeakTable<object, string> rowKeys = [];
+
+    private string Key(object row) => rowKeys.GetValue(row, _ => Guid.NewGuid().ToString("N"));
+
+    protected override void OnInitialized()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loadError = null;
+        try
+        {
+            positions = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Positions);
+            skills = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Skills);
+            // Opening the person also writes the access-log entry for this screen.
+            var person = await PersonPortal.PortalFetchAsync(Id);
+            personName = person.FullName;
+            if (!person.CanEdit)
+            {
+                loadError = "Nobody can change their own positions and skills; ask another Director.";
+                return;
+            }
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await TeamPortal.PortalFetchAsync(Id));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    /// <summary>The list's choices, plus the row's own entry if it has since been retired.</summary>
+    private static IEnumerable<(Guid Id, string Name)> Choices(TeamChoiceList list, Guid current, string currentName)
+    {
+        var choices = list.Select(c => (c.Id, c.Name)).ToList();
+        if (current != Guid.Empty && choices.All(c => c.Id != current))
+            choices.Insert(0, (current, currentName + " (no longer on the list)"));
+        return choices;
+    }
+
+    private async Task AddPositionAsync() => vm.Model!.Affiliations.Add(await AffiliationPortal.CreateChildAsync());
+
+    private async Task AddSkillAsync() => vm.Model!.Skills.Add(await SkillPortal.CreateChildAsync());
+
+    private void ChoosePosition(AffiliationEdit row, string? value)
+    {
+        if (Guid.TryParse(value, out var id) && id != row.AffiliationTypeId)
+            row.SetType(id, positions!.Find(id)?.Name ?? string.Empty);
+    }
+
+    private void ChooseSkill(PersonSkillEdit row, string? value)
+    {
+        if (row.IsNew && Guid.TryParse(value, out var id) && id != row.SkillId)
+            row.SetSkill(id, skills!.Find(id)?.Name ?? string.Empty, null);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is null || saving || !vm.CanSave)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+                Navigation.NavigateTo($"people/{Id}");
+            else
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}
