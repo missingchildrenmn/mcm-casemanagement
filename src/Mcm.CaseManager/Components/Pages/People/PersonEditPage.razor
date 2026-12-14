@@ -11,6 +11,7 @@
 @inject IChildDataPortal<PersonAliasEdit> AliasPortal
 @inject IChildDataPortal<PersonLanguageEdit> PersonLanguagePortal
 @inject IChildDataPortal<ContactMethodEdit> ContactPortal
+@inject IDataPortal<PersonProfessional> ProfessionalPortal
 @inject NavigationManager Navigation
 
 <PageTitle>@(Id is null ? "Add a person" : "Edit person") · MCM Case Manager</PageTitle>
@@ -126,7 +127,19 @@ else
                             <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => p.ContactMethods.Remove(c)">Remove</button>
                         </div>
                     </div>
+                    @if (connections.Count > 0)
+                    {
+                        @* PRO-5: a work contact detail shows in the professional directory. *@
+                        <div class="row g-2">
+                            <ChoiceField Class="col-md-7" Property="vm.GetPropertyInfo(() => c.PersonOrganizationId, Key(c))" Items="connections"
+                                         EmptyText="Personal (not a work contact)" />
+                        </div>
+                    }
                 </div>
+            }
+            @if (connectionsError is not null)
+            {
+                <div class="alert alert-warning small">@connectionsError</div>
             }
             <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddContactAsync">Add a contact method</button>
             <div class="form-text">If a number or address stops working, untick “Still in use” instead of removing it: it still helps recognize a repeat caller.</div>
@@ -178,6 +191,8 @@ else
     private string? loadError;
     private string? saveError;
     private bool saving;
+    private IReadOnlyList<(string Value, string Display)> connections = [];
+    private string? connectionsError;
     private readonly string today = Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     protected override void OnInitialized()
@@ -209,6 +224,20 @@ else
             loadError = Message(vm.Exception, OpenFailed) ?? OpenFailed;
         else if (!vm.Model.CanEdit)
             loadError = "Only a Director can change a team member's record, and nobody can change their own.";
+        connections = [];
+        connectionsError = null;
+        if (vm.Model is { IsNew: false } person && loadError is null)
+        {
+            try
+            {
+                var professional = await ProfessionalPortal.PortalFetchAsync(person.Id);
+                connections = [.. professional.Connections.Select(c => (c.Id.ToString(), "Work contact: " + c.Label))];
+            }
+            catch (DataPortalException)
+            {
+                connectionsError = "Their organization connections couldn't be loaded, so work contacts can't be marked now. Everything else can be changed.";
+            }
+        }
     }
 
     /// <summary>

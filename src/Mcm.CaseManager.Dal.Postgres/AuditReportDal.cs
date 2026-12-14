@@ -14,7 +14,8 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
         // A person's history is client data: a team member's is for Directors only (TEAM-8, TEAM-11).
         [HistoryKinds.Person] = new("mcm.person", "mcm.can_see_client_data", "person_id",
             ["mcm.person_alias", "mcm.person_language", "mcm.contact_method", "mcm.document_link",
-             "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone"]),
+             "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
+             "mcm.person_organization", "mcm.professional_note"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
             ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
@@ -350,6 +351,9 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.milestone_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.consent_service WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.publicity_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.organization WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.professional_type WHERE id = ANY(@ids)
+            UNION ALL SELECT o.id, g.name FROM mcm.person_organization o JOIN mcm.organization g ON g.id = o.organization_id WHERE o.id = ANY(@ids)
             UNION ALL SELECT x.id, mcm.team_record_label('publicity', x.id) FROM mcm.publicity x
                        WHERE x.id = ANY(@ids) AND mcm.can_see_case(@userId, x.case_id)
             UNION ALL SELECT k.id, mcm.team_record_label('consent', k.id) FROM mcm.consent k

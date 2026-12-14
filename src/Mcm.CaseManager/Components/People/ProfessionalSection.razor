@@ -1,0 +1,172 @@
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<PersonProfessional> ProfessionalPortal
+@inject IDataPortal<ProfessionalNoteCommand> NotePortal
+
+@* PRO-1, PRO-4, PRO-6: a person's organization connections and the general notes on them. *@
+
+@if (error is not null)
+{
+    <div class="alert alert-warning mt-4">@error</div>
+}
+else if (data is not null && (data.IsProfessional || data.CanEdit))
+{
+    <section class="mt-4 professional-section">
+        <div class="d-flex align-items-center gap-2">
+            <h2 class="h5 mb-0 me-auto">Organizations</h2>
+            @if (data.CanEdit)
+            {
+                <a class="btn btn-outline-primary btn-sm" href="people/@PersonId/organizations/new">Add a connection</a>
+            }
+        </div>
+        @if (!data.IsProfessional)
+        {
+            <p class="text-muted small mb-0">
+                None. Add one for a professional (an officer, detective, CPS worker, attorney and so on): they then show in the professional directory.
+            </p>
+        }
+        else
+        {
+            <ul class="list-unstyled connection-list mt-2">
+                @foreach (var c in data.Connections)
+                {
+                    <li @key="c.Id" class="@(c.IsCurrent ? null : "text-muted")">
+                        @if (data.CanEdit)
+                        {
+                            <a href="organizations/@c.Id">@c.OrganizationName</a>
+                        }
+                        else
+                        {
+                            @c.OrganizationName
+                        }
+                        <span class="text-muted small">
+                            · @c.OrganizationKindName
+                            @if (c.Title is not null) { <span> · @c.Title</span> }
+                            @if (c.ProfessionalType is not null) { <span> · @c.ProfessionalType</span> }
+                            @if (c.FromOn is not null || c.ToOn is not null)
+                            {
+                                <span> · @(c.FromOn?.ToString("M/d/yyyy") ?? "?")–@(c.ToOn?.ToString("M/d/yyyy") ?? "now")</span>
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+
+            <h3 class="h6 mt-3">General notes</h3>
+            <p class="text-muted small">
+                What is useful to know when working with them, shared with everyone who uses the directory.
+                Not for case facts or client names.
+            </p>
+            @if (data.Notes.Count == 0)
+            {
+                <p class="text-muted small">No notes yet.</p>
+            }
+            <ul class="list-unstyled professional-notes">
+                @foreach (var n in data.Notes)
+                {
+                    <li @key="n.Id" class="mb-2">
+                        @if (editingId == n.Id)
+                        {
+                            <textarea class="form-control mb-1" rows="2" maxlength="2000" aria-label="Note" @bind="editText" @bind:event="oninput"></textarea>
+                            <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => SaveEditAsync(n.Id)">Save</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => editingId = null">Cancel</button>
+                        }
+                        else
+                        {
+                            <div class="note-text">@n.Text</div>
+                            <div class="small text-muted">
+                                @n.WrittenBy · @AccessText.When(n.WrittenAt.UtcDateTime)@(n.EditedAt is { } e ? $" · edited {AccessText.When(e.UtcDateTime)}" : "")
+                                @if (n.CanChange)
+                                {
+                                    <button type="button" class="btn btn-link btn-sm p-0 ms-2" @onclick="() => StartEdit(n.Id, n.Text)">Edit</button>
+                                    <button type="button" class="btn btn-link btn-sm p-0 ms-2" disabled="@busy" @onclick="() => RemoveAsync(n.Id)">Remove</button>
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+            <div class="add-note">
+                <label class="form-label small" for="new-note">Add a note</label>
+                <textarea id="new-note" class="form-control mb-1" rows="2" maxlength="2000" @bind="newText" @bind:event="oninput"></textarea>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(newText))" @onclick="AddAsync">Add note</button>
+            </div>
+            @if (noteError is not null)
+            {
+                <div class="alert alert-danger mt-2" role="alert">@noteError</div>
+            }
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid PersonId { get; set; }
+
+    private PersonProfessional? data;
+    private string? error;
+    private string? noteError;
+    private string? newText;
+    private Guid? editingId;
+    private string? editText;
+    private bool busy;
+
+    private Guid? loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedFor == PersonId)
+            return;
+        loadedFor = PersonId;
+        newText = editText = noteError = null;
+        editingId = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            data = await ProfessionalPortal.PortalFetchAsync(PersonId);
+        }
+        catch (DataPortalException ex)
+        {
+            data = null;
+            error = UiMessages.For(ex, "Their organizations couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+    }
+
+    private void StartEdit(Guid id, string text)
+    {
+        editingId = id;
+        editText = text;
+        noteError = null;
+    }
+
+    private Task AddAsync() => RunAsync(ProfessionalNoteCommand.Add, PersonId, newText ?? string.Empty, () => newText = null);
+
+    private Task SaveEditAsync(Guid id) => RunAsync(ProfessionalNoteCommand.Change, id, editText ?? string.Empty, () => editingId = null);
+
+    private Task RemoveAsync(Guid id) => RunAsync(ProfessionalNoteCommand.Remove, id, string.Empty, () => { });
+
+    private async Task RunAsync(string action, Guid id, string text, Action done)
+    {
+        if (busy)
+            return;
+        busy = true;
+        noteError = null;
+        try
+        {
+            await NotePortal.PortalExecuteAsync(action, id, text);
+            done();
+            await LoadAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            noteError = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

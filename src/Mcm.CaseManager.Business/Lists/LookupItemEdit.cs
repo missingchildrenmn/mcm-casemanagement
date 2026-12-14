@@ -175,6 +175,7 @@ public static class ListText
         LookupLists.CaseCategories => "Case categories",
         LookupLists.ConsentServices => "Services that need signed consent",
         LookupLists.PublicityTypes => "Publicity types",
+        LookupLists.ProfessionalTypes => "Professional types",
         LookupLists.Languages => "Languages",
         LookupLists.AffiliationTypes => "Positions (affiliation types)",
         LookupLists.Skills => "Skills",

@@ -77,7 +77,8 @@ public sealed record ContactMethodData(
     string Safety,
     string? Instructions,
     bool IsPreferred,
-    bool IsCurrent);
+    bool IsCurrent,
+    Guid? PersonOrganizationId = null);
 
 public sealed record LanguageData(Guid Id, string Name);
 

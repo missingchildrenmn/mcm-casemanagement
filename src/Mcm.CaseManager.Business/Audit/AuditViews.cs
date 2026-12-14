@@ -328,6 +328,10 @@ public static class AuditText
         ["mcm.person_alias"] = "alias",
         ["mcm.person_language"] = "language",
         ["mcm.contact_method"] = "contact method",
+        ["mcm.organization"] = "organization",
+        ["mcm.professional_type"] = "professional type (list entry)",
+        ["mcm.person_organization"] = "organization connection",
+        ["mcm.professional_note"] = "professional note",
         ["mcm.inquiry"] = "inquiry",
         ["mcm.inquiry_status_history"] = "status",
         ["mcm.inquiry_help_request"] = "help request details",
@@ -413,6 +417,9 @@ public static class AuditText
         ["resolved_on"] = "Resolved",
         ["informed_on"] = "Member told",
         ["acknowledged_on"] = "Member acknowledged",
+        ["person_organization_id"] = "Work contact for",
+        ["from_on"] = "From",
+        ["to_on"] = "To",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>

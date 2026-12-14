@@ -34,6 +34,13 @@ public partial class ContactMethodEdit : BusinessBase<ContactMethodEdit>
     [Display(Name = "Still in use")]
     public partial bool IsCurrent { get; set; }
 
+    /// <summary>
+    /// The organization connection this is a work contact for (PRO-5), as a Guid string; empty
+    /// for a personal one. Work contact details show in the professional directory.
+    /// </summary>
+    [Display(Name = "Work contact for")]
+    public partial string? PersonOrganizationId { get; set; }
+
     public bool IsSafe => Safety == PersonValues.SafetySafe;
 
     public bool IsUnsafe => Safety == PersonValues.SafetyUnsafe;
@@ -53,6 +60,7 @@ public partial class ContactMethodEdit : BusinessBase<ContactMethodEdit>
         LoadProperty(KindProperty, "phone");
         LoadProperty(SafetyProperty, PersonValues.SafetyUnknown);
         LoadProperty(IsCurrentProperty, true);
+        LoadProperty(PersonOrganizationIdProperty, null);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -66,6 +74,7 @@ public partial class ContactMethodEdit : BusinessBase<ContactMethodEdit>
         LoadProperty(InstructionsProperty, data.Instructions);
         LoadProperty(IsPreferredProperty, data.IsPreferred);
         LoadProperty(IsCurrentProperty, data.IsCurrent);
+        LoadProperty(PersonOrganizationIdProperty, data.PersonOrganizationId?.ToString());
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -85,7 +94,8 @@ public partial class ContactMethodEdit : BusinessBase<ContactMethodEdit>
         ReadProperty(IdProperty), ReadProperty(KindProperty), ReadProperty(ValueProperty).Trim(),
         ReadProperty(SafetyProperty),
         string.IsNullOrWhiteSpace(ReadProperty(InstructionsProperty)) ? null : ReadProperty(InstructionsProperty)!.Trim(),
-        ReadProperty(IsPreferredProperty), ReadProperty(IsCurrentProperty));
+        ReadProperty(IsPreferredProperty), ReadProperty(IsCurrentProperty),
+        Guid.TryParse(ReadProperty(PersonOrganizationIdProperty), out var connection) ? connection : null);
 }
 
 public partial class ContactMethodList : BusinessListBase<ContactMethodList, ContactMethodEdit>

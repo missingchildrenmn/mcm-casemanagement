@@ -49,7 +49,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
             """, args, ct));
         var contacts = await s.Connection.QueryAsync<ContactMethodData>(s.Command("""
             SELECT id AS "Id", kind AS "Kind", value AS "Value", safety AS "Safety",
-                   instructions AS "Instructions", is_preferred AS "IsPreferred", is_current AS "IsCurrent"
+                   instructions AS "Instructions", is_preferred AS "IsPreferred", is_current AS "IsCurrent",
+                   person_organization_id AS "PersonOrganizationId"
               FROM mcm.contact_method
              WHERE person_id = @personId
              ORDER BY is_current DESC, is_preferred DESC, created_at, id
@@ -179,26 +180,47 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
              WHERE id = @Id AND person_id = @personId AND mcm.can_edit_person(@userId, @personId)
             """, personId, new { Id = personLanguageId }, ct);
 
-    public Task<Guid> InsertContactMethodAsync(Guid personId, ContactMethodData contact, CancellationToken ct = default)
+    public async Task<Guid> InsertContactMethodAsync(Guid personId, ContactMethodData contact, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(contact);
-        return InsertChildAsync("""
-            INSERT INTO mcm.contact_method (person_id, kind, value, safety, instructions, is_preferred, is_current)
-            SELECT @personId, @Kind, @Value, @Safety, @Instructions, @IsPreferred, @IsCurrent
+        await using var s = await sessions.BeginAsync(ct);
+        await LockConnectionAsync(s, personId, contact.PersonOrganizationId, ct);
+        var id = await InsertChildAsync("""
+            INSERT INTO mcm.contact_method (person_id, kind, value, safety, instructions, is_preferred, is_current, person_organization_id)
+            SELECT @personId, @Kind, @Value, @Safety, @Instructions, @IsPreferred, @IsCurrent, @PersonOrganizationId
              WHERE mcm.can_edit_person(@userId, @personId)
             RETURNING id
-            """, personId, new { contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent }, ct);
+            """, personId, new { contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent, contact.PersonOrganizationId }, ct);
+        await s.CommitAsync(ct);
+        return id;
     }
 
-    public Task UpdateContactMethodAsync(Guid personId, ContactMethodData contact, CancellationToken ct = default)
+    public async Task UpdateContactMethodAsync(Guid personId, ContactMethodData contact, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(contact);
-        return ChangeChildAsync("""
+        await using var s = await sessions.BeginAsync(ct);
+        await LockConnectionAsync(s, personId, contact.PersonOrganizationId, ct);
+        await ChangeChildAsync("""
             UPDATE mcm.contact_method
                SET kind = @Kind, value = @Value, safety = @Safety, instructions = @Instructions,
-                   is_preferred = @IsPreferred, is_current = @IsCurrent
+                   is_preferred = @IsPreferred, is_current = @IsCurrent, person_organization_id = @PersonOrganizationId
              WHERE id = @Id AND person_id = @personId AND mcm.can_edit_person(@userId, @personId)
-            """, personId, new { contact.Id, contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent }, ct);
+            """, personId, new { contact.Id, contact.Kind, contact.Value, contact.Safety, contact.Instructions, contact.IsPreferred, contact.IsCurrent, contact.PersonOrganizationId }, ct);
+        await s.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// A work contact's organization connection (PRO-5) is still one of the person's, and stays
+    /// so until the save commits.
+    /// </summary>
+    private static async Task LockConnectionAsync(DbSession s, Guid personId, Guid? connectionId, CancellationToken ct)
+    {
+        if (connectionId is not { } id)
+            return;
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.person_organization WHERE id = @id AND person_id = @personId FOR SHARE)
+                """, new { id, personId }, ct)))
+            throw new ConcurrencyException("The organization connection a work contact was tied to has been removed. Reload and try again.");
     }
 
     public Task DeleteContactMethodAsync(Guid personId, Guid contactMethodId, CancellationToken ct = default)

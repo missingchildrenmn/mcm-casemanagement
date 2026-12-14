@@ -1,0 +1,122 @@
+@page "/professionals"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
+@using Mcm.CaseManager.Business.People
+@inject IDataPortal<ProfessionalDirectory> DirectoryPortal
+
+@* PRO-5: every professional, whether or not they share a case with the user: name,
+   organizations, work contact details and general notes, and nothing from any case (PRO-7). *@
+
+<PageTitle>Professionals · MCM Case Manager</PageTitle>
+
+<h1>Professionals</h1>
+<p class="text-muted">
+    Officers, detectives, CPS workers, attorneys and others MCM works with. Only their work details
+    show here; which cases they are on follows case access.
+</p>
+
+<form class="d-flex gap-2 mb-3 directory-search" role="search" @onsubmit="SearchAsync">
+    <label class="visually-hidden" for="directory-query">Name or organization</label>
+    <input id="directory-query" class="form-control" type="search" placeholder="Name or organization" @bind="query" />
+    <button type="submit" class="btn btn-primary" disabled="@busy">Search</button>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (entries is null)
+{
+    <p>Loading…</p>
+}
+else if (entries.Count == 0)
+{
+    <p class="text-muted">No professionals found.</p>
+}
+else
+{
+    @if (entries.Count >= ProfessionalDirectory.Limit)
+    {
+        <p class="text-muted small">Showing the first @ProfessionalDirectory.Limit. Search to narrow it down.</p>
+    }
+    <ul class="list-unstyled directory-list">
+        @foreach (var e in entries)
+        {
+            <li class="child-card" @key="e.PersonId">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <a class="fw-semibold" href="people/@e.PersonId">@e.Name</a>
+                    @if (e.IsPast)
+                    {
+                        <span class="badge text-bg-secondary">Past</span>
+                    }
+                </div>
+                <ul class="list-unstyled small mb-1">
+                    @foreach (var c in e.Connections)
+                    {
+                        <li class="@(c.IsCurrent ? null : "text-muted")">
+                            @c.OrganizationName <span class="text-muted">(@c.OrganizationKindName)</span>
+                            @if (c.Title is not null) { <span> · @c.Title</span> }
+                            @if (c.ProfessionalType is not null) { <span> · @c.ProfessionalType</span> }
+                            @if (!c.IsCurrent) { <span> · until @c.ToOn?.ToString("M/d/yyyy")</span> }
+                            @foreach (var w in e.WorkContacts.Where(w => w.PersonOrganizationId == c.Id))
+                            {
+                                <span class="ms-2">
+                                    @if (w.Kind == "email")
+                                    {
+                                        <a href="mailto:@w.Value">@w.Value</a>
+                                    }
+                                    else if (w.Kind == "phone")
+                                    {
+                                        <a href="tel:@w.Value">@w.Value</a>
+                                    }
+                                    else
+                                    {
+                                        @w.Value
+                                    }
+                                </span>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (e.Notes.Count > 0)
+                {
+                    <ul class="small directory-notes mb-0">
+                        @foreach (var n in e.Notes)
+                        {
+                            <li>@n.Text <span class="text-muted">· @n.WrittenBy, @AccessText.When(n.WrittenAt.UtcDateTime)</span></li>
+                        }
+                    </ul>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private ProfessionalDirectory? entries;
+    private string? query;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => await SearchAsync();
+
+    private async Task SearchAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            entries = await DirectoryPortal.PortalFetchAsync(query ?? string.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            entries = null;
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
