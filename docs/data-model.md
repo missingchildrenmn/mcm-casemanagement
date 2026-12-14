@@ -706,8 +706,10 @@ record's summary onto the kept one's, Directors only if either was, and is refus
 (summary and notes) is `mcm.can_see_pep_material`. Someone who may not read the summary isn't told
 that there is one.
 
-**pep_highlight**: PEP, record type and id (any case item: participation, finding, attached tip,
-activity, document), comment, marked by, marked at (PEP-13). Directors only.
+**pep_highlight** (built in 0034): PEP, item kind and id (their part in a case, a background
+finding, an inquiry or tip, an activity, a document: an item of the consolidated file), comment,
+marked by, marked at (PEP-13). Directors only. Each item once; unmarking removes the row (the change
+log keeps it); a merge keeps an item marked on both records once, with both comments.
 
 The **shared file** (PEP-2, PEP-6) is a query: the person's `case_participant` and `inquiry`
 links (any type, including tips) plus shared `pep_record`, `pep_note` and document rows. A
@@ -716,10 +718,14 @@ case linked to the person sees those shared items and, for every linked case, on
 category, status and lead (from the same narrow read as the case lookup, CASE-11), never other
 case content.
 
-The **consolidated file** (PEP-11) is a Director-only query over the person (and any records
-merged into them): `case_participant`, `background_finding`, `inquiry` (including tips), activity participants,
-`document_link`, `person_relationship`, contact methods, aliases and `person_vehicle`, plus all
-PEP items, summary and highlights. The printable version (PEP-15) is rendered from the same
+The **consolidated file** (PEP-11, built in 9f3b as `PepConsolidatedDal`) is a Director-only query
+over the person (a merge moves every link to the kept record, so records merged into them are
+included): their `case_participant` rows, `background_finding` on them, inquiries and tips where
+they were the caller or subject, activities where they were the interpreter or agency contact
+(activity participants are free text, so not otherwise linked), documents linked to them or to
+their findings, aliases, contact methods and `person_vehicle`, plus all PEP items, summary and
+highlights. `person_relationship` joins it when relationships are built (stage 11). Each view is
+logged against the person, every item and every case and inquiry it draws from. The printable version (PEP-15) is rendered from the same
 query on the server and logged as an export.
 
 Alerts (PEP-5) are raised by the business layer whenever a `case_participant` or `inquiry`
