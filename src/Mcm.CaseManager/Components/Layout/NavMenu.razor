@@ -26,6 +26,9 @@
         <NavLink class="app-nav-link" href="reports/screenings">Screenings</NavLink>
         <NavLink class="app-nav-link" href="reports/sign-ins">Sign-ins</NavLink>
     </AuthorizeView>
+    <AuthorizeView Roles="@($"{McmRoles.Director},{McmRoles.Reporter}")">
+        <NavLink class="app-nav-link" href="reports/statistics">Statistics</NavLink>
+    </AuthorizeView>
     <AuthorizeView Roles="@($"{McmRoles.Administrator},{McmRoles.Director}")">
         <NavLink class="app-nav-link" href="admin/audit">Audit search</NavLink>
         <NavLink class="app-nav-link" href="admin/audit-check">Audit check</NavLink>

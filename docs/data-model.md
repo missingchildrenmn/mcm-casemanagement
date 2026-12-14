@@ -952,6 +952,31 @@ replaces the old and new values of the destroyed record's change-log entries wit
 recomputes the chain from that point, and records the destruction itself. Not built until MCM
 adopts a retention policy.
 
+### Reports
+
+The aggregate reports (RPT-1 to RPT-6, built in stage 10a as `ReportDal`) are queries over the
+tables above; they return counts only, never a name, number or free text. Directors and Reporters
+run them (`mcm.can_run_reports`). Periods are MCM's dates, both ends included. Tables over a lookup
+or fixed list (inquiry and activity types, categories, intake decisions, referral statuses, task
+timeliness) list every current value, 0 included, and a retired one only when it has a count; the
+others (channels, age groups, agencies, languages) list only values that have a count. Tips are
+the tip row of inquiries by type and the passed-to-an-agency row of activities by type, not a
+table of their own, so no count shows in two tables. Case subjects
+are counted as adult, minor or not known (`mcm.subject_age_group`, as CASE-18 but never guessing).
+Closure reasons are free text, so they aren't counted; the closing category is.
+
+Small counts (RPT-5) are hidden in the business layer before anything is shown or exported: a
+count from 1 up to one less than the `report_min_count` setting (default 3, 2 to 10) shows as
+"<N", and a row or column with exactly one hidden count also withholds its next smallest ("–"),
+repeated until nothing changes. The tag report (RPT-6) counts each case once per tag, a tag
+including the tags below it, by the tags at closure (cases closed in the period; tags removed at
+closure don't count) or by any tag applied during the case (cases open at any time in the period).
+A parent tag and the tags below it are checked as a line: with exactly one hidden child, the next
+smallest child is withheld, or the parent itself when no other child has a count. Counts shared
+between tables are kept consistent: a closing category hidden in "cases closed" is withheld in the
+opening-and-closing table (whose columns add up to it). Only tables whose total means something show
+one (not task timeliness), and only those are checked against their total. Every run is logged as a report and every CSV as an export.
+
 ## Mapping from MCM's planning document
 
 | MCM document | This model |

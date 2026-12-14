@@ -1,0 +1,208 @@
+@page "/reports/statistics"
+@attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Reporter}")]
+@using Mcm.CaseManager.Business.Reports
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<StatisticsReport> ReportPortal
+@inject IDataPortal<TagReport> TagPortal
+@inject IJSRuntime JS
+
+@* RPT-1 to RPT-6: aggregate, de-identified counts. Small counts are hidden on the server (RPT-5);
+   every run and export is in the access log. *@
+
+<PageTitle>Statistics · MCM Case Manager</PageTitle>
+
+<h1>Statistics</h1>
+<p class="text-muted">
+    Counts only, with no names or case details. Counts from 1 to @((report?.MinCount ?? 3) - 1) are shown as
+    “&lt;@(report?.MinCount ?? 3)”, and where one count in a row or column is hidden the next smallest is hidden too,
+    shown as “–”, so no family can be picked out.
+</p>
+
+<form class="row g-2 align-items-end mb-3 statistics-filters" @onsubmit="RunAsync">
+    <div class="col-auto">
+        <label class="form-label" for="s-from">From</label>
+        <input id="s-from" type="date" class="form-control" @bind="from" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="s-to">To</label>
+        <input id="s-to" type="date" class="form-control" @bind="to" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="s-tags">Tags</label>
+        <select id="s-tags" class="form-select" @bind="tagMode">
+            <option value="@TagReportModes.AtClosure">Cases closed in the period, tags at closure</option>
+            <option value="@TagReportModes.AnyTime">Cases open in the period, any tag during the case</option>
+        </select>
+    </div>
+    <div class="col-auto d-flex gap-2">
+        <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => PresetAsync(0)">This year</button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => PresetAsync(-1)">Last year</button>
+    </div>
+</form>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning">@error</div>
+}
+else if (report is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h2 class="h5 mb-0 me-auto">@Day(report.From) to @Day(report.To)</h2>
+        <button type="button" class="btn btn-outline-primary btn-sm statistics-export" disabled="@busy" @onclick="ExportAsync">Export (CSV)</button>
+    </div>
+    <div class="row row-cols-1 row-cols-lg-2 g-4">
+        @foreach (var t in report.Tables)
+        {
+            <div class="col">
+                <section class="statistics-table" data-key="@t.Key">
+                    <h3 class="h6">@t.Title</h3>
+                    @if (t.Rows.Count == 0)
+                    {
+                        <p class="text-muted small">None.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0">
+                            @if (t.IsTwoWay)
+                            {
+                                <thead><tr><th>Opening category</th><th>Closing category</th><th class="text-end">Cases</th></tr></thead>
+                            }
+                            <tbody>
+                                @foreach (var r in t.Rows)
+                                {
+                                    <tr>
+                                        <td>@r.Label</td>
+                                        @if (t.IsTwoWay)
+                                        {
+                                            <td>@r.Column</td>
+                                        }
+                                        <td class="text-end">@r.Value</td>
+                                    </tr>
+                                }
+                                @if (t.Total is not null)
+                                {
+                                    <tr class="fw-semibold"><td>Total</td><td class="text-end">@t.Total</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </section>
+            </div>
+        }
+    </div>
+
+    <section class="mt-4 statistics-tags">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0 me-auto">Cases by tag</h2>
+            <button type="button" class="btn btn-outline-primary btn-sm statistics-tags-export" disabled="@(busy || tags is null)" @onclick="ExportTagsAsync">Export (CSV)</button>
+        </div>
+        <p class="small text-muted">
+            @(shownMode == TagReportModes.AtClosure
+                ? "Cases closed in the period, counted by the tags they had when they closed."
+                : "Cases open at any time in the period, counted by every tag applied during the case.")
+            A tag's count includes cases with any tag below it; each case is counted once per tag.
+            Tips received are under inquiries by type, and tips passed to an agency under activities by type.
+        </p>
+        @if (tags is { Count: > 0 })
+        {
+            <table class="table table-sm">
+                <thead><tr><th>Tag</th><th class="text-end">Cases</th></tr></thead>
+                <tbody>
+                    @foreach (var tag in tags)
+                    {
+                        <tr><td style="padding-left: @(((tag.Depth - 1) * 24 + 4).ToString(System.Globalization.CultureInfo.InvariantCulture))px">@tag.Path</td><td class="text-end">@tag.Value</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (tags is not null)
+        {
+            <p class="text-muted">No tags.</p>
+        }
+    </section>
+}
+
+@code {
+    private DateTime from;
+    private DateTime to;
+    private string tagMode = TagReportModes.AtClosure;
+    private (DateTime From, DateTime To, string Mode) shown;
+    private string shownMode = TagReportModes.AtClosure;
+    private StatisticsReport? report;
+    private TagReport? tags;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => await PresetAsync(0);
+
+    private async Task PresetAsync(int yearsBack)
+    {
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow);
+        var year = today.Year + yearsBack;
+        from = new DateTime(year, 1, 1);
+        to = yearsBack == 0 ? today.ToDateTime(TimeOnly.MinValue) : new DateTime(year, 12, 31);
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var f = (from.Date, to.Date, tagMode);
+            // Both, then shown together, so an export is always of the period on screen.
+            var newReport = await ReportPortal.PortalFetchAsync(f.Item1, f.Item2, false);
+            var newTags = await TagPortal.PortalFetchAsync(f.Item1, f.Item2, f.tagMode, false);
+            report = newReport;
+            tags = newTags;
+            shown = f;
+            shownMode = f.tagMode;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The report couldn't be made. Check the dates and try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExportAsync()
+        => await SaveAsync(async () => (await ReportPortal.PortalFetchAsync(shown.From, shown.To, true)).ToCsv(), "statistics");
+
+    private async Task ExportTagsAsync()
+        => await SaveAsync(async () => (await TagPortal.PortalFetchAsync(shown.From, shown.To, shown.Mode, true)).ToCsv(), "cases-by-tag");
+
+    private async Task SaveAsync(Func<Task<string>> make, string name)
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var csv = await make();
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
+            await module.InvokeVoidAsync("saveText", $"{name}-{shown.From:yyyy-MM-dd}-to-{shown.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string Day(DateTime d) => d.ToString("M/d/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+}
