@@ -134,6 +134,10 @@ public sealed class PepRecordDal(DbSessionFactory sessions) : IPepRecordDal
         {
             throw new ChangeRefusedException("They are already on this record.");
         }
+        if (personId is not null && await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT count(*) > 1 FROM mcm.pep_record_person WHERE pep_record_id = @recordId AND person_id = @personId",
+                new { recordId, personId }, ct)))
+            throw new ChangeRefusedException("They are already on this record.");
         await s.CommitAsync(ct);
         return id;
     }
@@ -163,11 +167,11 @@ public sealed class PepRecordDal(DbSessionFactory sessions) : IPepRecordDal
     {
         var rows = await s.Connection.QueryAsync<PersonRow>(s.Command("""
             SELECT x.pep_record_id AS "RecordId", x.id AS "Id",
-                   CASE WHEN x.person_id IS NOT NULL AND mcm.can_see_person(@userId, x.person_id) THEN x.person_id END AS "PersonId",
+                   CASE WHEN x.person_id IS NOT NULL AND mcm.can_see_client_data(@userId, x.person_id) THEN x.person_id END AS "PersonId",
                    CASE WHEN x.person_id IS NULL THEN x.name
-                        WHEN mcm.can_see_person(@userId, x.person_id)
+                        WHEN mcm.can_see_client_data(@userId, x.person_id)
                         THEN coalesce(nullif(concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')), ''), '(no name)')
-                        ELSE '(a person record you can''t see)' END AS "Name",
+                        ELSE '(someone whose record you can''t see)' END AS "Name",
                    x.role AS "Role"
               FROM mcm.pep_record_person x
               LEFT JOIN mcm.person p ON p.id = x.person_id

@@ -278,14 +278,10 @@ public partial class PepRecordEdit : BusinessBase<PepRecordEdit>
     }
 
     [Create]
-    private async Task Create(Guid personId, [Inject] IPepRecordDal dal, [Inject] IPepDal peps, [Inject] IDalSessionFactory sessions,
-        [Inject] IChildDataPortal<PepRecordPersonList> peoplePortal)
+    private async Task Create(Guid personId, [Inject] IPepRecordDal dal, [Inject] IChildDataPortal<PepRecordPersonList> peoplePortal)
     {
-        await using var session = await sessions.BeginAsync();
-        var file = await peps.GetStatusAsync(personId);
-        if (file is null || !await dal.CanAddAsync(personId))
+        if (!await dal.CanAddAsync(personId))
             throw new RecordNotFoundException("There is no file for this person that you can add to.");
-        await session.CommitAsync();
         LoadProperty(PersonIdProperty, personId);
         LoadProperty(PersonNameProperty, string.Empty);
         LoadProperty(KindProperty, null);

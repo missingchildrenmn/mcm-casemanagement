@@ -1,5 +1,6 @@
 using Csla;
 using Dapper;
+using Mcm.CaseManager.Business.Audit;
 using Mcm.CaseManager.Business.Cases;
 using Mcm.CaseManager.Business.People;
 using Mcm.CaseManager.Dal;
@@ -109,6 +110,33 @@ public sealed class PepRecordTests
         Assert.IsFalse(await conn.ExecuteScalarAsync<bool>("SELECT mcm.can_see_team_record(@lead, 'pep_record', @directorsOnly)", new { lead, directorsOnly }));
         Assert.IsFalse(await conn.ExecuteScalarAsync<bool>("SELECT mcm.can_edit_team_record(@lead, 'pep_record', @shared)", new { lead, shared }));
         Assert.IsTrue(await conn.ExecuteScalarAsync<bool>("SELECT mcm.can_edit_team_record(@director, 'pep_record', @shared)", new { director, shared }));
+    }
+
+    [TestMethod]
+    public async Task AMergeSettlesPeopleNamedTwiceOrOnTheirOwnRecord()
+    {
+        var (director, _, pep) = await DesignatedAsync();
+        var record = await AddRecordAsync(director, pep, "other", null);
+        var b = await TestData.CreatePersonAsync("Kit", Unique("Dup"));
+        var c = await TestData.CreatePersonAsync("Kit", Unique("Dup"));
+        await using (var host = HostFor(await SignInAsync(director)))
+        {
+            var cmd = host.GetDataPortal<PepRecordPersonCommand>();
+            _ = await cmd.PortalExecuteAsync(record, (Guid?)b, null, "witness");
+            _ = await cmd.PortalExecuteAsync(record, (Guid?)c, null, "witness");
+            // C is B: merged, B is on the record once.
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(b, c, "Synthetic: same person", (Guid?)null);
+            Assert.AreEqual(1, (await host.GetDataPortal<PepRecordEdit>().PortalFetchAsync(record)).People.Count);
+            // B is the PEP: merged into the PEP, they are no longer "someone else" on the PEP's record.
+            _ = await host.GetDataPortal<MergePeopleCommand>().PortalExecuteAsync(pep, b, "Synthetic: same person again", (Guid?)null);
+            Assert.AreEqual(0, (await host.GetDataPortal<PepRecordEdit>().PortalFetchAsync(record)).People.Count);
+
+            // A Director's history of the person shows the designation and the record.
+            var history = await host.GetDataPortal<RecordHistory>()
+                .PortalFetchAsync(HistoryKinds.Person, pep);
+            Assert.IsTrue(history.Any(h => h.What.Contains("PEP designation", StringComparison.Ordinal)));
+            Assert.IsTrue(history.Any(h => h.What.Contains("outside record", StringComparison.Ordinal)));
+        }
     }
 
     [TestMethod]

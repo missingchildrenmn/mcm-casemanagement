@@ -690,8 +690,9 @@ shared, PEP-14). `mcm.can_see_pep_record`: shared records for whoever may see th
 Directors-only ones for the Directors; `mcm.can_edit_pep_record`: Directors who may see the file.
 An allegation or a charge must have a legal status, and nothing else has one (PEP-4). Records are corrected, never deleted.
 Their documents are `document_link` rows with team kind `pep_record`, seen and added with the
-record. **pep_record_person** (built in 0032) rows are added and removed one at a time (each person or name once, never the PEP themself); a person
-record is named only to those who may see the person.
+record. **pep_record_person** (built in 0032) rows are added and removed one at a time (each person or name once, never the PEP themself; a merge, PER-6, settles anyone it would name twice or on their own record); a person
+record is named only to those who may see the person's client data. A Director's history of the
+person includes designations and the outside records they may see.
 
 **pep_note**: PEP, text, visibility (default Directors only), written by, written at (PEP-12).
 Documents not tied to any case link to the PEP through `document_link` with the same visibility

@@ -44,13 +44,51 @@ CREATE TABLE mcm.pep_record_person (
     created_by     uuid,
     updated_at     timestamptz NOT NULL,
     updated_by     uuid,
-    CONSTRAINT pep_record_person_who CHECK ((person_id IS NULL) <> (name IS NULL))
+    CONSTRAINT pep_record_person_who CHECK ((person_id IS NULL) <> (name IS NULL)),
+    -- Each person once on a record; checked at commit, so a merge (PER-6) can settle a person
+    -- who ends up on a record twice (mcm.pep_record_person_settle).
+    CONSTRAINT pep_record_person_once UNIQUE (pep_record_id, person_id) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX pep_record_person_record_idx ON mcm.pep_record_person (pep_record_id);
 CREATE INDEX pep_record_person_person_idx ON mcm.pep_record_person (person_id);
--- Each person or name once on a record.
-CREATE UNIQUE INDEX pep_record_person_once_idx ON mcm.pep_record_person (pep_record_id, person_id) WHERE person_id IS NOT NULL;
+-- Each name once on a record.
 CREATE UNIQUE INDEX pep_record_person_name_once_idx ON mcm.pep_record_person (pep_record_id, lower(btrim(name))) WHERE name IS NOT NULL;
+
+-- PER-6: a merge moves people involved to the kept record. One who is then on a record twice,
+-- or is the record's own PEP, is settled: the extra row goes (the change log keeps it).
+CREATE FUNCTION mcm.pep_record_person_settle()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM mcm.pep_record r WHERE r.id = NEW.pep_record_id AND r.person_id = NEW.person_id)
+       OR EXISTS (SELECT 1 FROM mcm.pep_record_person x
+                   WHERE x.pep_record_id = NEW.pep_record_id AND x.person_id = NEW.person_id AND x.id <> NEW.id) THEN
+        DELETE FROM mcm.pep_record_person WHERE id = NEW.id;
+    END IF;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER pep_record_person_settle
+    AFTER UPDATE OF person_id ON mcm.pep_record_person
+    FOR EACH ROW EXECUTE FUNCTION mcm.pep_record_person_settle();
+
+-- ...and a record moved to a person already named on it no longer names them as someone else.
+CREATE FUNCTION mcm.pep_record_settle()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    DELETE FROM mcm.pep_record_person x WHERE x.pep_record_id = NEW.id AND x.person_id = NEW.person_id;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER pep_record_settle
+    AFTER UPDATE OF person_id ON mcm.pep_record
+    FOR EACH ROW WHEN (NEW.person_id IS DISTINCT FROM OLD.person_id)
+    EXECUTE FUNCTION mcm.pep_record_settle();
 SELECT mcm.enable_standard_triggers('mcm.pep_record_person');
 
 -- PEP-6, PEP-14: shared records are read by whoever reads the file; Directors-only ones by the
