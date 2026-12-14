@@ -1,0 +1,43 @@
+@page "/me/trainings"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<TrainingRecordsEdit> TrainingPortal
+
+<PageTitle>My trainings · MCM Case Manager</PageTitle>
+
+<h1>My trainings and certifications</h1>
+<p class="text-muted">What MCM has on record for you. Directors keep these up to date; tell one if something is missing.</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else if (records is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <TrainingsTable Trainings="records.Trainings" />
+}
+
+@code {
+    private TrainingRecordsEdit? records;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            records = await TrainingPortal.PortalFetchAsync(Guid.Empty);
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, UiMessages.OpenFailed);
+        }
+        catch (Csla.Security.SecurityException)
+        {
+            error = UiMessages.NotAllowed;
+        }
+    }
+}

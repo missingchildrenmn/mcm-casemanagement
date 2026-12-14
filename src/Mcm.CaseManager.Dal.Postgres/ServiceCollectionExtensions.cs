@@ -34,6 +34,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITagDal, TagDal>();
         services.AddScoped<IAuditReportDal, AuditReportDal>();
         services.AddScoped<ITeamDal, TeamDal>();
+        services.AddScoped<ITrainingDal, TrainingDal>();
+        services.AddScoped<ISettingsDal, SettingsDal>();
         return services;
     }
 }

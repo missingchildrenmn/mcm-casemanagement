@@ -5,6 +5,7 @@
 @using Mcm.CaseManager.Business.Team
 @inject IDataPortal<PersonEdit> PersonPortal
 @inject IDataPortal<TeamDetailsEdit> TeamPortal
+@inject IDataPortal<TrainingRecordsEdit> TrainingPortal
 @inject IDataPortal<InquiryList> InquiryPortal
 @inject IDataPortal<ActivityList> ActivityPortal
 
@@ -154,6 +155,25 @@ else
         </section>
     }
 
+    @if (trainingsError is not null)
+    {
+        <div class="alert alert-warning mt-4">@trainingsError</div>
+    }
+    else if (trainings is not null)
+    {
+        @* TEAM-14: details for Directors and the person only. *@
+        <section class="mt-4 trainings-section">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Trainings and certifications</h2>
+                @if (isDirector && person.CanEdit)
+                {
+                    <a class="btn btn-outline-primary btn-sm" href="people/@person.Id/trainings">Change</a>
+                }
+            </div>
+            <TrainingsTable Trainings="trainings.Trainings" />
+        </section>
+    }
+
     @if (person.ClientDataVisible)
     {
     @* HOME-1: what MCM already has with this person, as caller or as the subject of a help request. *@
@@ -200,6 +220,8 @@ else
 
     private PersonEdit? person;
     private TeamDetailsEdit? team;
+    private TrainingRecordsEdit? trainings;
+    private string? trainingsError;
     private string? teamError;
     private bool isDirector;
     private InquiryList? inquiries;
@@ -211,6 +233,8 @@ else
     {
         person = null;
         team = null;
+        trainings = null;
+        trainingsError = null;
         teamError = null;
         inquiries = null;
         activities = null;
@@ -241,6 +265,22 @@ else
         catch (DataPortalException ex)
         {
             teamError = UiMessages.For(ex, "Their positions and skills couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
+        }
+        try
+        {
+            // Trainings belong to team members. Only Directors and the person themselves may
+            // see them; for anyone else the data layer says there is nothing to show, so a
+            // non-Director asks only in case this is their own record.
+            if (team?.IsTeamMember == true || !isDirector)
+                trainings = await TrainingPortal.PortalFetchAsync(Id);
+        }
+        catch (DataPortalException ex) when (ex.BusinessException is RecordNotFoundException)
+        {
+            trainings = null;
+        }
+        catch (DataPortalException ex)
+        {
+            trainingsError = UiMessages.For(ex, "Their trainings couldn't be loaded. Try again; if it keeps failing, tell the administrator.");
         }
         if (!person.ClientDataVisible)
             return;

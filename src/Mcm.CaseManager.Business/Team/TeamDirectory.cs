@@ -17,6 +17,7 @@ public partial class TeamMemberInfo : ReadOnlyBase<TeamMemberInfo>
     public partial string? Languages { get; private set; }
     public partial string? Skills { get; private set; }
     public partial string? Contacts { get; private set; }
+    public partial string? Trainings { get; private set; }
 
     [FetchChild]
     private void FetchChild(TeamMemberData data)
@@ -27,6 +28,7 @@ public partial class TeamMemberInfo : ReadOnlyBase<TeamMemberInfo>
         LoadProperty(LanguagesProperty, data.Languages);
         LoadProperty(SkillsProperty, data.Skills);
         LoadProperty(ContactsProperty, data.Contacts);
+        LoadProperty(TrainingsProperty, data.Trainings);
     }
 }
 
@@ -47,12 +49,14 @@ public partial class TeamDirectory : ReadOnlyListBase<TeamDirectory, TeamMemberI
     /// <param name="interpretersOnly">Only people who can interpret in that language.</param>
     /// <param name="skillId">A skill, or <see cref="Guid.Empty"/> for any.</param>
     /// <param name="name">Part of a name, or empty.</param>
+    /// <param name="trainingTypeId">A current training or certification, or <see cref="Guid.Empty"/> for any (TEAM-16).</param>
     [Fetch]
     private async Task Fetch(
         Guid languageId,
         bool interpretersOnly,
         Guid skillId,
         string name,
+        Guid trainingTypeId,
         [Inject] ITeamDal dal,
         [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions,
@@ -61,7 +65,8 @@ public partial class TeamDirectory : ReadOnlyListBase<TeamDirectory, TeamMemberI
         await using var session = await sessions.BeginAsync();
         var rows = await dal.ListDirectoryAsync(new TeamDirectoryCriteria(
             languageId == Guid.Empty ? null : languageId, interpretersOnly,
-            skillId == Guid.Empty ? null : skillId, string.IsNullOrWhiteSpace(name) ? null : name));
+            skillId == Guid.Empty ? null : skillId, string.IsNullOrWhiteSpace(name) ? null : name,
+            trainingTypeId == Guid.Empty ? null : trainingTypeId));
         using (LoadListMode)
         {
             foreach (var row in rows)
@@ -71,7 +76,7 @@ public partial class TeamDirectory : ReadOnlyListBase<TeamDirectory, TeamMemberI
         // Record IDs and filter IDs only: the name typed is not logged.
         await audit.WriteAccessAsync(new AccessLogEntry(
             AccessAction.Search, RecordType: "person", RecordIds: [.. rows.Select(r => r.PersonId)],
-            Detail: $"team directory: language {languageId}, interpreters {interpretersOnly}, skill {skillId}, name {(string.IsNullOrWhiteSpace(name) ? "none" : "given")}"));
+            Detail: $"team directory: language {languageId}, interpreters {interpretersOnly}, skill {skillId}, training {trainingTypeId}, name {(string.IsNullOrWhiteSpace(name) ? "none" : "given")}"));
         await session.CommitAsync();
     }
 }

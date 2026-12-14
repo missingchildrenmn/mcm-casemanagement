@@ -1,0 +1,204 @@
+@page "/reports/compliance"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Team
+@inject IDataPortal<ComplianceReport> ReportPortal
+@inject IDataPortal<TeamChoiceList> ChoicePortal
+@inject IJSRuntime JS
+
+<PageTitle>Training compliance · MCM Case Manager</PageTitle>
+
+<h1>Training compliance</h1>
+<p class="text-muted">
+    Everyone in a position that requires trainings or certifications, with each requirement's
+    standing. A person is in compliance when every requirement of every position they hold is
+    current or expiring soon. <a href="team/requirements">Change what each position requires</a>.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (positions is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <form class="row g-2 align-items-end mb-3 compliance-filters" @onsubmit="RunAsync">
+        <div class="col-md-3">
+            <label class="form-label" for="c-position">Position</label>
+            <select id="c-position" class="form-select" @bind="positionId">
+                <option value="@Guid.Empty">Any</option>
+                @foreach (var p in positions)
+                {
+                    <option value="@p.Id">@p.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label" for="c-status">Status</label>
+            <select id="c-status" class="form-select" @bind="status">
+                <option value="">Any</option>
+                @foreach (var s in TrainingStatus.All)
+                {
+                    <option value="@s">@TrainingText.Status(s)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label" for="c-compliance">Person</label>
+            <select id="c-compliance" class="form-select" @bind="compliance">
+                <option value="">In or out of compliance</option>
+                <option value="in">In compliance</option>
+                <option value="out">Out of compliance</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="c-name">Name</label>
+            <input id="c-name" class="form-control" @bind="name" maxlength="100" />
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
+            @if (canExport)
+            {
+                <button type="button" class="btn btn-outline-primary" disabled="@(busy || report is null)" @onclick="ExportAsync"
+                        title="Exports the report as shown">Export</button>
+            }
+        </div>
+    </form>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    else if (report is not null)
+    {
+        @if (report.Count == 0)
+        {
+            <p class="text-muted">Nothing matches.</p>
+        }
+        else
+        {
+            var people = report.Select(r => r.PersonId).Distinct().Count();
+            var outOf = report.Where(r => !r.PersonInCompliance).Select(r => r.PersonId).Distinct().Count();
+            <p>@people @(people == 1 ? "person" : "people"), @outOf out of compliance.</p>
+            <table class="table table-sm align-middle compliance-table">
+                <thead>
+                    <tr>
+                        <th>Person</th>
+                        <th>Position</th>
+                        <th>Training or certification</th>
+                        <th>Status</th>
+                        <th>Completed</th>
+                        <th>Expires</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in report)
+                    {
+                        <tr>
+                            <td>
+                                <a href="people/@r.PersonId">@r.PersonName</a>
+                                @if (!r.PersonInCompliance)
+                                {
+                                    <span class="badge text-bg-danger ms-1">Out of compliance</span>
+                                }
+                            </td>
+                            <td>@r.PositionName</td>
+                            <td>@r.TrainingName</td>
+                            <td><span class="badge @TrainingText.StatusClass(r.Status)">@TrainingText.Status(r.Status)</span></td>
+                            <td>@r.CompletedOn?.ToString("d")</td>
+                            <td>@r.ExpiresOn?.ToString("d")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private TeamChoiceList? positions;
+    private ComplianceReport? report;
+    private Guid positionId;
+    private string status = string.Empty;
+    private string compliance = string.Empty;
+    private string? name;
+    private bool busy;
+    private bool canExport;
+    private string? loadError;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationState is not null)
+            canExport = McmPermissions.Has((await AuthenticationState).User, McmPermissions.Export);
+        try
+        {
+            positions = await ChoicePortal.PortalFetchAsync(TeamChoiceKind.Positions);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await RunAsync();
+    }
+
+    /// <summary>The filters behind the report on screen, so an export matches it.</summary>
+    private (Guid Position, string Name, string Status, string Compliance) shown;
+
+    private Task<ComplianceReport> FetchAsync((Guid Position, string Name, string Status, string Compliance) f, bool forExport)
+        => ReportPortal.PortalFetchAsync(f.Position, f.Name, f.Status, f.Compliance, forExport);
+
+    private async Task RunAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var filters = (positionId, name?.Trim() ?? string.Empty, status, compliance);
+            report = await FetchAsync(filters, forExport: false);
+            shown = filters;
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The report couldn't be made. Try again; if it keeps failing, tell the administrator.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var exported = await FetchAsync(shown, forExport: true);
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
+            var file = $"training-compliance-{Mcm.CaseManager.Dal.McmTime.LocalDate(DateTimeOffset.UtcNow):yyyy-MM-dd}.csv";
+            await module.InvokeVoidAsync("saveText", file, "text/csv;charset=utf-8", "﻿" + exported.ToCsv());
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex, "The export didn't work. Try again; if it keeps failing, tell the administrator.");
+        }
+        catch (Csla.Security.SecurityException)
+        {
+            error = UiMessages.NotAllowed;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

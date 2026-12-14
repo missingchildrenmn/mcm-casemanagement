@@ -33,6 +33,14 @@ else
         }
         <NumberField Class="mb-3 lookup-order" Property="vm.GetPropertyInfo(() => m.SortOrder)" InvalidValue="-1"
                      Hint="Lower numbers come first; entries with the same number are listed by name." />
+        @if (m.HasTrainingFields)
+        {
+            <div class="row g-3">
+                <ChoiceField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.TrainingKind)" Items="LookupItemEdit.TrainingKinds" />
+                <NumberField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.ValidityMonths)"
+                             Hint="Sets the expiry date when a completion is recorded. Leave empty if it doesn't expire." />
+            </div>
+        }
         @if (m.HasTeamFlag)
         {
             <CheckField Class="mb-3" Property="vm.GetPropertyInfo(() => m.IsTeam)" />

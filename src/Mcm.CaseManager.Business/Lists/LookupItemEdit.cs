@@ -51,11 +51,25 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
 
     public bool HasTeamFlag => List == LookupLists.AffiliationTypes;
 
+    /// <summary>Trainings only: training or certification (TEAM-13).</summary>
+    [Display(Name = "Kind")]
+    public partial string? TrainingKind { get; set; }
+
+    /// <summary>Trainings only: how long it stays valid, which sets the expiry date by default.</summary>
+    [Display(Name = "Standard validity (months)")]
+    public partial int? ValidityMonths { get; set; }
+
+    public bool HasTrainingFields => List == LookupLists.TrainingTypes;
+
+    public static readonly IReadOnlyList<(string Value, string Label)> TrainingKinds =
+        [("training", "Training"), ("certification", "Certification")];
+
     protected override void AddBusinessRules()
     {
         base.AddBusinessRules();
         BusinessRules.AddRule(new Required(NameProperty) { MessageText = "A name is needed." });
         BusinessRules.AddRule(new MinValue<int>(SortOrderProperty, 0) { MessageText = "Use 0 or more." });
+        BusinessRules.AddRule(new ValidityRule(ValidityMonthsProperty));
     }
 
     [ObjectAuthorizationRules]
@@ -72,6 +86,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(ListProperty, LookupLists.Check(list));
         LoadProperty(SortOrderProperty, 100);
         LoadProperty(IsTeamProperty, list == LookupLists.AffiliationTypes);
+        LoadProperty(TrainingKindProperty, list == LookupLists.TrainingTypes ? "training" : null);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -89,6 +104,8 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(CodeProperty, data.Code);
         LoadProperty(VersionProperty, data.Version);
         LoadProperty(IsTeamProperty, data.IsTeam);
+        LoadProperty(TrainingKindProperty, data.TrainingKind);
+        LoadProperty(ValidityMonthsProperty, data.ValidityMonths);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -108,7 +125,25 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         ReadProperty(IdProperty), ReadProperty(NameProperty).Trim(),
         HasDefinition ? ListText.Clean(ReadProperty(DefinitionProperty)) : null,
         ReadProperty(SortOrderProperty), ReadProperty(RetiredProperty), null, ReadProperty(VersionProperty),
-        HasTeamFlag && ReadProperty(IsTeamProperty));
+        HasTeamFlag && ReadProperty(IsTeamProperty),
+        HasTrainingFields ? (ReadProperty(TrainingKindProperty) == "certification" ? "certification" : "training") : null,
+        HasTrainingFields ? ReadProperty(ValidityMonthsProperty) : null);
+
+    /// <summary>A validity period, when given, is 1 to 240 months.</summary>
+    private sealed class ValidityRule : BusinessRule
+    {
+        public ValidityRule(Csla.Core.IPropertyInfo primary)
+            : base(primary)
+        {
+            InputProperties.Add(primary);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[PrimaryProperty!] is int months && months is < 1 or > 240)
+                context.AddErrorResult("Use 1 to 240 months, or leave it empty.");
+        }
+    }
 }
 
 /// <summary>Display names for the lookup lists.</summary>
@@ -122,6 +157,7 @@ public static class ListText
         LookupLists.Languages => "Languages",
         LookupLists.AffiliationTypes => "Positions (affiliation types)",
         LookupLists.Skills => "Skills",
+        LookupLists.TrainingTypes => "Trainings and certifications",
         _ => list,
     };
 

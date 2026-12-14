@@ -338,6 +338,10 @@ public static class AuditText
         ["mcm.person_skill"] = "skill",
         ["mcm.affiliation_type"] = "position type",
         ["mcm.skill"] = "skill (list entry)",
+        ["mcm.person_training"] = "training",
+        ["mcm.training_type"] = "training (list entry)",
+        ["mcm.position_requirement"] = "position minimum",
+        ["mcm.setting"] = "setting",
     };
 
     public static string? Table(string? table)
@@ -373,6 +377,12 @@ public static class AuditText
         ["started_on"] = "From",
         ["ended_on"] = "To",
         ["is_team"] = "Team position",
+        ["training_type_id"] = "Training or certification",
+        ["completed_on"] = "Completed",
+        ["expires_on"] = "Expires",
+        ["certificate_number"] = "Certificate number",
+        ["issuer"] = "Issued by",
+        ["validity_months"] = "Standard validity (months)",
     };
 
     /// <summary>A column's name in words: "given_name" → "Given name".</summary>
