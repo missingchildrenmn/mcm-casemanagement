@@ -200,8 +200,11 @@ stays simple and a tab's details survive a change of type:
 - **inquiry_tip** (TIP-1 to TIP-10): when the caller got the information (date/time, an
   approximate flag, and free text such as "about three weeks ago"), where (free-text location),
   source protected (yes/no), verification status (unverified by default; corroborated,
-  verified, discounted, could not be verified), follow-up owner, case (the case it is attached
-  to, optional), attached by, attached at.
+  verified, discounted, could not be verified), follow-up owner. The cases it is attached to are
+  rows in `tip_case`.
+- **tip_case** (TIP-5, TIP-8, TIP-13): tip (inquiry), case, attached by, attached at. One row
+  per case; detaching deletes the row, and the change log keeps the history. A tip with no rows
+  is unattached.
 
 **intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
 to be provided), decision (accept, decline, refer), decision reason, recorded by. MCM's
@@ -301,12 +304,13 @@ task.
 
 Access to tips (TIP-5 to TIP-8, TIP-12): an inquiry of the tip type is visible to Directors
 always; to the intake team while `now() < inquiry.recorded_at + intake window` (a setting,
-default 48 hours); and after that, if `inquiry_tip.case` is empty, to every user with the case
-worker role, or if it is set, to the case's assigned case workers (case content). For a tip with
+default 48 hours); and after that, if it has no `tip_case` rows, to every user with the case worker
+role, or otherwise to the assigned case workers of any of its cases (case content). Case workers
+also have every intake team right, so they are included in the window. For a tip with
 `inquiry_tip.source_protected` set, the caller columns (caller name, caller phone, caller person)
 are returned only to Directors, the intake team within the window, and after it to case workers
-with an **edit** assignment on `inquiry_tip.case` (or every case worker while the tip has no
-case) (TIP-2); everyone else gets them
+with an **edit** assignment on any of the tip's cases (or every case worker while the tip has
+no case) (TIP-2); everyone else gets them
 as null with a "protected source" marker, and every query that goes from a person to their
 inquiries (caller history, person search, PEP shared file, professional contact report) leaves
 the tip out for them. The rule is a CSLA authorization rule on those properties backed by the
@@ -317,8 +321,9 @@ matching as person search; INQ-11 runs it automatically from an inquiry's "about
 with `tip_contact` set: the person's name, `person_organization` and work contact methods only,
 never the role, dates or notes of the participation; a case whose subject is a protected person
 returns only a "contact a Director" row with no number or names); that query is the only one that returns
-cases a user isn't assigned to. Moving or detaching a tip is an update to `inquiry_tip.case`, so the
-change log records it.
+cases a user isn't assigned to. Attaching and detaching are inserts and deletes on `tip_case`, so the change
+log records them. Inserting a second `tip_case` row for cases that aren't related adds the pair
+to the possible-connections review (TIP-13, LINK-3).
 
 **task**: title, owner, due at, priority, status, linked record (person, inquiry, case,
 referral or publicity), completed at, completed by, completion note. A task linked to a case is
@@ -498,8 +503,7 @@ Reports built on the two logs:
 - **Case access report** (AUD-9): access-log entries with the case's id, plus change-log
   entries for the case's rows and rows that belong to it (activities, attached tips, documents,
   tasks, participants, background findings, assignments), merged by time. The change log finds
-  a row's case from the row's own case column (`inquiry_tip.case` for a tip), so moved tips show
-  under both cases.
+  a row's case from the row's own case column (`tip_case.case` for a tip, so a tip shows under every case it was ever attached to).
 - **Sign-in history** (AUD-10): sign-in, sign-out and session-timeout entries, grouped by
   session id to show session length. `app_user.last_sign_in` is kept for quick display.
 
