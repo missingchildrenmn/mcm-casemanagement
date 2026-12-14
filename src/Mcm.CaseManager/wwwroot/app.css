@@ -1,0 +1,175 @@
+/*
+  MCM Case Manager styles. Colors are Missing Children Minnesota's palette, as used by KidsIdKit
+  (https://github.com/missingchildrenmn/KidsIdKit, docs/colors.md). No web fonts: system fonts only (SEC-6).
+*/
+:root {
+    --mcm-dark-teal-1: #084150;
+    --mcm-dark-teal-2: #245e6b;
+    --mcm-dark-teal-3: #437985;
+    --mcm-light-blue-1: #46b6bc;
+    --mcm-light-blue-2: #64c4ca;
+    --mcm-light-blue-4: #94d9da;
+    --mcm-orange-1: #df8319;
+    --mcm-orange-2: #e59c36;
+    --mcm-green-1: #31812e;
+    --mcm-black-1: #212121;
+    --mcm-black-3: #5e5e5e;
+    --mcm-yellow-1: #ede493;
+    --mcm-yellow-4: #f6efc5;
+
+    --bs-primary: var(--mcm-dark-teal-2);
+    --bs-link-color: var(--mcm-dark-teal-2);
+    --bs-link-hover-color: var(--mcm-dark-teal-1);
+    --bs-body-color: var(--mcm-black-1);
+}
+
+html, body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+a, .btn-link {
+    color: var(--mcm-dark-teal-2);
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--mcm-dark-teal-2);
+    --bs-btn-border-color: var(--mcm-dark-teal-2);
+    --bs-btn-hover-bg: var(--mcm-dark-teal-1);
+    --bs-btn-hover-border-color: var(--mcm-dark-teal-1);
+    --bs-btn-active-bg: var(--mcm-dark-teal-1);
+    --bs-btn-active-border-color: var(--mcm-dark-teal-1);
+    --bs-btn-disabled-bg: var(--mcm-dark-teal-3);
+    --bs-btn-disabled-border-color: var(--mcm-dark-teal-3);
+}
+
+.btn:focus-visible, .form-control:focus, .form-check-input:focus {
+    box-shadow: 0 0 0 0.15rem #fff, 0 0 0 0.3rem var(--mcm-light-blue-1);
+}
+
+.page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 1rem;
+    background: var(--mcm-dark-teal-1);
+    color: #fff;
+}
+
+.app-brand {
+    color: #fff;
+    font-weight: 600;
+    font-size: 1.15rem;
+    text-decoration: none;
+    margin-right: auto;
+}
+
+.app-brand:hover {
+    color: var(--mcm-light-blue-4);
+}
+
+.app-user {
+    font-size: 0.9rem;
+}
+
+.app-signout {
+    margin: 0;
+}
+
+.synthetic-banner {
+    background: var(--mcm-yellow-4);
+    border-bottom: 2px solid var(--mcm-orange-2);
+    color: var(--mcm-black-1);
+    padding: 0.4rem 1rem;
+    font-size: 0.9rem;
+}
+
+.app-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.4rem 0.75rem;
+    background: var(--mcm-dark-teal-2);
+}
+
+.app-nav-link {
+    color: #fff;
+    text-decoration: none;
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.3rem;
+}
+
+.app-nav-link:hover {
+    color: #fff;
+    background: var(--mcm-dark-teal-3);
+}
+
+.app-nav-link.active {
+    background: var(--mcm-light-blue-1);
+    color: var(--mcm-black-1);
+}
+
+.content {
+    flex: 1;
+    max-width: 72rem;
+    width: 100%;
+}
+
+h1 {
+    font-size: 1.6rem;
+    color: var(--mcm-dark-teal-1);
+    margin-bottom: 1rem;
+}
+
+h1:focus {
+    outline: none;
+}
+
+.dev-users {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 0.75rem;
+    max-width: 52rem;
+}
+
+.dev-user {
+    margin: 0;
+}
+
+.valid.modified:not([type=checkbox]) {
+    outline: 1px solid var(--mcm-green-1);
+}
+
+.invalid {
+    outline: 1px solid #b32121;
+}
+
+.validation-message {
+    color: #b32121;
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: var(--mcm-yellow-1);
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}

@@ -2,9 +2,10 @@
 
 A case management system for Missing Children Minnesota (MCM): people, inquiries, intakes,
 cases, activities, referrals, tips, documents and follow-up tasks, for a small all-volunteer
-team. No AI features, hosted outside Microsoft 365, with Microsoft 365 sign-in.
+team. No AI features. Hosted on a Kubernetes cluster with PostgreSQL; people sign in with a
+Microsoft, Google or Apple account, and roles come from the app's own database.
 
-**Status:** planning; proof of concept next.
+**Status:** stage 1 (solution skeleton) of the proof of concept; see [docs/plan.md](docs/plan.md) section 5.
 
 | Document | Contents |
 |---|---|
@@ -15,3 +16,32 @@ team. No AI features, hosted outside Microsoft 365, with Microsoft 365 sign-in.
 
 **No real client data** goes into this repository, its issues, its test fixtures, or any AI
 tool. Development and the pilot use synthetic records only.
+
+
+## Local development
+
+Needs the .NET 10 SDK and Docker. Everything below uses synthetic data only.
+
+```bash
+# PostgreSQL 18 on localhost:5433, with the database roles from deploy/db/bootstrap.sql
+docker compose -f deploy/compose/docker-compose.yml up -d db
+
+# Run the app (applies migrations at startup); http://localhost:5037
+dotnet run --project src/Mcm.CaseManager
+
+# Fill an empty development database with synthetic users and cases
+dotnet run --project src/Mcm.CaseManager.SyntheticData -- \
+  "Host=localhost;Port=5433;Database=mcm;Username=mcm_app;Password=dev-app"
+
+# Build and test (the tests start their own PostgreSQL container)
+dotnet build Mcm.CaseManager.slnx
+dotnet test Mcm.CaseManager.slnx
+```
+
+Or run the database and the app's container image together:
+`docker compose -f deploy/compose/docker-compose.yml up -d --build` (app on http://localhost:8080).
+`docker compose -f deploy/compose/docker-compose.yml down -v` removes the stack and its data.
+
+The development sign-in page lists the synthetic users; it works only when `DevSignIn:Enabled`
+is true and the database is marked `development` or `test`. The passwords in
+`deploy/compose` and `appsettings.Development.json` are for local containers only.

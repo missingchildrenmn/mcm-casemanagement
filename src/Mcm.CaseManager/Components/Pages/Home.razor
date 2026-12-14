@@ -1,0 +1,62 @@
+﻿@page "/"
+@using Csla.Rules
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<CaseSummaryList> CasePortal
+@inject ApplicationContext ApplicationContext
+
+<PageTitle>My cases · MCM Case Manager</PageTitle>
+
+<h1>My cases</h1>
+
+@if (!canSeeCases)
+{
+    <p>Your role doesn't include working with cases.</p>
+}
+else if (cases is null)
+{
+    <p>Loading…</p>
+}
+else if (cases.Count == 0)
+{
+    <p>No cases are assigned to you.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Case</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Opened</th>
+                    <th scope="col">Lead</th>
+                    <th scope="col">Access</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in cases)
+                {
+                    <tr>
+                        <td class="fw-semibold text-nowrap">@item.Number</td>
+                        <td>@item.Status</td>
+                        <td class="text-nowrap">@McmTime.FormatDate(item.OpenedAt)</td>
+                        <td>@(item.LeadDisplayName ?? "—")</td>
+                        <td>@(item.CanEdit ? "edit" : "read only")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private CaseSummaryList? cases;
+    private bool canSeeCases;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canSeeCases = BusinessRules.HasPermission(ApplicationContext, AuthorizationActions.GetObject, typeof(CaseSummaryList));
+        if (canSeeCases)
+            cases = await CasePortal.PortalFetchAsync();
+    }
+}

@@ -1,0 +1,6 @@
+﻿<nav class="app-nav" aria-label="Main">
+    <NavLink class="app-nav-link" href="" Match="NavLinkMatch.All">My cases</NavLink>
+    <AuthorizeView Roles="@($"{McmRoles.Administrator},{McmRoles.Director}")">
+        <NavLink class="app-nav-link" href="admin/audit-check">Audit check</NavLink>
+    </AuthorizeView>
+</nav>

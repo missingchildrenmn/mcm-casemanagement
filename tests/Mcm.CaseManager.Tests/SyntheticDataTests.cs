@@ -1,0 +1,56 @@
+using Dapper;
+using Mcm.CaseManager.Dal.Postgres;
+using Mcm.CaseManager.SyntheticData;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+
+namespace Mcm.CaseManager.Tests;
+
+/// <summary>AI-4: synthetic data only, and never into a production database.</summary>
+[TestClass]
+public sealed class SyntheticDataTests
+{
+    [TestMethod]
+    [DataRow("production")]
+    [DataRow("pilot")]
+    [DataRow("")]
+    public async Task TheGeneratorRefusesDatabasesNotMarkedDevelopmentOrTest(string environment)
+    {
+        // The session setting stands in for a database marked differently by the bootstrap.
+        var connectionString = new NpgsqlConnectionStringBuilder(TestDatabase.AppConnectionString)
+        {
+            Options = $"-c mcm.environment={(environment.Length == 0 ? "''" : environment)}",
+        }.ConnectionString;
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new SyntheticDataGenerator(dataSource).RunAsync());
+        Assert.Contains("Refusing", ex.Message);
+    }
+
+    [TestMethod]
+    public async Task TheGeneratorFillsAnEmptyTestDatabaseOnce()
+    {
+        var database = "mcm_gen_" + Guid.NewGuid().ToString("N")[..8];
+        await TestDatabase.BootstrapAsync(TestDatabase.AdminConnectionString, database, "test", createRoles: false);
+        await new MigrationRunner(TestDatabase.ConnectionStringFor(database, "mcm_owner", TestDatabase.OwnerPassword),
+            NullLogger<MigrationRunner>.Instance).RunAsync();
+
+        await using var dataSource = NpgsqlDataSource.Create(
+            TestDatabase.ConnectionStringFor(database, "mcm_app", TestDatabase.AppPassword));
+        var generator = new SyntheticDataGenerator(dataSource);
+
+        var first = await generator.RunAsync();
+        var second = await generator.RunAsync();
+
+        Assert.AreEqual(7, first.Users);
+        Assert.AreEqual(12, first.Cases);
+        Assert.AreEqual(0, second.Users);
+
+        await using var connection = await dataSource.OpenConnectionAsync();
+        var leads = await connection.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM mcm.case_assignment WHERE is_lead AND ended_at IS NULL");
+        Assert.AreEqual(12L, leads);
+        var numbers = (await connection.QueryAsync<string>("SELECT number FROM mcm.case_file")).ToList();
+        Assert.IsTrue(numbers.All(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d{2}-\d{4}-\d{2}$")), string.Join(", ", numbers));
+    }
+}

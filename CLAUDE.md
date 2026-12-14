@@ -56,6 +56,20 @@ operations are `partial` (CSLA0024); use operation attributes (`[Fetch]`, `[Fetc
 for non-nullable types, loading every not-null child on every create/fetch path (CSLA0033); use
 `[DataPortalExtensions]` for typed data portal calls.
 
+## Build, test and code conventions
+
+- `dotnet build Mcm.CaseManager.slnx` (warnings are errors) and `dotnet test Mcm.CaseManager.slnx`
+  (needs Docker: the tests start PostgreSQL 18 with Testcontainers). Local setup is in `README.md`.
+- Schema changes are a new numbered file in `src/Mcm.CaseManager.Dal.Postgres/Migrations/`;
+  never edit an applied migration (startup refuses a changed checksum). Every new `mcm` table
+  ends with `SELECT mcm.enable_standard_triggers('mcm.<table>');` (change log, no-truncate,
+  row stamps); `MigrationTests` fails otherwise.
+- Data access goes through `DbSessionFactory.BeginAsync` so `app.user_id` and `app.request_id`
+  are set; nested calls join the ambient session. Case visibility comes from
+  `mcm.can_see_case` / `mcm.can_edit_case` in SQL, never from the principal's claims alone.
+- Times are stored in UTC; show dates and build case and inquiry numbers with `McmTime`
+  (America/Chicago).
+
 ## Workflow
 
 - Every change is a branch and a pull request, built in a git worktree (`../mcm-casemanagement-wt/`).

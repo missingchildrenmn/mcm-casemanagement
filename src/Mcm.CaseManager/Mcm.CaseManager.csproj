@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UserSecretsId>mcm-casemanager-dev</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mcm.CaseManager.Business\Mcm.CaseManager.Business.csproj" />
+    <ProjectReference Include="..\Mcm.CaseManager.Dal.Postgres\Mcm.CaseManager.Dal.Postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Csla.AspNetCore" />
+    <PackageReference Include="Csla.Blazor" />
+  </ItemGroup>
+
+</Project>

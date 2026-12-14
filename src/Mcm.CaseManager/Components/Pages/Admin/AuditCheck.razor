@@ -1,0 +1,61 @@
+@page "/admin/audit-check"
+@attribute [Authorize(Roles = $"{McmRoles.Administrator},{McmRoles.Director}")]
+@using Mcm.CaseManager.Business.Audit
+@inject IDataPortal<AuditChainCheck> CheckPortal
+
+<PageTitle>Audit check · MCM Case Manager</PageTitle>
+
+<h1>Audit check</h1>
+
+<p>
+    Checks that nothing in the change log or the access log has been altered or removed
+    (each entry is chained to the one before it by a hash).
+</p>
+
+<button class="btn btn-primary" @onclick="RunAsync" disabled="@running">Check the audit logs</button>
+
+@if (result is not null)
+{
+    <div class="mt-3">
+        @if (result.IsIntact)
+        {
+            <p class="alert alert-success">
+                Both logs are intact: @result.ChangeEntriesChecked change entries and
+                @result.AccessEntriesChecked access entries checked.
+            </p>
+        }
+        else
+        {
+            <div class="alert alert-danger">
+                <p class="fw-semibold">The audit logs have been altered.</p>
+                @if (result.ChangeFirstBrokenId is not null)
+                {
+                    <p>Change log, entry @result.ChangeFirstBrokenId: @result.ChangeProblem</p>
+                }
+                @if (result.AccessFirstBrokenId is not null)
+                {
+                    <p>Access log, entry @result.AccessFirstBrokenId: @result.AccessProblem</p>
+                }
+                <p class="mb-0">Tell the Director and the administrator. Don't change anything else until it's been looked into.</p>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private AuditChainCheck? result;
+    private bool running;
+
+    private async Task RunAsync()
+    {
+        running = true;
+        try
+        {
+            result = await CheckPortal.PortalExecuteAsync();
+        }
+        finally
+        {
+            running = false;
+        }
+    }
+}
