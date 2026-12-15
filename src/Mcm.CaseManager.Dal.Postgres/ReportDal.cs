@@ -14,7 +14,9 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
     // Tables over a lookup list (inquiry and activity types, categories) and fixed lists (decisions,
     // referral statuses, task timeliness) list every current value, 0 included, and a retired one
     // only when it has a count; the others (channels, age groups, agencies, languages) list only
-    // values that have a count.
+    // values that have a count. RET-9: cases reduced to statistics count with live records, by the
+    // month things happened (a month counts when it starts within the period, or the period starts
+    // within it).
     private const string StatisticsSql = $"""
         WITH case_age AS (
             SELECT c.id,
@@ -30,18 +32,34 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
              -- Only cases opened or closed in the period are counted by age.
              WHERE (c.opened_at {Local} OR (c.closed_at {Local}
              GROUP BY c.id
+        ),
+        sc AS (
+            SELECT n.kind, n.key, sum(n.n)::int AS n
+              FROM mcm.case_statistic_count n
+             WHERE n.month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT n.from_paper)
+             GROUP BY n.kind, n.key
+        ),
+        so AS (
+            SELECT s.* FROM mcm.case_statistic s WHERE s.opened_month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT s.back_entered)
+        ),
+        sz AS (
+            SELECT s.* FROM mcm.case_statistic s WHERE s.closed_month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT s.closed_from_paper)
         )
-        SELECT 'inquiries_type' AS "Table", t.name AS "Row", NULL AS "Column", t.sort_order AS "Sort", count(i.id)::int AS "Count"
+        SELECT 'inquiries_type' AS "Table", t.name AS "Row", NULL AS "Column", t.sort_order AS "Sort",
+               (count(i.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'inquiry_type' AND sc.key = t.id::text), 0))::int AS "Count"
           FROM mcm.inquiry_type t
           LEFT JOIN mcm.inquiry i ON i.type_id = t.id AND (i.received_at {Local} AND (@withPaper OR NOT i.back_entered)
-         GROUP BY t.id HAVING NOT t.retired OR count(i.id) > 0
+         GROUP BY t.id HAVING NOT t.retired OR count(i.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'inquiry_type' AND sc.key = t.id::text), 0) > 0
         UNION ALL
-        SELECT 'inquiries_channel', coalesce(i.channel, 'not_recorded'), NULL,
-               coalesce(array_position(ARRAY['phone', 'email', 'web', 'in_person', 'other'], i.channel), 6), count(*)::int
-          FROM mcm.inquiry i WHERE (i.received_at {Local} AND (@withPaper OR NOT i.back_entered)
-         GROUP BY i.channel
+        SELECT 'inquiries_channel', x.channel, NULL,
+               coalesce(array_position(ARRAY['phone', 'email', 'web', 'in_person', 'other'], x.channel), 6), sum(x.n)::int
+          FROM (SELECT coalesce(i.channel, 'not_recorded') AS channel, 1 AS n
+                  FROM mcm.inquiry i WHERE (i.received_at {Local} AND (@withPaper OR NOT i.back_entered)
+                UNION ALL
+                SELECT sc.key, sc.n FROM sc WHERE sc.kind = 'inquiry_channel') x
+         GROUP BY x.channel
         UNION ALL
-        SELECT 'intake_decisions', d.decision, NULL, d.ord, count(x.id)::int
+        SELECT 'intake_decisions', d.decision, NULL, d.ord, (count(x.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'intake_decision' AND sc.key = d.decision), 0))::int
           FROM (VALUES ('accept', 1), ('decline', 2), ('refer', 3)) d (decision, ord)
           LEFT JOIN mcm.intake x ON x.decision = d.decision AND (x.assessed_at {Local}
                 -- An intake goes with the case it opened (a live case opened from a paper inquiry is live
@@ -50,46 +68,57 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
                                             ELSE mcm.from_paper(NULL, x.inquiry_id, (x.assessed_at AT TIME ZONE 'America/Chicago')::date) END)
          GROUP BY d.decision, d.ord
         UNION ALL
-        SELECT 'cases_opened_category', k.name, NULL, k.sort_order, count(c.id)::int
+        SELECT 'cases_opened_category', k.name, NULL, k.sort_order,
+               (count(c.id) + (SELECT count(*) FROM so WHERE so.opening_category_id = k.id))::int
           FROM mcm.case_category k
           LEFT JOIN mcm.case_file c ON c.opening_category_id = k.id AND (c.opened_at {Local} AND (@withPaper OR NOT c.back_entered)
-         GROUP BY k.id HAVING NOT k.retired OR count(c.id) > 0
+         GROUP BY k.id HAVING NOT k.retired OR count(c.id) + (SELECT count(*) FROM so WHERE so.opening_category_id = k.id) > 0
         UNION ALL
-        SELECT 'cases_opened_age', a.age, NULL, 0, count(*)::int
-          FROM mcm.case_file c JOIN case_age a ON a.id = c.id
-         WHERE (c.opened_at {Local} AND (@withPaper OR NOT c.back_entered)
-         GROUP BY a.age
+        SELECT 'cases_opened_age', x.age, NULL, 0, count(*)::int
+          FROM (SELECT a.age FROM mcm.case_file c JOIN case_age a ON a.id = c.id
+                 WHERE (c.opened_at {Local} AND (@withPaper OR NOT c.back_entered)
+                UNION ALL
+                SELECT so.age_group FROM so) x
+         GROUP BY x.age
         UNION ALL
-        SELECT 'cases_closed_category', k.name, NULL, k.sort_order, count(c.id)::int
+        SELECT 'cases_closed_category', k.name, NULL, k.sort_order,
+               (count(c.id) + (SELECT count(*) FROM sz WHERE sz.closing_category_id = k.id))::int
           FROM mcm.case_category k
           LEFT JOIN mcm.case_file c ON c.closing_category_id = k.id AND c.status = 'closed' AND (c.closed_at {Local}
                 AND (@withPaper OR NOT mcm.from_paper(c.id, NULL, (c.closed_at AT TIME ZONE 'America/Chicago')::date))
-         GROUP BY k.id HAVING NOT k.retired OR count(c.id) > 0
+         GROUP BY k.id HAVING NOT k.retired OR count(c.id) + (SELECT count(*) FROM sz WHERE sz.closing_category_id = k.id) > 0
         UNION ALL
-        SELECT 'cases_closed_age', a.age, NULL, 0, count(*)::int
-          FROM mcm.case_file c JOIN case_age a ON a.id = c.id
-         WHERE c.status = 'closed' AND (c.closed_at {Local} AND (@withPaper OR NOT mcm.from_paper(c.id, NULL, (c.closed_at AT TIME ZONE 'America/Chicago')::date))
-         GROUP BY a.age
+        SELECT 'cases_closed_age', x.age, NULL, 0, count(*)::int
+          FROM (SELECT a.age FROM mcm.case_file c JOIN case_age a ON a.id = c.id
+                 WHERE c.status = 'closed' AND (c.closed_at {Local} AND (@withPaper OR NOT mcm.from_paper(c.id, NULL, (c.closed_at AT TIME ZONE 'America/Chicago')::date))
+                UNION ALL
+                SELECT sz.age_group FROM sz) x
+         GROUP BY x.age
         UNION ALL
         SELECT 'opening_vs_closing', o.name, z.name, o.sort_order * 1000 + z.sort_order, count(*)::int
-          FROM mcm.case_file c
-          JOIN mcm.case_category o ON o.id = c.opening_category_id
-          JOIN mcm.case_category z ON z.id = c.closing_category_id
-         WHERE c.status = 'closed' AND (c.closed_at {Local} AND (@withPaper OR NOT mcm.from_paper(c.id, NULL, (c.closed_at AT TIME ZONE 'America/Chicago')::date))
+          FROM (SELECT c.opening_category_id, c.closing_category_id FROM mcm.case_file c
+                 WHERE c.status = 'closed' AND (c.closed_at {Local} AND (@withPaper OR NOT mcm.from_paper(c.id, NULL, (c.closed_at AT TIME ZONE 'America/Chicago')::date))
+                UNION ALL
+                SELECT sz.opening_category_id, sz.closing_category_id FROM sz) x
+          JOIN mcm.case_category o ON o.id = x.opening_category_id
+          JOIN mcm.case_category z ON z.id = x.closing_category_id
          GROUP BY o.name, o.sort_order, z.name, z.sort_order
         UNION ALL
-        SELECT 'activities_type', t.name, NULL, t.sort_order, count(a.id)::int
+        SELECT 'activities_type', t.name, NULL, t.sort_order, (count(a.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'activity_type' AND sc.key = t.id::text), 0))::int
           FROM mcm.activity_type t
           LEFT JOIN mcm.activity a ON a.type_id = t.id AND (a.occurred_at {Local}
                 AND (@withPaper OR NOT mcm.from_paper(a.case_id, a.inquiry_id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date))
-         GROUP BY t.id HAVING NOT t.retired OR count(a.id) > 0
+         GROUP BY t.id HAVING NOT t.retired OR count(a.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'activity_type' AND sc.key = t.id::text), 0) > 0
         UNION ALL
-        SELECT 'referrals_agency', g.name, NULL, 0, count(*)::int
-          FROM mcm.referral r JOIN mcm.organization g ON g.id = r.organization_id
-         WHERE r.referred_on BETWEEN @from::date AND @to::date AND (@withPaper OR NOT mcm.from_paper(r.case_id, r.inquiry_id, r.referred_on))
+        SELECT 'referrals_agency', g.name, NULL, 0, sum(x.n)::int
+          FROM (SELECT r.organization_id, 1 AS n FROM mcm.referral r
+                 WHERE r.referred_on BETWEEN @from::date AND @to::date AND (@withPaper OR NOT mcm.from_paper(r.case_id, r.inquiry_id, r.referred_on))
+                UNION ALL
+                SELECT sc.key::uuid, sc.n FROM sc WHERE sc.kind = 'referral_agency') x
+          JOIN mcm.organization g ON g.id = x.organization_id
          GROUP BY g.id, g.name
         UNION ALL
-        SELECT 'referrals_status', s.status, NULL, s.ord, count(r.id)::int
+        SELECT 'referrals_status', s.status, NULL, s.ord, (count(r.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'referral_status' AND sc.key = s.status), 0))::int
           FROM (VALUES ('sent', 1), ('accepted', 2), ('declined', 3), ('completed', 4)) s (status, ord)
           LEFT JOIN mcm.referral r ON r.status = s.status AND r.referred_on BETWEEN @from::date AND @to::date
                 AND (@withPaper OR NOT mcm.from_paper(r.case_id, r.inquiry_id, r.referred_on))
@@ -98,13 +127,19 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         -- Tips (RPT-1) aren't a table of their own: received tips are the tip row of inquiries_type,
         -- and tips passed on the passed_to_agency row of activities_type. Repeating a row in a second
         -- table would show a count the first table withholds (RPT-5).
-        SELECT 'interpreters_language', l.name, NULL, l.sort_order, count(*)::int
-          FROM mcm.activity a JOIN mcm.language l ON l.id = a.interpreter_language_id
-         WHERE (a.occurred_at {Local} AND (@withPaper OR NOT mcm.from_paper(a.case_id, a.inquiry_id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date))
+        SELECT 'interpreters_language', l.name, NULL, l.sort_order, sum(x.n)::int
+          FROM (SELECT a.interpreter_language_id AS language_id, 1 AS n FROM mcm.activity a
+                 WHERE a.interpreter_language_id IS NOT NULL AND (a.occurred_at {Local}
+                   AND (@withPaper OR NOT mcm.from_paper(a.case_id, a.inquiry_id, (a.occurred_at AT TIME ZONE 'America/Chicago')::date))
+                UNION ALL
+                SELECT sc.key::uuid, sc.n FROM sc WHERE sc.kind = 'interpreter_language') x
+          JOIN mcm.language l ON l.id = x.language_id
          GROUP BY l.id, l.name, l.sort_order
         UNION ALL
         -- RPT-2: tasks with a due date done in the period, on time or late; and those overdue now.
-        SELECT 'task_timeliness', w.label, NULL, w.ord, count(t.id)::int
+        SELECT 'task_timeliness', w.label, NULL, w.ord,
+               (count(t.id) + CASE w.label WHEN 'on_time' THEN coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'task_on_time' AND sc.key = 'task'), 0)
+                                           WHEN 'late' THEN coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'task_late' AND sc.key = 'task'), 0) ELSE 0 END)::int
           FROM (VALUES ('on_time', 1), ('late', 2), ('overdue', 3)) w (label, ord)
           LEFT JOIN mcm.task t ON t.due_on IS NOT NULL AND CASE w.label
                    WHEN 'on_time' THEN t.status = 'done' AND (t.completed_at {Local} AND (t.completed_at AT TIME ZONE 'America/Chicago')::date <= t.due_on
@@ -141,6 +176,18 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
                AND (@withPaper OR NOT c.back_entered OR (
                     (c.created_at AT TIME ZONE 'America/Chicago')::date <= @to::date
                     AND (c.closed_at IS NULL OR (c.closed_at AT TIME ZONE 'America/Chicago')::date >= greatest(@from::date, (c.created_at AT TIME ZONE 'America/Chicago')::date))))
+            UNION
+            -- RET-9: cases reduced to statistics, by month. Without paper records, a back-entered one
+            -- counts any time only if it closed in the app (it was open there).
+            SELECT s.id, unnest(s.closure_tag_ids)
+              FROM mcm.case_statistic s
+             WHERE @mode = 'closure' AND (@withPaper OR NOT s.closed_from_paper)
+               AND s.closed_month BETWEEN date_trunc('month', @from::date)::date AND @to::date
+            UNION
+            SELECT s.id, unnest(s.tag_ids)
+              FROM mcm.case_statistic s
+             WHERE @mode = 'any' AND (@withPaper OR NOT s.closed_from_paper)
+               AND s.opened_month <= @to::date AND s.closed_month >= date_trunc('month', @from::date)::date
         ),
         counts AS (
             SELECT up.ancestor_id AS tag_id, count(DISTINCT tagged.case_id)::int AS n
