@@ -7,6 +7,7 @@ runs:
   restore every quarter, rotate secrets, certificates, move to another host.
 - [Kubernetes (Helm)](kubernetes.md): the same, for a cluster with CloudNativePG (lhotkalake
   for the POC).
+- [Azure](azure.md): the same, on Azure Container Apps and Azure Database for PostgreSQL.
 - [Sign-in providers](sign-in-providers.md): registering the app with Microsoft, Google and
   Apple, the settings, and rotating their secrets.
 - [Reminder emails](mail.md): sending from MCM's Microsoft 365 (OAuth) or another provider, and
@@ -20,7 +21,6 @@ runs:
 Still to come, with the stages that build what they describe:
 
 - Respond to a suspected breach.
-- Azure deployment.
 
 Rules for every runbook: never copy production data to a laptop or a test system that is not
 deleted afterwards; logs hold record IDs only and can be shared with a helper; keep every
