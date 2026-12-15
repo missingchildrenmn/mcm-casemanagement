@@ -181,6 +181,18 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
                 "INSERT INTO mcm.case_assignment (case_id, user_id, access, is_lead) VALUES (@caseId, @lead, 'edit', true)",
                 new { caseId, lead }, tx, cancellationToken: ct));
             assignments++;
+            // The standard opening tasks the first case worker gets (CASE-10); done on closed cases.
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO mcm.task (title, notes, owner_user_id, due_on, priority, status, case_id, template_id,
+                                      created_by_user, completed_at, completed_by)
+                SELECT t.name, t.definition, @lead, (@opened AT TIME ZONE 'America/Chicago')::date + t.due_days, t.priority,
+                       CASE WHEN @closed::timestamptz IS NULL THEN 'open' ELSE 'done' END, @caseId, t.id,
+                       @lead, @closed::timestamptz, CASE WHEN @closed::timestamptz IS NOT NULL THEN @lead END
+                  FROM mcm.case_task_template t
+                 WHERE t.event = 'opened' AND NOT t.retired
+                """,
+                new { caseId, lead, opened, closed }, tx, cancellationToken: ct));
             if (i % 3 == 0)
             {
                 await connection.ExecuteAsync(new CommandDefinition(
