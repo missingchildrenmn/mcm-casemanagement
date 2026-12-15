@@ -83,7 +83,11 @@ az postgres flexible-server parameter set -g $RG -s $PG -n azure.extensions --va
 Burstable B1ms (1 vCPU, 2 GiB) is enough for 1–10 users. `--backup-retention 35` is the most
 Azure keeps for point-in-time restore; the vault (step 8) covers the rest of the 90 days.
 **`--geo-redundant-backup` can only be chosen now**, when the server is made: it keeps the
-backups in a second region too, so losing a region doesn't lose them (REL-1).
+backups in a second region too, so losing a region doesn't lose them. Within the region, at
+most a few minutes of changes are at risk (REL-1 allows 15). If the **whole region** is lost,
+the copy in the other region can be up to about an hour behind (Azure's figure for geo-restore):
+a gap against REL-1 that MCM accepts or closes with a read replica in the second region (more
+cost). Note the decision in the go-live checklist.
 
 **Network access.** The simplest setup lets services running in Azure reach the server, with
 TLS required and strong passwords:
@@ -212,7 +216,8 @@ changes at risk (REL-1). For 90 days, add an Azure Backup vault with long-term r
 
 1. Portal: **Backup vaults** > Create, in `$RG`, with **geo-redundant** storage.
 2. In the vault: **Backup** > datasource type *Azure Database for PostgreSQL flexible servers*,
-   pick `$PG`, and a policy: **weekly, retained 13 weeks**. Not longer: backups older than the
+   pick `$PG`, and a policy: **weekly, retained 90 days** (or 12 weeks, if the portal only
+   offers weeks). Not longer: backups older than the
    retention period must be gone (REL-4), so records destroyed under a retention policy don't
    live on in them.
 3. Give the vault's identity the roles the portal asks for on the server (*PostgreSQL Flexible
@@ -227,10 +232,19 @@ side. Stop the old revision first, then start the new one (users lose their open
 few minutes: upgrade outside working hours):
 
 ```sh
-VERSION=<new version>
+VERSION=<new version tag>
+git fetch --tags && git checkout $VERSION          # build exactly that version
 az acr build -r $ACR -t mcm-casemanager:$VERSION .
 OLD=$(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
-az containerapp revision deactivate -g $RG -n $APP --revision $OLD
+az containerapp revision deactivate -g $RG -n $APP --revision $OLD \
+  && az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv
+```
+
+**Stop here** unless the last command printed nothing (no active revision). If Azure refused to
+deactivate it, don't go on: the new version would start while the old one still runs. Ask for
+help instead. Otherwise:
+
+```sh
 az containerapp update -g $RG -n $APP --container-name app --image $ACR.azurecr.io/mcm-casemanager:$VERSION
 az containerapp revision list -g $RG -n $APP -o table        # the new one active and healthy
 curl -s https://$DOMAIN/readyz
@@ -290,11 +304,14 @@ and load it:
 2. Make a new server and its firewall rules as in steps 1 and 1's network access (with the
    `azure.extensions` parameter), as `NEW`.
 3. Make the roles and an empty `mcm` database, **without** the rest of the bootstrap (the dump
-   holds the schema, the environment table and the data):
+   holds the schema, the environment table and the data). The passwords are the ones in MCM's
+   password manager (a new session doesn't have them):
 
    ```sh
+   read -rs PG_ADMIN_PASSWORD; read -rs OWNER_PASSWORD; read -rs APP_PASSWORD
    PGPASSWORD="$PG_ADMIN_PASSWORD" psql "host=$NEW.postgres.database.azure.com dbname=postgres user=mcmadmin sslmode=require" \
      -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" <<'SQL'
+   \set ON_ERROR_STOP on
    CREATE ROLE mcm_audit NOLOGIN;
    CREATE ROLE mcm_owner LOGIN PASSWORD :'owner_password';
    CREATE ROLE mcm_app LOGIN PASSWORD :'app_password';
@@ -312,12 +329,18 @@ and load it:
 
    (Check these lines against `deploy/db/bootstrap-managed.sql`, which is the source: copy any
    role or grant it has that this list lacks, but not its environment table.)
-4. Load the dump as `mcm_owner`, so everything is owned as before:
+4. Load the dump as `mcm_owner`, keeping each object's owner (the audit schema and its
+   functions belong to `mcm_audit`, which `mcm_owner` is a member of):
 
    ```sh
-   PGPASSWORD="$OWNER_PASSWORD" pg_restore --no-owner --role=mcm_owner --exit-on-error \
+   PGPASSWORD="$OWNER_PASSWORD" pg_restore --role=mcm_owner --exit-on-error \
      -d "host=$NEW.postgres.database.azure.com dbname=mcm user=mcm_owner sslmode=require" <dump file>
+   PGPASSWORD="$OWNER_PASSWORD" psql "host=$NEW.postgres.database.azure.com dbname=mcm user=mcm_owner sslmode=require" \
+     -c '\dn' -c "SELECT problem FROM audit.verify_chain('change')" -c "SELECT problem FROM audit.verify_chain('access')"
    ```
+
+   `\dn` must show `audit` owned by `mcm_audit` and `mcm` by `mcm_owner`, and both chain
+   checks an empty problem.
 
 5. Point the app at it and finish as for a point-in-time restore above.
 
@@ -326,11 +349,41 @@ a day).
 
 ## Test a restore (every quarter)
 
-Restore to a new server (`NEW=$PG-test`) as above, and point a second, temporary container
-app at it (never the real one): create it as in step 4 with `APP=mcm-test` and the new
-connection strings. Sign in on its own address, open a few records, run **Audit check**, then
-delete both (`az containerapp delete`, `az postgres flexible-server delete`). Note the date and
-result.
+REL-2 requires a tested restore every quarter and before go-live. The test touches nothing in
+production: only the first command of [Restore](#to-a-moment-in-the-last-35-days) (making a
+new server) applies, not the steps after it.
+
+1. Restore to a new server: `NEW=$PG-test`, the `az postgres flexible-server restore` command.
+   Allow Cloud Shell's address on it as in step 1 (`bootstrap` rule).
+2. Check the data and the audit chains (with the `mcm_owner` password from the password manager):
+
+   ```sh
+   read -rs OWNER_PASSWORD
+   PGPASSWORD="$OWNER_PASSWORD" psql "host=$NEW.postgres.database.azure.com dbname=mcm user=mcm_owner sslmode=require" \
+     -c "SELECT (SELECT count(*) FROM mcm.person) AS people, (SELECT count(*) FROM mcm.case_file) AS cases" \
+     -c "SELECT problem FROM audit.verify_chain('change')" -c "SELECT problem FROM audit.verify_chain('access')"
+   ```
+
+   The counts should match what the app shows; both problems empty.
+3. Check the app starts on it: a temporary app with **no public address and no mail or
+   sign-in settings** (so it can't email anyone or be reached):
+
+   ```sh
+   read -rs APP_PASSWORD
+   PULL_IDENTITY_ID=$(az identity show -g $RG -n mcm-pull --query id -o tsv)
+   az containerapp create -g $RG -n mcm-test --environment $ENV \
+     --image $ACR.azurecr.io/mcm-casemanager:<running version> \
+     --registry-server $ACR.azurecr.io --registry-identity $PULL_IDENTITY_ID --user-assigned $PULL_IDENTITY_ID \
+     --ingress internal --target-port 8080 --min-replicas 1 --max-replicas 1 \
+     --secrets conn-app="Host=$NEW.postgres.database.azure.com;Database=mcm;Username=mcm_app;Password=$APP_PASSWORD;SSL Mode=VerifyFull" \
+               conn-owner="Host=$NEW.postgres.database.azure.com;Database=mcm;Username=mcm_owner;Password=$OWNER_PASSWORD;SSL Mode=VerifyFull" \
+     --env-vars ASPNETCORE_ENVIRONMENT=Production ConnectionStrings__App=secretref:conn-app ConnectionStrings__Migrations=secretref:conn-owner
+   az containerapp logs show -g $RG -n mcm-test --container mcm-test --tail 30   # "Application started"
+   ```
+
+4. Delete both: `az containerapp delete -g $RG -n mcm-test --yes` and
+   `az postgres flexible-server delete -g $RG -n $NEW --yes`. They hold real data.
+5. Note the date, how long the restore took, and the result in MCM's restore-test log.
 
 ## Rotate secrets
 

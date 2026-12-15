@@ -22,8 +22,10 @@ if (args is ["first-administrator-code", .. var nameParts])
 {
     // The rest of the arguments make the name, so it works unquoted too (Azure's
     // `az containerapp exec` splits the command on spaces: no shell in the image to keep quotes).
-    var firstAdministratorName = string.Join(' ', nameParts);
-    if (string.IsNullOrWhiteSpace(firstAdministratorName))
+    // Anything that looks like a setting (--Key=value, /Key) is refused, never taken into the name.
+    var firstAdministratorName = string.Join(' ', nameParts).Trim();
+    if (string.IsNullOrWhiteSpace(firstAdministratorName)
+        || nameParts.Any(p => p.StartsWith('-') || p.StartsWith('/') || p.Contains('=')))
     {
         await Console.Error.WriteLineAsync("Usage: dotnet Mcm.CaseManager.dll first-administrator-code \"Their name\"");
         return 2;

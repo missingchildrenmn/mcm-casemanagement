@@ -27,5 +27,5 @@ Backups, by target:
 
 On Azure (Container Apps + Azure Database for PostgreSQL, [runbook](runbooks/azure.md)), Azure
 backs up the database itself: point-in-time restore for 35 days with geo-redundant storage (a
-few minutes of changes at risk at most), and weekly backups kept 90 days in an Azure Backup
+few minutes of changes at risk at most; up to about an hour if the whole region is lost), and weekly backups kept 90 days in an Azure Backup
 vault. Nothing ties the app to a host.

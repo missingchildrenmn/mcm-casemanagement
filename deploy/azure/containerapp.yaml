@@ -100,12 +100,14 @@ properties:
           - name: Mail__AppUrl
             value: https://${DOMAIN}/
         probes:
+          # Up to 5 minutes to start (migrations); Container Apps allows at most 10 failures.
           - type: Startup
             httpGet:
               path: /healthz
               port: 8080
-            periodSeconds: 5
-            failureThreshold: 60
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            failureThreshold: 10
           - type: Liveness
             httpGet:
               path: /healthz
