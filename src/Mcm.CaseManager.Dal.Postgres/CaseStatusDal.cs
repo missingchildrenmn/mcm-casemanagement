@@ -217,6 +217,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
             INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_by)
             VALUES (@caseId, 'closed', 'open', @why, @userId)
             """, new { caseId, why, userId = s.UserId }, ct));
+        await CaseTaskTemplates.CreateAsync(s, caseId, CaseTaskTemplates.Reopened, ct);
         await s.CommitAsync(ct);
     }
 
@@ -237,6 +238,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
             INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_by)
             VALUES (@caseId, 'open', 'closed', @reason, @userId)
             """, new { caseId, reason, userId = s.UserId }, ct));
+        await CaseTaskTemplates.CreateAsync(s, caseId, CaseTaskTemplates.Closed, ct);
     }
 
     /// <summary>Once a request is decided, the other Directors' alerts about it are done with.</summary>

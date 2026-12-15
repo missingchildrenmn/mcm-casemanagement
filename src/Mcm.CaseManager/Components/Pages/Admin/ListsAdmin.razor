@@ -70,7 +70,13 @@ else
                         </td>
                         @if (LookupLists.HasDefinition(current))
                         {
-                            <td class="small">@item.Definition</td>
+                            <td class="small">
+                                @if (item.TaskWhen is not null)
+                                {
+                                    <div class="fw-semibold">@item.TaskWhen</div>
+                                }
+                                @item.Definition
+                            </td>
                         }
                         <td class="text-end">@item.SortOrder</td>
                         <td class="text-end"><a href="admin/lists/@current/@item.Id">Edit</a></td>

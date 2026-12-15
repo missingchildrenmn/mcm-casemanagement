@@ -59,10 +59,14 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         _ => "NULL::text AS \"TrainingKind\", NULL::integer AS \"ValidityMonths\", false AS \"Required\"",
     };
 
+    private static string TaskColumns(string list) => LookupLists.HasTaskFields(list)
+        ? "event AS \"TaskEvent\", due_days AS \"DueDays\", priority AS \"TaskPriority\""
+        : "NULL::text AS \"TaskEvent\", NULL::integer AS \"DueDays\", NULL::text AS \"TaskPriority\"";
+
     private static string Columns(string list) => $"""
         id AS "Id", name AS "Name", {Definition(list)} AS "Definition", sort_order AS "SortOrder", retired AS "Retired",
         {Code(list)} AS "Code", xmin::text::bigint AS "Version", {IsTeam(list)} AS "IsTeam", {TrainingColumns(list)},
-        {ConsentService(list)} AS "ConsentServiceId"
+        {ConsentService(list)} AS "ConsentServiceId", {TaskColumns(list)}
         """;
 
     public async Task<IReadOnlyList<LookupItemData>> ListAsync(string list, CancellationToken ct = default)
@@ -110,6 +114,11 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definitionColumn += ", validity_months, required";
             definitionValue += ", @ValidityMonths, @Required";
         }
+        if (LookupLists.HasTaskFields(list))
+        {
+            definitionColumn += ", event, due_days, priority";
+            definitionValue += ", @TaskEvent, @DueDays, @TaskPriority";
+        }
         if (LookupLists.HasConsentService(list))
         {
             await EnsureServiceAsync(s, null, item.ConsentServiceId, list, ct);
@@ -154,6 +163,8 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
             definition += ", kind = coalesce(@TrainingKind, 'training'), validity_months = @ValidityMonths";
         if (list == LookupLists.ScreeningTypes)
             definition += ", validity_months = @ValidityMonths, required = @Required";
+        if (LookupLists.HasTaskFields(list))
+            definition += ", event = @TaskEvent, due_days = @DueDays, priority = @TaskPriority";
         if (LookupLists.HasConsentService(list))
         {
             await EnsureServiceAsync(s, item.Id, item.ConsentServiceId, list, ct);
@@ -234,8 +245,12 @@ public sealed class LookupAdminDal(DbSessionFactory sessions) : ILookupAdminDal
         public int? ValidityMonths { get; set; }
         public bool Required { get; set; }
         public Guid? ConsentServiceId { get; set; }
+        public string? TaskEvent { get; set; }
+        public int? DueDays { get; set; }
+        public string? TaskPriority { get; set; }
 
-        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths, Required, ConsentServiceId);
+        public LookupItemData ToData() => new(Id, Name, Definition, SortOrder, Retired, Code, Version, IsTeam, TrainingKind, ValidityMonths, Required, ConsentServiceId,
+            TaskEvent, DueDays, TaskPriority);
     }
 }
 

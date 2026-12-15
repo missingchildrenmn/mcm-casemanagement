@@ -144,7 +144,7 @@ Phase 3 and 4.
 | 10 | Reports with small-count suppression, tag reports, de-identified exports, full data export, content-free reminders, Director task view; volunteer hours (quick entry, offer from activities, reports); PEP reports and the printable consolidated file; professional contact report | RPT-1–6, ADM-3, TASK-3–4, VOL-1–6, PEP-8, PEP-15, PRO-3 | 4 |
 | 11 | Relationships, do-not-disclose; malware scanning; access review report | PER-7–8, DOC-5, AUD-5 | 4 |
 | 12 | Azure deployment tested; handover documentation; device policy; pilot with real users on synthetic data; usability fixes; go-live checklist; repo moved to MCM's GitHub organization | MNT-4–6, SEC-10 | 5–6 |
-| Later | Back-entry of historical paper records (if MCM decides to); retention and destruction (when the policy is adopted); case task templates; KidsIdKit import | HIST-1–3, RET-1–9, CASE-10, DOC-6 | 5+ |
+| Later | Back-entry of historical paper records (if MCM decides to); retention and destruction (when the policy is adopted); case task templates (CASE-10, built: `0042_case_task_templates.sql`); KidsIdKit import | HIST-1–3, RET-1–9, CASE-10, DOC-6 | 5+ |
 
 Stages 1–6 are the POC. Real data goes in only after stage 12 and MCM's go-live decision.
 

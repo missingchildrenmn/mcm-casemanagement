@@ -186,6 +186,9 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
         var lead = access == CaseAccess.Edit && (makeLead || (status == "open" && !hasLead));
         if (lead && hasLead)
             await ClearLeadAsync(s, caseId, ct);
+        // The case's first case worker gets the standard opening tasks (CASE-10).
+        if (lead && status == "open")
+            await CaseTaskTemplates.CreateOpeningAsync(s, caseId, userId, ct);
         var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
             INSERT INTO mcm.case_assignment (case_id, user_id, access, is_lead, assigned_by)
             VALUES (@caseId, @userId, @access, @lead, @by)
@@ -256,6 +259,13 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             throw new ChangeRefusedException("The lead contact keeps edit access; choose another lead first (CASE-26).");
         // As when assigning: an open case with no lead gets its first editor as the lead.
         var lead = access == CaseAccess.Edit && status == "open" && !await HasLeadAsync(s, caseId, ct);
+        if (lead && row.Access != CaseAccess.Edit)
+        {
+            // A first editor this way gets the standard opening tasks too (CASE-10).
+            var userId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "SELECT user_id FROM mcm.case_assignment WHERE id = @assignmentId", new { assignmentId }, ct));
+            await CaseTaskTemplates.CreateOpeningAsync(s, caseId, userId, ct);
+        }
         await s.Connection.ExecuteAsync(s.Command(
             "UPDATE mcm.case_assignment SET access = @access, is_lead = is_lead OR @lead WHERE id = @assignmentId AND (access <> @access OR @lead)",
             new { assignmentId, access, lead }, ct));

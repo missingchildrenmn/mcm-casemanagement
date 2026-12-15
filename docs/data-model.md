@@ -603,6 +603,18 @@ to the possible-connections review (TIP-13, LINK-3).
 referral or publicity), completed at, completed by, completion note. A task linked to a case is
 visible only to those who can see the case.
 
+**case_task_template** (CASE-10, built in `0042_case_task_templates.sql`): a lookup list the
+Administrator keeps (name, definition, sort order, retired) with `event` (opened, closed or
+reopened), `due_days` (0 to 365, or none) and `priority`. Each active template becomes a task on
+the case in the same transaction as the change, its name the title and its definition the notes,
+with `task.template_id` naming the template. Closing and reopening tasks go to the lead contact
+(the user making the change when there is none), due counting from that day. Nobody is assigned
+when a case opens, so opening tasks are made when the case gets its first edit assignment (which
+is always the lead, CASE-26, whether assigned with edit access or given it later), for that case
+worker, due counting from the day the case opened but never before today; a
+case gets each template's opening task once. The list starts with "48-hour check-in" (high
+priority, due 2 days after opening), which the Administrator can change or retire.
+
 **alert** (built in stage 7 with the kinds `access_change`, for Directors, ADM-10, and
 `second_factor_reset`, for Directors, ADM-10, and `access_lockout` and `second_factor_lockout`,
 for Administrators, ADM-6 and SEC-1; later stages add kinds and the emails): user, kind
