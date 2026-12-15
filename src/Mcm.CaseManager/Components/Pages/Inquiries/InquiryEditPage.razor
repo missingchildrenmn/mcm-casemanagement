@@ -61,6 +61,12 @@ else
                     <LookupField Class="col-md-4" Property="vm.GetPropertyInfo(() => q.TypeId)" Items="types" CurrentName="@q.TypeName"
                                  OnChosen="t => q.SetType(t)" />
                 </div>
+                @if (q.IsNew)
+                {
+                    @* HIST-1: chosen once, when the inquiry is first saved. *@
+                    <CheckField Class="mt-2 mb-3" Property="vm.GetPropertyInfo(() => q.BackEntered)"
+                                Hint="For an old inquiry from MCM's paper files: give the date it was received, and save it as closed if it was. It is numbered from that date and marked as back-entered." />
+                }
                 @if (!q.IsNew && q.FirstTypeName != q.TypeName)
                 {
                     <p class="form-text mt-0">First recorded as: @q.FirstTypeName</p>

@@ -56,7 +56,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
                    CASE WHEN mcm.can_see_inquiry(@userId, i.id) THEN i.number END AS "InquiryNumber",
                    mcm.can_edit_case(@userId, c.id) AS "CanEdit",
                    mcm.user_has_role(@userId, 'director') AND NOT mcm.is_case_participant(@userId, c.id) AS "IsDirector",
-                   c.xmin::text::bigint AS "Version"
+                   c.xmin::text::bigint AS "Version", c.back_entered AS "BackEntered"
               FROM mcm.case_file c
               JOIN mcm.case_category oc ON oc.id = c.opening_category_id
               JOIN mcm.case_category cc ON cc.id = c.current_category_id
@@ -93,7 +93,8 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
             TaskDal.Date(row.LocatedOn), row.ClosureReason, row.InquiryId, row.InquiryNumber, row.CanEdit, row.IsDirector,
             row.Version,
             [.. assignments.Select(a => new CaseAssignmentData(a.Id, a.UserId, a.UserName, a.Access, a.IsLead, a.AssignedAt, a.AssignedBy, a.EndedAt))],
-            [.. history.Select(h => new CaseStatusChangeData(h.FromStatus, h.ToStatus, h.Reason, h.ChangedAt, h.ChangedBy))]);
+            [.. history.Select(h => new CaseStatusChangeData(h.FromStatus, h.ToStatus, h.Reason, h.ChangedAt, h.ChangedBy))],
+            row.BackEntered);
     }
 
     public async Task<long> UpdateAsync(CaseUpdateData update, CancellationToken ct = default)
@@ -471,6 +472,7 @@ public sealed class CaseDal(DbSessionFactory sessions) : ICaseDal
 
     private sealed class DetailRow
     {
+        public bool BackEntered { get; set; }
         public Guid Id { get; set; }
         public string Number { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;

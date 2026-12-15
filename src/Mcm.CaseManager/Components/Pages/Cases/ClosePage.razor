@@ -29,6 +29,12 @@ else
         <p class="small">A Director approves or declines the request; the case stays open until then.</p>
     }
     <form class="closure-form" @onsubmit="SaveAsync">
+        @if (m.BackEntered)
+        {
+            @* HIST-1: a case from the paper files records the closure the file shows. *@
+            <DateField Property="vm.GetPropertyInfo(() => m.ClosedOn)" Max="@Today"
+                       Hint="This case was entered from the paper files: it closes on the day the file gives, with no take-down or closing tasks." />
+        }
         <TextField Property="vm.GetPropertyInfo(() => m.Reason)" Rows="3" />
 
         @{ var category = vm.GetPropertyInfo(() => m.ClosingCategoryId); }
@@ -90,6 +96,8 @@ else
 }
 
 @code {
+    private static string Today => McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
     [Parameter] public Guid CaseId { get; set; }
 
     private CategoryChoiceList? categories;

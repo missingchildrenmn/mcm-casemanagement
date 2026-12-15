@@ -51,7 +51,21 @@ erDiagram
 - **Event dates are separate from entry dates**: when something happened (received at,
   occurred at, opened at) is its own column, never the row's `created_at`, so paper records
   can be back-entered with their real dates (HIST-1).
-- **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3).
+- **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3), set when the
+  row is inserted and never changed (trigger `keep_back_entered`, migration `0043_back_entry.sql`);
+  who entered it and when are the row's `created_by` and `created_at`. Built in `0043`:
+  - A **case** is back-entered by a Director (`/cases/back-entry`, `BackEntryDal`): its paper
+    number, checked for the YY-MMDD-NN form with a real date and for duplicates (numbered from the
+    day it opened when the file had none), the day it opened (stored as noon in MCM's time zone),
+    its category, missing-since and reported dates. It opens with nobody assigned and a status
+    history entry dated the day it opened. People, files (HIST-2: scans of the paper file are added
+    as documents) and the rest go on the case as usual. Closing it asks for the day the paper file
+    says it closed (not before it opened, not in the future); it closes then at once, with no
+    approval, take-down tasks (CASE-30) or closing tasks (CASE-10), and the status history entry
+    carries that day. Reopening is as for any case.
+  - An **inquiry** is back-entered by ticking the box when it is first saved: it is numbered from
+    its date received, as every inquiry is, and saved (or later set) as closed it closed when it was
+    received, in `closed_at` and in its status history.
 - **Optimistic concurrency**: every editable row carries a version (PostgreSQL `xmin`); saving
   a stale copy is refused, not silently overwritten.
 - **Status history**: inquiries, intakes, cases and referrals keep a `status_history`

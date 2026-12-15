@@ -84,22 +84,13 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
         return new IntakeResult(intakeId, caseId, caseNumber);
     }
 
-    /// <summary>
-    /// Opens a case numbered YY-MMDD-NN for today in MCM's time zone (CASE-2). Numbers are given
-    /// out one at a time, as one more than the day's highest, so two cases opened at once can't
-    /// get the same one and a missing number is never reused; past 99 the last part grows.
-    /// </summary>
+    /// <summary>Opens a case numbered for today in MCM's time zone (CASE-2, <see cref="CaseNumbers"/>).</summary>
     private static async Task<(Guid Id, string Number)> OpenCaseAsync(
         DbSession s, Guid category, DateOnly? missingSince, DateOnly? reportedOn, CancellationToken ct)
     {
-        await s.Connection.ExecuteAsync(s.Command("SELECT pg_advisory_xact_lock(hashtext('mcm.case.number'))", null, ct));
+        await CaseNumbers.LockAsync(s, ct);
         var now = DateTimeOffset.UtcNow;
-        var prefix = McmTime.ToLocal(now).ToString("yy-MMdd", System.Globalization.CultureInfo.InvariantCulture);
-        var last = await s.Connection.ExecuteScalarAsync<int>(s.Command("""
-            SELECT coalesce(max(split_part(number, '-', 3)::int), 0) FROM mcm.case_file
-             WHERE number ~ ('^' || @prefix || '-[0-9]{2,}$')
-            """, new { prefix }, ct));
-        var number = $"{prefix}-{last + 1:00}";
+        var number = await CaseNumbers.NextAsync(s, McmTime.LocalDate(now), ct);
         var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
             INSERT INTO mcm.case_file (number, status, opened_at, opening_category_id, current_category_id, missing_since, reported_on)
             VALUES (@number, 'open', @now, @category, @category, @missingSince, @reportedOn)

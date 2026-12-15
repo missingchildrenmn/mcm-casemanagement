@@ -29,7 +29,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                    i.police_agency AS "PoliceAgency", i.police_case_number AS "PoliceCaseNumber",
                    i.description AS "Description", i.description_source AS "DescriptionSource",
                    i.status AS "Status", i.related_inquiry_id AS "RelatedInquiryId",
-                   i.xmin::text::bigint AS "Version"
+                   i.xmin::text::bigint AS "Version", i.back_entered AS "BackEntered"
               FROM mcm.inquiry i
               JOIN mcm.inquiry_type t ON t.id = i.type_id
               JOIN mcm.inquiry_type ft ON ft.id = i.first_type_id
@@ -79,7 +79,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                 help.LastContactSource, help.EvidenceStatus, help.Priority, help.AssignedUserId, help.Disposition),
             tip is null ? null : new TipData(tip.InformationAt is { } at ? Utc(at) : null, tip.InformationApproximate,
                 tip.InformationWhenText, tip.InformationWhere, tip.SourceProtected, tip.Verification, tip.FollowUpUserId),
-            [.. linked], row.SourceHidden);
+            [.. linked], row.SourceHidden, row.BackEntered);
     }
 
     public async Task<InquiryInsertResult> InsertAsync(InquiryData inquiry, CancellationToken ct = default)
@@ -107,17 +107,19 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             INSERT INTO mcm.inquiry (number, received_at, channel, type_id, first_type_id, recorded_by,
                                      caller_name, caller_phone, caller_person_id, about_name, about_age,
                                      police_agency, police_case_number, description, description_source,
-                                     status, closed_at, related_inquiry_id)
+                                     status, closed_at, related_inquiry_id, back_entered)
             VALUES (@number, @ReceivedAt, @Channel, @TypeId, @TypeId, @userId,
                     @CallerName, @CallerPhone, @CallerPersonId, @AboutName, @AboutAge,
                     @PoliceAgency, @PoliceCaseNumber, @Description, @DescriptionSource,
-                    @Status, CASE WHEN @Status = 'closed' THEN now() END, @RelatedInquiryId)
+                    -- HIST-1: a paper record closed when it was received, as far as the app knows.
+                    @Status, CASE WHEN @Status = 'closed' THEN CASE WHEN @BackEntered THEN @ReceivedAt ELSE now() END END,
+                    @RelatedInquiryId, @BackEntered)
             RETURNING id AS "Id", recorded_at AS "RecordedAt", xmin::text::bigint AS "Version"
             """, args, ct));
         await s.Connection.ExecuteAsync(s.Command("""
-            INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, changed_by)
-            VALUES (@id, NULL, @status, @userId)
-            """, new { id = result.Id, status = inquiry.Status, userId = s.UserId }, ct));
+            INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, changed_at, changed_by)
+            VALUES (@id, NULL, @status, CASE WHEN @backEntered THEN @receivedAt ELSE now() END, @userId)
+            """, new { id = result.Id, status = inquiry.Status, backEntered = inquiry.BackEntered, receivedAt = inquiry.ReceivedAt.UtcDateTime, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return new InquiryInsertResult(result.Id, number, Utc(result.RecordedAt), result.Version);
     }
@@ -150,7 +152,8 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                    about_name = @AboutName, about_age = @AboutAge, police_agency = @PoliceAgency,
                    police_case_number = @PoliceCaseNumber, description = @Description,
                    description_source = @DescriptionSource, status = @Status,
-                   closed_at = CASE WHEN @Status = 'closed' THEN coalesce(closed_at, now()) END,
+                   closed_at = CASE WHEN @Status = 'closed'
+                                    THEN coalesce(closed_at, CASE WHEN back_entered THEN @ReceivedAt ELSE now() END) END,
                    related_inquiry_id = @RelatedInquiryId
               FROM (SELECT mcm.can_see_tip_source(@userId, @Id) AS visible) src
              WHERE id = @Id AND xmin::text::bigint = @Version
@@ -163,8 +166,9 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         await EnsureStillEditableAsync(s, inquiry.Id, ct);
         if (before != inquiry.Status)
             await s.Connection.ExecuteAsync(s.Command("""
-                INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_by)
-                VALUES (@Id, @before, @Status, @reason, @userId)
+                INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_at, changed_by)
+                SELECT @Id, @before, @Status, @reason, CASE WHEN i.back_entered AND @Status = 'closed' THEN i.closed_at ELSE now() END, @userId
+                  FROM mcm.inquiry i WHERE i.id = @Id
                 """, new { inquiry.Id, before, inquiry.Status, reason = statusChangeReason, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return version;
@@ -462,6 +466,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             i.Status,
             i.RelatedInquiryId,
             i.Version,
+            i.BackEntered,
         });
         args.Add("userId", userId);
         return args;
@@ -471,6 +476,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
 
     private sealed class InquiryRow
     {
+        public bool BackEntered { get; set; }
         public Guid Id { get; set; }
         public string Number { get; set; } = string.Empty;
         public DateTime ReceivedAt { get; set; }

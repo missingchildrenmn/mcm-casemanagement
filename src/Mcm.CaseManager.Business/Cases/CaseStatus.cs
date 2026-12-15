@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Csla;
 using Csla.Rules;
 using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.Security;
 using Mcm.CaseManager.Dal;
 
@@ -263,6 +264,12 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
     /// <summary>After saving: whether the case is closed (or waiting for a Director).</summary>
     public partial bool Closed { get; private set; }
 
+    /// <summary>HIST-1: a case entered from the paper files closes at once, on the day its file gives.</summary>
+    public partial bool BackEntered { get; private set; }
+
+    [Display(Name = "Closed on (from the paper file)")]
+    public partial DateTime? ClosedOn { get; set; }
+
     public IReadOnlyList<Guid> RemovedTags => [.. RemoveTagIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse)];
 
     public bool Keeps(Guid tagId) => !RemovedTags.Contains(tagId);
@@ -280,6 +287,28 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         base.AddBusinessRules();
         BusinessRules.AddRule(new Required(ReasonProperty) { MessageText = "Give the reason for closing the case." });
         BusinessRules.AddRule(new Required(ClosingCategoryIdProperty) { MessageText = "Choose the closing category (CASE-13)." });
+        BusinessRules.AddRule(new ClosedOnRule(ClosedOnProperty, BackEnteredProperty));
+        BusinessRules.AddRule(new NotInFutureRule(ClosedOnProperty, "The day the case closed can't be in the future."));
+    }
+
+    /// <summary>A back-entered case needs the day it closed; any other case closes today.</summary>
+    private sealed class ClosedOnRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _backEntered;
+
+        public ClosedOnRule(Csla.Core.IPropertyInfo closedOn, Csla.Core.IPropertyInfo backEntered)
+            : base(closedOn)
+        {
+            _backEntered = backEntered;
+            InputProperties.Add(closedOn);
+            InputProperties.Add(backEntered);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_backEntered] is true && context.InputPropertyValues[PrimaryProperty!] is null)
+                context.AddErrorResult("Give the day the paper file says the case closed.");
+        }
     }
 
     [ObjectAuthorizationRules]
@@ -304,7 +333,7 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         }
         if (c.Status != "open")
             throw new ChangeRefusedException("The case is already closed.");
-        var closesNow = !status.ClosureNeedsApproval || status.CanDecide;
+        var closesNow = c.BackEntered || !status.ClosureNeedsApproval || status.CanDecide;
         if (!closesNow && status.ClosureRequests.Any(r => r.Decision is null))
             throw new ChangeRefusedException("A closure request is already waiting for a Director.");
         LoadProperty(CaseIdProperty, caseId);
@@ -313,6 +342,8 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         LoadProperty(RemoveTagIdsProperty, string.Empty);
         LoadProperty(TagsProperty, await tagsPortal.FetchChildAsync(status.Tags.Where(t => t.RemovedAt is null).ToList()));
         LoadProperty(ClosesNowProperty, closesNow);
+        LoadProperty(BackEnteredProperty, c.BackEntered);
+        LoadProperty(ClosedOnProperty, null);
         LoadProperty(CurrentCategoryIdProperty, c.CurrentCategoryId);
         LoadProperty(CurrentCategoryProperty, c.CurrentCategory);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
@@ -325,7 +356,8 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
     private async Task Insert([Inject] ICaseStatusDal dal)
     {
         var result = await dal.RequestClosureAsync(new ClosureRequestData(ReadProperty(CaseIdProperty), ReadProperty(ReasonProperty),
-            ReadProperty(ClosingCategoryIdProperty) ?? Guid.Empty, RemovedTags));
+            ReadProperty(ClosingCategoryIdProperty) ?? Guid.Empty, RemovedTags,
+            ReadProperty(BackEnteredProperty) && ReadProperty(ClosedOnProperty) is { } closedOn ? DateOnly.FromDateTime(closedOn) : null));
         LoadProperty(ClosedProperty, result.Closed);
     }
 }
