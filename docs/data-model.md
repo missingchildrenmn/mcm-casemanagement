@@ -981,8 +981,20 @@ held while someone on it is a PEP or a related case (LINK-4) is open; an inquiry
 the person it is about, or a person linked to it is a PEP. The retention review at `/retention`
 (Directors) lists the records past their period, with their holds, and the legal holds in place; a
 record the Director can't see (TEAM-11) is counted, not listed. Opening it writes a report entry to
-the access log per kind of record, naming the records listed. The destruction procedure checks
-`case.status` itself and refuses an open case (RET-7), so no policy setting can override it.
+the access log per kind of record, naming the records listed. Reducing cases (RET-2, RET-3, RET-5, RET-8; migration `0047_reduce_cases.sql`): on the review a
+Director chooses cases that are due and not held, and confirms. `mcm.reduce_cases(ids)`, a
+`SECURITY DEFINER` procedure owned by `mcm_owner` and the only way in for the application login,
+checks each case again (Director, can see it, closed (RET-7), due, no automatic or legal hold),
+records one `mcm.destruction`, and for each case writes its statistics record and calls
+`mcm.destroy_case_records`. That destroys the case and what is only its: the inquiries that go with
+it (`mcm.case_inquiries`), their intakes, activities, referrals, tasks and history, participants
+on it, profiles, consent forms, publicity, findings, tags, assignments, links, alerts, released
+holds; the files linked only to destroyed records, bytes included (RET-5: a file still linked to a
+kept record stays, and the review counts those per case); and the people no kept record links to
+(`mcm.person_is_kept`), with their own names, languages, contact methods, vehicles, relationships,
+duplicates and files. Kept, with the link to the case removed: team members' time entries (their
+notes cleared) and incidents, tips or inquiries also linked to another case. Then the change log is
+purged. Any refusal undoes the whole batch.
 
 **case_statistic** and **case_statistic_count** (RET-8, RET-9; migration `0046_case_statistics.sql`):
 what remains of a closed case after it is reduced to statistics. `case_statistic` keeps the month it
@@ -1113,10 +1125,17 @@ server log (against SEC-8 and AUD-8).
 Expected volume: a few hundred entries a day at most, roughly 100,000 a year. Small enough to
 keep for the life of the records (AUD-7).
 
-Destruction (RET-3, AUD-7): a privileged procedure, outside the application's normal rights,
-replaces the old and new values of the destroyed record's change-log entries with a marker,
-recomputes the chain from that point, and records the destruction itself. Not built until MCM
-adopts a retention policy.
+Destruction (RET-3, AUD-7; migration `0047_reduce_cases.sql`): `audit.purge_destroyed()`, owned
+by `mcm_audit` and callable only by `mcm_owner`'s procedures, runs at the end of a destruction
+transaction (one that inserted an `mcm.destruction` row). It first verifies both chains and refuses
+if either is broken, so a purge never hides tampering. Every entry of every row deleted in the
+transaction keeps its table, row id, operation, time, user and request, with its old and new values
+replaced by `{"destroyed": true}`; a field a kept row had cleared in the transaction (a time
+entry's note, a link to the destroyed case) is replaced by "(destroyed)" throughout that row's
+history; and a case lookup by name that found a destroyed case keeps only that it happened. The
+hashes of both chains are then recomputed from the first entry changed, so `audit.verify_chain`
+still passes. `mcm.destruction` records what kind of record was destroyed, how many, when and by
+whom, with no id or content.
 
 ### Reminder emails
 

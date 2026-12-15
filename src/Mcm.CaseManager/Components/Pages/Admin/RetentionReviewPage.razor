@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<RetentionReview> ReviewPortal
 @inject IDataPortal<LegalHoldCommand> HoldPortal
+@inject IDataPortal<CaseReductionCommand> ReducePortal
 
 @* RET-2, RET-4: records past their retention period, for a Director to approve, and legal holds. *@
 
@@ -40,13 +41,26 @@ else
     {
         <table class="table table-sm align-middle retention-due">
             <thead>
-                <tr><th>Record</th><th>Counted from</th><th>Due</th><th>Then</th><th>Held</th><th></th></tr>
+                <tr><th class="retention-pick-col"><span class="visually-hidden">Choose</span></th><th>Record</th><th>Counted from</th><th>Due</th><th>Then</th><th>Held</th><th></th></tr>
             </thead>
             <tbody>
                 @foreach (var d in review.Due)
                 {
                     <tr>
-                        <td>@if (d.Link is { } link) { <a href="@link">@d.Label</a> } else { @d.Label }</td>
+                        <td>
+                            @if (d.CanReduce)
+                            {
+                                <input type="checkbox" class="form-check-input retention-pick" aria-label="@($"Choose {d.Label}")"
+                                       checked="@chosen.Contains(d.RecordId)" @onchange="e => Choose(d.RecordId, e.Value is true)" />
+                            }
+                        </td>
+                        <td>
+                            @if (d.Link is { } link) { <a href="@link">@d.Label</a> } else { @d.Label }
+                            @if (d.FilesKept > 0)
+                            {
+                                <div class="small text-muted retention-files-kept">@d.FilesKept @(d.FilesKept == 1 ? "file stays" : "files stay"): also linked to a record that is kept (RET-5).</div>
+                            }
+                        </td>
                         <td>@d.ClockOn.ToString("yyyy-MM-dd")</td>
                         <td>@d.DueOn.ToString("yyyy-MM-dd")</td>
                         <td>@RetentionText.ActionName(d.Action)</td>
@@ -71,6 +85,34 @@ else
                 }
             </tbody>
         </table>
+        @if (review.Due.Any(d => d.CanReduce))
+        {
+            <div class="mb-3">
+                <button type="button" class="btn btn-outline-danger btn-sm retention-reduce" disabled="@(busy || chosen.Count == 0)"
+                        @onclick="() => confirmReduce = true">Reduce chosen cases to statistics…</button>
+            </div>
+        }
+    }
+
+    @if (reducedMessage is not null)
+    {
+        <div class="alert alert-success retention-reduced" role="status">@reducedMessage</div>
+    }
+
+    @if (confirmReduce && chosen.Count > 0)
+    {
+        <form class="card card-body mb-3 border-danger retention-reduce-form" @onsubmit="ReduceAsync">
+            <p class="mb-2">
+                Reduce @chosen.Count @(chosen.Count == 1 ? "case" : "cases") to statistics? Only a statistics record stays: months, categories,
+                tags, age group and counts. The case, its inquiries, notes, files and the people no other record links to are destroyed,
+                and their copies are purged from the change log. <strong>This can't be undone.</strong> Copies in backups remain until
+                the backups age out (RET-6).
+            </p>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Reduce and destroy</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => confirmReduce = false">Cancel</button>
+            </div>
+        </form>
     }
 
     @if (holdFor is not null)
@@ -137,7 +179,45 @@ else
     private Guid? holdFor;
     private string holdLabel = "";
     private string? holdReason;
+    private readonly HashSet<Guid> chosen = [];
+    private bool confirmReduce;
+    private string? reducedMessage;
     private Guid? releaseFor;
+
+    private void Choose(Guid recordId, bool on)
+    {
+        if (on)
+            chosen.Add(recordId);
+        else
+            chosen.Remove(recordId);
+        confirmReduce = false;
+        reducedMessage = null;
+    }
+
+    private async Task ReduceAsync()
+    {
+        if (busy || chosen.Count == 0)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var result = await ReducePortal.PortalExecuteAsync(chosen.ToArray());
+            reducedMessage = $"{result.Reduced} {(result.Reduced == 1 ? "case was" : "cases were")} reduced to statistics.";
+            chosen.Clear();
+            confirmReduce = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex);
+            confirmReduce = false;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
     private string releaseLabel = "";
     private string? releaseReason;
 

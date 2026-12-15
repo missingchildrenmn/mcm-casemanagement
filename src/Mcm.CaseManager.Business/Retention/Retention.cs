@@ -202,7 +202,13 @@ public partial class RetentionDueInfo : ReadOnlyBase<RetentionDueInfo>
     public partial Guid? LegalHoldId { get; private set; }
     public partial string? LegalHoldReason { get; private set; }
 
+    /// <summary>For a case: its files that stay because a kept record also links them (RET-5).</summary>
+    public partial int FilesKept { get; private set; }
+
     public bool IsHeld => AutomaticHold is not null || LegalHoldId is not null;
+
+    /// <summary>A Director can approve it now: a case, not held (destroying other kinds comes later).</summary>
+    public bool CanReduce => RecordKind == RetentionKinds.Case && !IsHeld;
 
     /// <summary>Where the record opens, or null when it has no page of its own.</summary>
     public string? Link => RetentionText.Link(RecordKind, RecordId, PersonId);
@@ -220,6 +226,7 @@ public partial class RetentionDueInfo : ReadOnlyBase<RetentionDueInfo>
         LoadProperty(AutomaticHoldProperty, data.AutomaticHold);
         LoadProperty(LegalHoldIdProperty, data.LegalHoldId);
         LoadProperty(LegalHoldReasonProperty, data.LegalHoldReason);
+        LoadProperty(FilesKeptProperty, data.FilesKept);
     }
 }
 
@@ -307,6 +314,30 @@ public partial class LegalHoldCommand : CommandBase<LegalHoldCommand>
             throw new ArgumentException("Pass true to release the hold.", nameof(release));
         await dal.ReleaseHoldAsync(holdId, releaseReason);
         LoadProperty(DoneProperty, true);
+    }
+}
+
+/// <summary>
+/// A Director reduces closed cases past their retention period to statistics (RET-2, RET-8):
+/// permanent, checked again case by case in the database, all or none.
+/// </summary>
+[CslaImplementProperties]
+[DataPortalExtensions(Prefix = "Portal")]
+public partial class CaseReductionCommand : CommandBase<CaseReductionCommand>
+{
+    public partial int Reduced { get; private set; }
+
+    [ObjectAuthorizationRules]
+    public static void AddObjectAuthorizationRules()
+        => BusinessRules.AddRule(typeof(CaseReductionCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
+
+    [Execute]
+    private async Task Execute(Guid[] caseIds, [Inject] IRetentionDal dal)
+    {
+        ArgumentNullException.ThrowIfNull(caseIds);
+        if (caseIds.Length == 0)
+            throw new ChangeRefusedException("Choose the cases to reduce to statistics.");
+        LoadProperty(ReducedProperty, await dal.ReduceCasesAsync(caseIds));
     }
 }
 

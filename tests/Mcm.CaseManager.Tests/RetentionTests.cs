@@ -1,5 +1,6 @@
 using Csla;
 using Dapper;
+using Mcm.CaseManager.Business.Reports;
 using Mcm.CaseManager.Business.Retention;
 using Mcm.CaseManager.Dal;
 using static Mcm.CaseManager.Tests.PeopleTests;
@@ -202,6 +203,143 @@ public sealed class RetentionTests
             """, new { old });
         review = await portal.PortalFetchAsync();
         Assert.IsFalse(review.Due.Any(d => d.RecordId == old));
+    }
+
+    private static async Task<bool> ExistsAsync(string sql, object args)
+    {
+        await using var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString);
+        return await owner.ExecuteScalarAsync<bool>(sql, args);
+    }
+
+    [TestMethod]
+    public async Task ADirectorReducesAClosedCaseToStatisticsAndItsContentIsGone()
+    {
+        var admin = await TestData.CreateUserAsync("administrator");
+        var director = await TestData.CreateUserAsync("director");
+        var worker = await TestData.CreateUserAsync("case_worker");
+        await SetPeriodsAsync(admin, p => Kind(p, RetentionKinds.Case).Years = 20);
+
+        // A case closed 25 years ago (in 2001 or so), opened from an inquiry, with a participant
+        // only on this case, one also on a kept case, notes, a file only its, a file shared with
+        // the kept case, a tag, and a volunteer's hours.
+        var reduce = await ClosedCaseAsync(25);
+        var kept = await TestData.CreateCaseAsync();
+        var only = await TestData.CreatePersonAsync("Wren", "Halloway");
+        var shared = await TestData.CreatePersonAsync("Corin", "Ashby");
+        var caller = await TestData.CreatePersonAsync("Ivo", "Pennick");
+        var volunteerUser = await TestData.CreateUserAsync("case_worker");
+        var volunteer = await TestData.CreatePersonAsync("Tamsin", "Reed");
+        await TestData.AssignAsync(reduce, volunteerUser);
+        Guid inquiry, ownFile, sharedFile, timeEntry;
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("""
+                UPDATE mcm.app_user SET person_id = @volunteer WHERE id = @volunteerUser;
+                INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@reduce, @only, 'subject'), (@reduce, @shared, 'relative'), (@kept, @shared, 'relative');
+                INSERT INTO mcm.person_alias (person_id, name) VALUES (@only, 'Wrenny');
+                INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@only, 'phone', '555-0100');
+                INSERT INTO mcm.activity (case_id, type_id, occurred_at, narrative)
+                SELECT @reduce, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
+                       now() - interval '25 years 2 months', 'Synthetic narrative that must be destroyed.';
+                """, new { volunteer, volunteerUser, reduce, kept, only, shared }));
+            inquiry = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request'),
+                i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, caller_person_id, description, status, closed_at)
+                      SELECT @number, now() - interval '25 years 1 month', t.id, t.id, @caller, 'Synthetic call details.', 'closed',
+                             now() - interval '25 years 1 month' FROM t RETURNING id)
+                INSERT INTO mcm.intake (inquiry_id, assessed_at, decision, reason, case_id, recorded_by)
+                SELECT i.id, now() - interval '25 years 1 month', 'accept', 'Synthetic.', @reduce, @director FROM i
+                RETURNING inquiry_id
+                """, new { number = "RD-" + Guid.NewGuid().ToString("N")[..10], caller, reduce, director }));
+            ownFile = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.document (file_name, content_type, size_bytes) VALUES ('synthetic-note.txt', 'text/plain', 5) RETURNING id
+                """, new { }));
+            sharedFile = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.document (file_name, content_type, size_bytes) VALUES ('synthetic-shared.txt', 'text/plain', 5) RETURNING id
+                """, new { }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.document_chunk (document_id, seq, data) VALUES (@ownFile, 0, '\x68656c6c6f'::bytea), (@sharedFile, 0, '\x68656c6c6f'::bytea);
+                INSERT INTO mcm.document_link (document_id, case_id) VALUES (@ownFile, @reduce), (@sharedFile, @reduce), (@sharedFile, @kept);
+                """, new { ownFile, sharedFile, reduce, kept }));
+            timeEntry = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.time_entry (person_id, worked_on, hours, time_type_id, case_id, note, entered_by)
+                SELECT @volunteer, (now() - interval '25 years 1 month')::date, 3, (SELECT id FROM mcm.time_type WHERE name = 'Case work'),
+                       @reduce, 'Synthetic note about the family.', @volunteerUser
+                RETURNING id
+                """, new { volunteer, reduce, volunteerUser }));
+            await s.CommitAsync();
+        }
+        // A case lookup by name that found it (CASE-27).
+        await using (var app = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            await app.ExecuteAsync("""
+                SELECT audit.write_access(@director, NULL, NULL, 'case-lookup', 'case', ARRAY[@reduce]::uuid[], NULL, 'by hand: name "Wren Halloway", number ""')
+                """, new { director, reduce });
+
+        var year = DateTime.Today.Year - 25;
+        await using var host = HostFor(await SignInAsync(director));
+        var command = host.GetDataPortal<CaseReductionCommand>();
+        var reportBefore = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(
+            new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), true, false);
+
+        await using (var workerHost = HostFor(await SignInAsync(worker)))
+            await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
+                await workerHost.GetDataPortal<CaseReductionCommand>().PortalExecuteAsync(new[] { reduce }));
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { kept }), "RET-7: an open case.");
+        var recent = await ClosedCaseAsync(1);
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce, recent }),
+            "Not due: refused, and the case that was due is untouched (all or none).");
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = @reduce)", new { reduce }));
+        _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(reduce, "Synthetic: litigation.");
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: held.");
+        var review = await host.GetDataPortal<RetentionReview>().PortalFetchAsync();
+        var row = review.Due.Single(d => d.RecordId == reduce);
+        Assert.IsFalse(row.CanReduce);
+        Assert.AreEqual(1, row.FilesKept, "RET-5: the shared file stays, and the review says so.");
+        _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(row.LegalHoldId!.Value, "Settled.", true);
+
+        var result = await command.PortalExecuteAsync(new[] { reduce });
+        Assert.AreEqual(1, result.Reduced);
+
+        // Destroyed: the case, its inquiry, its notes, the file only its, the people only on it.
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = @reduce)", new { reduce }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id = @inquiry)", new { inquiry }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.activity WHERE narrative = 'Synthetic narrative that must be destroyed.')", new { }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.document WHERE id = @ownFile) OR EXISTS (SELECT 1 FROM mcm.document_chunk WHERE document_id = @ownFile)", new { ownFile }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id IN (@only, @caller))", new { only, caller }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person_alias WHERE person_id = @only)", new { only }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.legal_hold WHERE record_id = @reduce)", new { reduce }), "Its released hold too.");
+        // Kept: the person on a kept case, the shared file, the volunteer's hours (without the case or the note).
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @shared)", new { shared }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.document_link WHERE document_id = @sharedFile AND case_id = @kept)", new { sharedFile, kept }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @timeEntry AND case_id IS NULL AND note IS NULL AND hours = 3)", new { timeEntry }));
+
+        // RET-3, AUD-7: the change log keeps what kind of record went, when and by whom, not its content.
+        Assert.IsFalse(await ExistsAsync("""
+            SELECT EXISTS (SELECT 1 FROM audit.change_log
+                            WHERE old_values::text LIKE '%Synthetic narrative%' OR new_values::text LIKE '%Synthetic narrative%'
+                               OR old_values::text LIKE '%Halloway%' OR new_values::text LIKE '%Halloway%'
+                               OR old_values::text LIKE '%Synthetic call details%' OR new_values::text LIKE '%Synthetic call details%'
+                               OR old_values::text LIKE '%about the family%' OR new_values::text LIKE '%about the family%')
+            """, new { }));
+        Assert.IsTrue(await ExistsAsync("""
+            SELECT EXISTS (SELECT 1 FROM audit.change_log WHERE table_name = 'mcm.case_file' AND record_id = @reduce AND operation = 'delete'
+                                                              AND old_values = '{"destroyed": true}' AND user_id = @director)
+            """, new { reduce, director }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.destruction WHERE approved_by = @director AND record_kind = 'case' AND records = 1)", new { director }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE detail LIKE '%Halloway%')", new { }));
+        Assert.IsTrue(await ExistsAsync("""
+            SELECT (SELECT first_broken_id IS NULL FROM audit.verify_chain('change')) AND (SELECT first_broken_id IS NULL FROM audit.verify_chain('access'))
+            """, new { }), "AUD-3: both chains still verify.");
+
+        // RET-9: the reports count it as before.
+        var reportAfter = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(
+            new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), true, false);
+        Assert.AreEqual(
+            reportBefore.Tables.Single(t => t.Key == ReportTables.CasesClosedByCategory).Total,
+            reportAfter.Tables.Single(t => t.Key == ReportTables.CasesClosedByCategory).Total);
+        Assert.AreEqual(
+            reportBefore.Tables.Single(t => t.Key == ReportTables.ActivitiesByType).Total,
+            reportAfter.Tables.Single(t => t.Key == ReportTables.ActivitiesByType).Total);
     }
 
     [TestMethod]
