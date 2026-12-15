@@ -253,6 +253,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
             ?? throw new RecordNotFoundException("The first inquiry doesn't exist, or you can't see it.");
         LoadProperty(RelatedInquiryIdProperty, first.Id);
         LoadProperty(ReceivedAtProperty, first.ReceivedAt);
+        LoadProperty(BackEnteredProperty, first.BackEntered);
         LoadProperty(ChannelProperty, first.Channel);
         // TIP-2: a protected source is never copied to an inquiry that doesn't protect it.
         if (first.Tip is not { SourceProtected: true } && !first.SourceHidden)

@@ -20,8 +20,8 @@ public interface ICaseStatusDal
     /// <summary>
     /// Asks to close an open case, removing the tags unticked on the checklist (CASE-23). The
     /// case closes at once when the approval setting is off or the user is a Director who may
-    /// manage the case; otherwise the request waits for a Director (CASE-7). A back-entered case
-    /// closes at once on the day its paper file gives (HIST-1), with no closing tasks.
+    /// manage the case; otherwise the request waits for a Director (CASE-7). A Director can close a
+    /// back-entered case on the day its paper file gives (HIST-1), with no closing tasks.
     /// </summary>
     Task<ClosureResult> RequestClosureAsync(ClosureRequestData request, CancellationToken ct = default);
 
@@ -50,7 +50,7 @@ public sealed record ClosureRequestSummaryData(
     Guid Id, DateTime RequestedAt, string? RequestedBy, string Reason, Guid ClosingCategoryId, string ClosingCategory,
     string? Decision, DateTime? DecidedAt, string? DecidedBy, string? DecisionNote);
 
-/// <param name="ClosedOn">For a case back-entered from paper only, and needed there: the day the paper file says it closed (HIST-1).</param>
+/// <param name="ClosedOn">HIST-1: a Director recording the closure on a back-entered case's paper file: the day it gives.</param>
 public sealed record ClosureRequestData(Guid CaseId, string Reason, Guid ClosingCategoryId, IReadOnlyList<Guid> RemoveTagIds, DateOnly? ClosedOn = null);
 
 public sealed record ClosureResult(Guid RequestId, bool Closed);

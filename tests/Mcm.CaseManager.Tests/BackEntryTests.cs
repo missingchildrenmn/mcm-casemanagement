@@ -107,11 +107,21 @@ public sealed class BackEntryTests
         entry.OpeningCategoryId = category;
         entry = await entry.SaveAsync();
 
+        // A case worker assigned to it can't record a paper closure: that skips approval (CASE-7).
+        var worker = await TestData.CreateUserAsync("case_worker");
+        await host.GetDataPortal<AssignCaseWorkerCommand>().PortalExecuteAsync(entry.Id, worker, CaseAccess.Edit, true);
+        await using (var workerHost = HostFor(await SignInAsync(worker)))
+        {
+            var asWorker = await workerHost.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(entry.Id);
+            Assert.IsFalse(asWorker.CanCloseFromPaper);
+            var dal = new Dal.Postgres.CaseStatusDal(TestDatabase.SessionsFor(worker));
+            await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await dal.RequestClosureAsync(
+                new ClosureRequestData(entry.Id, "Located safe.", category, [], day.AddDays(3))));
+        }
+
         var close = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(entry.Id);
-        Assert.IsTrue(close.BackEntered);
-        Assert.IsTrue(close.ClosesNow, "It records a closure that already happened.");
+        Assert.IsTrue(close.CanCloseFromPaper);
         close.Reason = "Located safe (from the paper file).";
-        Assert.IsFalse(close.IsSavable, "Needs the day it closed.");
         close.ClosedOn = day.AddDays(-1).ToDateTime(TimeOnly.MinValue);
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await close.SaveAsync(), "Not before it opened.");
         close.ClosedOn = day.AddDays(40).ToDateTime(TimeOnly.MinValue);
@@ -123,12 +133,12 @@ public sealed class BackEntryTests
         Assert.AreEqual(day.AddDays(40), McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(c.ClosedAt!.Value, DateTimeKind.Utc))));
         Assert.AreEqual(day.AddDays(40), McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(c.StatusHistory[^1].ChangedAt, DateTimeKind.Utc))));
         Assert.AreEqual(0L, await ScalarAsync<long>("SELECT count(*) FROM mcm.task WHERE case_id = @id", new { id = entry.Id }),
-            "No take-down or closing tasks for a closure long past.");
+            "No opening tasks for a paper case, and no closing tasks for a closure long past.");
 
         // Reopened in the app, it closes like any other case: today, with no paper date.
         await host.GetDataPortal<ReopenCaseCommand>().PortalExecuteAsync(entry.Id, "New information.");
         var again = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(entry.Id);
-        Assert.IsFalse(again.BackEntered);
+        Assert.IsFalse(again.CanCloseFromPaper);
         again.Reason = "Located safe.";
         Assert.IsTrue(again.IsSavable, again.BrokenRulesCollection.ToString());
         again = await again.SaveAsync();
@@ -170,6 +180,8 @@ public sealed class BackEntryTests
         saved.ReceivedAt = received.AddDays(1);
         saved = await saved.SaveAsync();
         Assert.AreEqual(received.AddDays(1).UtcDateTime, await ScalarAsync<DateTime>("SELECT closed_at FROM mcm.inquiry WHERE id = @id", new { id = inquiry.Id }));
+        Assert.AreEqual(received.AddDays(1).UtcDateTime, await ScalarAsync<DateTime>(
+            "SELECT changed_at FROM mcm.inquiry_status_history WHERE inquiry_id = @id", new { id = inquiry.Id }), "Its history follows too.");
 
         // An everyday inquiry isn't marked, and closes when it is closed.
         var today = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();

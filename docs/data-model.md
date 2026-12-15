@@ -60,10 +60,11 @@ erDiagram
     opened when the file had none), the day it opened (stored as noon in MCM's time zone, or now if
     that is later), its category, missing-since (not after it opened) and reported dates. It opens with nobody assigned and a status
     history entry dated the day it opened. People, files (HIST-2: scans of the paper file are added
-    as documents) and the rest go on the case as usual. Closing it the first time asks for the day the paper file
-    says it closed (not before it opened, not in the future); it closes then at once, with no
-    approval, take-down tasks (CASE-30) or closing tasks (CASE-10), and the status history entry
-    carries that day. Reopened in the app, it closes like any other case from then on.
+    as documents) and the rest go on the case as usual; it gets no opening tasks (CASE-10). Until it
+    has closed in the app, a Director closing it can give the day its paper file says it closed (not
+    before it opened, not in the future): it closes then, at once, with no closing tasks (CASE-10),
+    and the status history entry carries that day; publicity still recorded as running gets its
+    take-down tasks (CASE-30) as on any closure. Left empty, or by anyone else, it closes like any case.
   - An **inquiry** is back-entered by ticking the box when it is first saved (anyone who records
     inquiries: the intake team enters paper inquiries as it does new ones). It is numbered from its
     date received, as every inquiry is; saved as closed, it closed when it was received, in
@@ -630,7 +631,7 @@ when a case opens, so opening tasks are made when the case gets its first edit a
 is always the lead, CASE-26, whether assigned with edit access or given it later), for that case
 worker, due counting from the day the case opened but never before today (an edit assignment made
 while the case is closed counts as the first, so that case gets none); a
-case gets each template's opening task once. The list starts with "48-hour check-in" (high
+case gets each template's opening task once, and a case back-entered from paper (HIST-1) none. The list starts with "48-hour check-in" (high
 priority, due 2 days after opening), which the Administrator can change or retire.
 
 **alert** (built in stage 7 with the kinds `access_change`, for Directors, ADM-10, and

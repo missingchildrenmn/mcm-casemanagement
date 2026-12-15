@@ -29,11 +29,11 @@ else
         <p class="small">A Director approves or declines the request; the case stays open until then.</p>
     }
     <form class="closure-form" @onsubmit="SaveAsync">
-        @if (m.BackEntered)
+        @if (m.CanCloseFromPaper)
         {
-            @* HIST-1: a case from the paper files records the closure the file shows. *@
+            @* HIST-1: a case from the paper files can record the closure the file shows. *@
             <DateField Property="vm.GetPropertyInfo(() => m.ClosedOn)" Max="@Today"
-                       Hint="This case was entered from the paper files: it closes on the day the file gives, with no take-down or closing tasks." />
+                       Hint="This case was entered from the paper files. If the file shows it closed, give that day: it closes then, with no closing tasks. Leave it empty if the case is closing now." />
         }
         <TextField Property="vm.GetPropertyInfo(() => m.Reason)" Rows="3" />
 

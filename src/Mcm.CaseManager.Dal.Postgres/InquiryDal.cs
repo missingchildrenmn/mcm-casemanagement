@@ -167,6 +167,15 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         // TIP-12; a protected person or the user's own record, TEAM-8, TEAM-11); refuse it instead
         // of saving something they then can't open.
         await EnsureStillEditableAsync(s, inquiry.Id, ct);
+        // HIST-1: a back-entered inquiry's first status entry is dated with the paper record, so
+        // correcting the date received moves it too (and the closure with it, above).
+        await s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.inquiry_status_history h
+               SET changed_at = i.received_at
+              FROM mcm.inquiry i
+             WHERE i.id = @Id AND i.back_entered AND h.inquiry_id = i.id AND h.from_status IS NULL
+               AND h.changed_at IS DISTINCT FROM i.received_at
+            """, new { inquiry.Id }, ct));
         if (before != inquiry.Status)
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_at, changed_by)
