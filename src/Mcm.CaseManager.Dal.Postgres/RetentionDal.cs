@@ -128,13 +128,15 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                 d.ClockOn, d.DueOn, d.Action, d.AutomaticHold, d.LegalHoldId, d.LegalHoldReason))],
             [.. holds.Where(h => h.Visible).Select(h => new LegalHoldData(h.Id, h.RecordKind, h.RecordId, h.Label ?? "(no label)", h.PersonId,
                 h.Reason, InquiryDal.Utc(h.PlacedAt), h.PlacedBy))],
-            due.Count(d => !d.Visible));
+            due.Count(d => !d.Visible), holds.Count(h => !h.Visible));
     }
 
     public async Task PlaceHoldAsync(Guid recordId, string reason, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
             throw new ChangeRefusedException("Say why the record is held.");
+        if (reason.Trim().Length > MaxReason)
+            throw new ChangeRefusedException($"Keep the reason to {MaxReason} characters.");
         await using var s = await sessions.BeginAsync(ct);
         if (!await IsDirectorAsync(s, ct))
             throw new ChangeRefusedException("Only a Director places a legal hold.");
@@ -149,24 +151,26 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         if (kind is null || !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 $"SELECT {string.Format(VisibleSql, "@kind", "@recordId")}", new { me = s.UserId, kind, recordId }, ct)))
             throw new RecordNotFoundException("This record doesn't exist, or you can't see it.");
-        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command(
-                "SELECT EXISTS (SELECT 1 FROM mcm.legal_hold WHERE record_id = @recordId AND released_at IS NULL)", new { recordId }, ct)))
+        // Two Directors holding the same record at once: the second is told, not shown a database error.
+        if (await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.legal_hold (record_kind, record_id, reason, placed_by) VALUES (@kind, @recordId, @reason, @me)
+                ON CONFLICT (record_id) WHERE released_at IS NULL DO NOTHING
+                """, new { kind, recordId, reason = reason.Trim(), me = s.UserId }, ct)) == 0)
             throw new ChangeRefusedException("This record is already on legal hold.");
-        await s.Connection.ExecuteAsync(s.Command("""
-            INSERT INTO mcm.legal_hold (record_kind, record_id, reason, placed_by) VALUES (@kind, @recordId, @reason, @me)
-            """, new { kind, recordId, reason = reason.Trim(), me = s.UserId }, ct));
         await s.CommitAsync(ct);
     }
 
     public async Task ReleaseHoldAsync(Guid holdId, string? reason, CancellationToken ct = default)
     {
+        if (reason is not null && reason.Trim().Length > MaxReason)
+            throw new ChangeRefusedException($"Keep the reason to {MaxReason} characters.");
         await using var s = await sessions.BeginAsync(ct);
         if (!await IsDirectorAsync(s, ct))
             throw new ChangeRefusedException("Only a Director releases a legal hold.");
-        var hold = await s.Connection.QuerySingleOrDefaultAsync<(string Kind, Guid RecordId)?>(s.Command("""
-            SELECT record_kind, record_id FROM mcm.legal_hold WHERE id = @holdId AND released_at IS NULL FOR UPDATE
-            """, new { holdId }, ct));
-        if (hold is not { } h || !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+        var h = (await s.Connection.QueryAsync<HoldKey>(s.Command("""
+            SELECT record_kind AS "Kind", record_id AS "RecordId" FROM mcm.legal_hold WHERE id = @holdId AND released_at IS NULL FOR UPDATE
+            """, new { holdId }, ct))).FirstOrDefault();
+        if (h is null || !await s.Connection.ExecuteScalarAsync<bool>(s.Command(
                 $"SELECT {string.Format(VisibleSql, "@kind", "@recordId")}", new { me = s.UserId, kind = h.Kind, recordId = h.RecordId }, ct)))
             throw new RecordNotFoundException("This hold doesn't exist, has been released, or is on a record you can't see.");
         await s.Connection.ExecuteAsync(s.Command("""
@@ -174,6 +178,10 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
             """, new { holdId, me = s.UserId, reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim() }, ct));
         await s.CommitAsync(ct);
     }
+
+    private const int MaxReason = 2000;
+
+    private sealed record HoldKey(string Kind, Guid RecordId);
 
     private static Task<bool> IsDirectorAsync(DbSession s, CancellationToken ct)
         => s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.user_has_role(@me, 'director')", new { me = s.UserId }, ct));

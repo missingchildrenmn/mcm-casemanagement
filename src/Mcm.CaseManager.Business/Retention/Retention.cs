@@ -150,6 +150,9 @@ public partial class RetentionReview : ReadOnlyBase<RetentionReview>
     /// <summary>Records past their period that this Director can't see (TEAM-11).</summary>
     public partial int Hidden { get; private set; }
 
+    /// <summary>Legal holds on records this Director can't see.</summary>
+    public partial int HiddenHolds { get; private set; }
+
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(RetentionReview), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director));
@@ -164,6 +167,7 @@ public partial class RetentionReview : ReadOnlyBase<RetentionReview>
         LoadProperty(DueProperty, await duePortal.FetchChildAsync(data.Due));
         LoadProperty(HoldsProperty, await holdsPortal.FetchChildAsync(data.Holds));
         LoadProperty(HiddenProperty, data.Hidden);
+        LoadProperty(HiddenHoldsProperty, data.HiddenHolds);
         // One entry per kind of record, so each record's access report (AUD-9) shows the review.
         var listed = data.Due.Select(d => (Kind: d.RecordKind == RetentionKinds.Tip ? RetentionKinds.Inquiry : d.RecordKind, d.RecordId))
             .Concat(data.Holds.Select(h => (Kind: h.RecordKind, h.RecordId)))

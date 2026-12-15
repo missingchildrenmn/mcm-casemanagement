@@ -56,7 +56,8 @@ public sealed record RetentionPeriodData(
     string RecordKind, Guid? ClosingCategoryId, string? CategoryName, bool CategoryRetired, int? Years, string Action);
 
 /// <param name="Hidden">Records past their period that this Director can't see.</param>
-public sealed record RetentionReviewData(IReadOnlyList<RetentionDueData> Due, IReadOnlyList<LegalHoldData> Holds, int Hidden);
+/// <param name="HiddenHolds">Legal holds on records this Director can't see.</param>
+public sealed record RetentionReviewData(IReadOnlyList<RetentionDueData> Due, IReadOnlyList<LegalHoldData> Holds, int Hidden, int HiddenHolds);
 
 /// <summary>A record past its period (RET-2).</summary>
 /// <param name="Label">The case or inquiry number, or the team member's name and the record's type.</param>

@@ -77,7 +77,7 @@ else
     {
         <form class="card card-body mb-3 retention-hold-form" @onsubmit="PlaceHoldAsync">
             <label class="form-label" for="hold-reason">Why is @holdLabel held?</label>
-            <textarea id="hold-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="holdReason"></textarea>
+            <textarea id="hold-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="holdReason" @bind:event="oninput"></textarea>
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(holdReason))">Place the hold</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => holdFor = null">Cancel</button>
@@ -88,7 +88,11 @@ else
     <h2 class="h5 mt-4">Legal holds</h2>
     @if (review.Holds.Count == 0)
     {
-        <p class="text-muted retention-no-holds">No record is on legal hold.</p>
+        <p class="text-muted retention-no-holds">@(review.HiddenHolds == 0 ? "No record is on legal hold." : "No record you can see is on legal hold.")</p>
+    }
+    @if (review.HiddenHolds > 0)
+    {
+        <p class="text-muted retention-hidden-holds">@review.HiddenHolds @(review.HiddenHolds == 1 ? "hold is" : "holds are") on records you can't see.</p>
     }
     else
     {

@@ -41,6 +41,27 @@ CREATE TABLE mcm.legal_hold (
     CHECK ((released_at IS NULL) = (released_by IS NULL))
 );
 CREATE UNIQUE INDEX legal_hold_active_idx ON mcm.legal_hold (record_id) WHERE released_at IS NULL;
+
+-- A hold is never deleted, and the only change to it is its release, once.
+CREATE FUNCTION mcm.legal_hold_keep()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'A legal hold is never deleted; release it.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.released_at IS NOT NULL
+       OR (NEW.record_kind, NEW.record_id, NEW.reason, NEW.placed_by, NEW.placed_at)
+          IS DISTINCT FROM (OLD.record_kind, OLD.record_id, OLD.reason, OLD.placed_by, OLD.placed_at) THEN
+        RAISE EXCEPTION 'A legal hold only changes when it is released, once.' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER legal_hold_keep BEFORE UPDATE OR DELETE ON mcm.legal_hold
+    FOR EACH ROW EXECUTE FUNCTION mcm.legal_hold_keep();
 SELECT mcm.enable_standard_triggers('mcm.legal_hold');
 
 -- Every record with a retention period set, with the day its clock started, the day it is due
@@ -82,8 +103,15 @@ records AS (
     SELECT 'case'::text AS record_kind, c.id AS record_id, NULL::uuid AS person_id,
            (c.closed_at AT TIME ZONE 'America/Chicago')::date AS clock_on,
            coalesce(pc.years, pd.years) AS years, 'statistics'::text AS action,
-           CASE WHEN EXISTS (SELECT 1 FROM mcm.case_participant cp JOIN mcm.pep p ON p.person_id = cp.person_id AND p.closed_at IS NULL
-                              WHERE cp.case_id = c.id)
+           CASE WHEN EXISTS (SELECT 1 FROM mcm.pep p
+                              WHERE p.closed_at IS NULL
+                                AND (EXISTS (SELECT 1 FROM mcm.case_participant cp WHERE cp.case_id = c.id AND cp.person_id = p.person_id)
+                                     OR EXISTS (SELECT 1 FROM mcm.pep_link l WHERE l.case_id = c.id AND l.person_id = p.person_id)
+                                     -- People on tips attached to the case (TIP-2) are linked to it too.
+                                     OR EXISTS (SELECT 1 FROM mcm.tip_case tc JOIN mcm.inquiry i ON i.id = tc.inquiry_id
+                                                 WHERE tc.case_id = c.id
+                                                   AND (i.caller_person_id = p.person_id
+                                                        OR EXISTS (SELECT 1 FROM mcm.pep_link l WHERE l.inquiry_id = i.id AND l.person_id = p.person_id)))))
                      THEN 'Someone on the case is a PEP.'
                 WHEN EXISTS (SELECT 1 FROM mcm.related_case rc JOIN mcm.case_file o ON o.id = CASE WHEN rc.case_a = c.id THEN rc.case_b ELSE rc.case_a END
                               WHERE (rc.case_a = c.id OR rc.case_b = c.id) AND rc.unlinked_at IS NULL AND o.status = 'open')

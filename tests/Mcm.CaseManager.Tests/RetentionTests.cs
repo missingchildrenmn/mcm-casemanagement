@@ -131,7 +131,18 @@ public sealed class RetentionTests
             INSERT INTO mcm.related_case (case_a, case_b, reason, linked_by) SELECT least(@related, @open), greatest(@related, @open), 'Same family (synthetic).', @director
             """, new { related, open, director });
 
-        var reviewers = new[] { old, recent, open, withPep, related };
+        // A PEP who calls in a tip attached to the case holds it too, though never a participant.
+        var viaTip = await ClosedCaseAsync(25);
+        var caller = await TestData.CreatePersonAsync("Sable", "Thornbury");
+        await ExecAsync("""
+            WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'tip'),
+            i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, caller_person_id)
+                  SELECT @number, now() - interval '26 years', t.id, t.id, @caller FROM t RETURNING id)
+            INSERT INTO mcm.tip_case (inquiry_id, case_id, attached_by) SELECT i.id, @viaTip, @director FROM i;
+            INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@caller, 'Synthetic test PEP.', @director);
+            """, new { number = "RT-" + Guid.NewGuid().ToString("N")[..10], caller, viaTip, director });
+
+        var reviewers = new[] { old, recent, open, withPep, related, viaTip };
         await using var host = HostFor(await SignInAsync(director));
         var portal = host.GetDataPortal<RetentionReview>();
         var review = await portal.PortalFetchAsync();
@@ -140,11 +151,12 @@ public sealed class RetentionTests
         await SetPeriodsAsync(admin, p => Kind(p, RetentionKinds.Case).Years = 20);
         review = await portal.PortalFetchAsync();
         var due = review.Due.Where(d => reviewers.Contains(d.RecordId)).ToDictionary(d => d.RecordId);
-        CollectionAssert.AreEquivalent(new[] { old, withPep, related }, due.Keys.ToArray(), "RET-7: an open case is never listed; a recent closure isn't due.");
+        CollectionAssert.AreEquivalent(new[] { old, withPep, related, viaTip }, due.Keys.ToArray(), "RET-7: an open case is never listed; a recent closure isn't due.");
         Assert.IsFalse(due[old].IsHeld);
         Assert.AreEqual(RetentionKinds.Statistics, due[old].Action);
         StringAssert.Contains(due[withPep].AutomaticHold, "PEP", "RET-4: held while someone on it is a PEP.");
         StringAssert.Contains(due[related].AutomaticHold, "related case", "RET-4: held while a related case is open.");
+        StringAssert.Contains(due[viaTip].AutomaticHold, "PEP", "A PEP on an attached tip holds the case.");
         Assert.IsTrue(await ScalarAsync<bool>("""
             SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND action = 'report'
                               AND detail = 'retention review' AND record_type = 'case' AND @old = ANY(record_ids))
@@ -169,7 +181,14 @@ public sealed class RetentionTests
         Assert.AreEqual("Synthetic: a records request is pending.", held.LegalHoldReason);
         var hold = review.Holds.Single(h => h.RecordId == old);
         StringAssert.StartsWith(hold.Label, "Case ");
+        await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+            await ExecAsync("DELETE FROM mcm.legal_hold WHERE id = @id", new { id = hold.Id }), "A hold is never deleted.");
+        await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+            await ExecAsync("UPDATE mcm.legal_hold SET reason = 'Changed' WHERE id = @id", new { id = hold.Id }), "Nor rewritten.");
         _ = await holds.PortalExecuteAsync(hold.Id, "Request answered.", true);
+        await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+            await ExecAsync("UPDATE mcm.legal_hold SET released_at = NULL, released_by = NULL WHERE id = @id", new { id = hold.Id }),
+            "A released hold stays released.");
         review = await portal.PortalFetchAsync();
         Assert.IsFalse(review.Due.Single(d => d.RecordId == old).IsHeld);
         Assert.IsFalse(review.Holds.Any(h => h.RecordId == old));

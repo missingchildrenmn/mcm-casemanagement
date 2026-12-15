@@ -125,7 +125,8 @@ else
 
     private void SetYears(RetentionPeriodEdit p, string? text)
     {
-        p.Years = int.TryParse(text, out var years) ? years : null;
+        // Text that isn't a whole number is kept as an error, never as "kept indefinitely".
+        p.Years = string.IsNullOrWhiteSpace(text) ? null : int.TryParse(text, out var years) ? years : -1;
         saved = false;
     }
 
