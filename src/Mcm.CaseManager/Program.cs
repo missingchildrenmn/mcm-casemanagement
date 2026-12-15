@@ -124,7 +124,7 @@ if (!string.IsNullOrWhiteSpace(migrationConnectionString))
 }
 await app.Services.GetRequiredService<McmEnvironment>().InitializeAsync();
 if (string.IsNullOrWhiteSpace(malwareOptions.Host) && !app.Environment.IsDevelopment())
-    app.Logger.LogInformation("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
+    app.Logger.LogWarning("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
 
 if (!app.Environment.IsDevelopment())
 {

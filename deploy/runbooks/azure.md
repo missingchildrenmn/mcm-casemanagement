@@ -3,7 +3,7 @@
 For a volunteer who has never seen the system. Requirements covered: MNT-3, MNT-4, REL-1,
 REL-2, REL-4, SEC-3, SEC-4.
 
-> **Status:** run end to end on 15 December 2026 (the MNT-4 test, in a throwaway resource group
+> **Status:** run end to end on 14 December 2026 (the MNT-4 test, in a throwaway resource group
 > with synthetic data): deploy, first Administrator, upgrade, test a restore, point-in-time
 > restore, rotate the database passwords, the backup vault with a first backup, and turning
 > the malware scanner off and on. Not run: the custom domain (step 6), sign-in providers and
@@ -68,6 +68,8 @@ DOMAIN=cases.example.org  # the app's address
 ## Deploy
 
 ### 1. Resource group and database server
+
+Decide the network access first (below the command): it is fixed when the server is made.
 
 ```sh
 az group create -n $RG -l $LOC
@@ -217,7 +219,6 @@ deployment, never production).
 
 The server keeps 35 days of point-in-time restore by itself, with at most a few minutes of
 changes at risk (REL-1). For 90 days, add an Azure Backup vault with long-term retention:
-
 weekly backups kept **90 days**, not longer: backups older than the retention period must be
 gone (REL-4), so records destroyed under a retention policy don't live on in them.
 
@@ -232,7 +233,12 @@ az dataprotection backup-policy get-default-policy-template \
   --datasource-type AzureDatabaseForPostgreSQLFlexibleServer > policy.json
 sed -i 's/"P3M"/"P90D"/' policy.json      # the template keeps 3 months; REL-4 says 90 days
 az dataprotection backup-policy create -g $RG --vault-name $VAULT -n weekly-90-days --policy policy.json
+```
 
+Then give the vault access to the server and protect it. (After a restore, these are the
+commands to run again for the new server, with `PG` set to it.)
+
+```sh
 # The vault reads the server with its own identity.
 VAULT_PRINCIPAL=$(az dataprotection backup-vault show -g $RG --vault-name $VAULT --query identity.principalId -o tsv)
 PG_ID=$(az postgres flexible-server show -g $RG -n $PG --query id -o tsv)
@@ -250,7 +256,8 @@ az dataprotection backup-instance initialize --datasource-type AzureDatabaseForP
   -l $LOC --policy-id $POLICY_ID --datasource-id $PG_ID > instance.json
 az dataprotection backup-instance validate-for-backup -g $RG --vault-name $VAULT --backup-instance instance.json
 az dataprotection backup-instance create -g $RG --vault-name $VAULT --backup-instance instance.json
-BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT --query "[0].name" -o tsv)
+BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT \
+  --query "[?properties.dataSourceInfo.resourceID=='$PG_ID'].name" -o tsv)
 # A few minutes later, when the status is ProtectionConfigured:
 az dataprotection backup-instance show -g $RG --vault-name $VAULT -n $BI --query properties.protectionStatus.status -o tsv
 az dataprotection backup-instance adhoc-backup -g $RG --vault-name $VAULT -n $BI --rule-name BackupWeekly
@@ -271,6 +278,13 @@ az containerapp revision set-mode -g $RG -n $APP --mode multiple
 az containerapp ingress traffic set -g $RG -n $APP --revision-weight latest=100
 ```
 
+**Exactly one revision may be active.** In multiple-revision mode, any change that makes a new
+revision (`az containerapp update` with a new image, settings or `--yaml`) leaves the old one
+running beside it. Before such a change, deactivate the running revision as below; after any
+change, `az containerapp revision list -g $RG -n $APP -o table` must list one revision, and if
+it lists two, deactivate the older one with `az containerapp revision deactivate --revision
+<its name>`. The commands below that pick "the active revision" stop if there are two.
+
 Then, for every upgrade:
 
 ```sh
@@ -278,11 +292,12 @@ VERSION=<new version tag>
 git fetch --tags && git checkout $VERSION          # build exactly that version
 az acr build -r $ACR -t mcm-casemanager:$VERSION .
 OLD=$(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
-az containerapp revision deactivate -g $RG -n $APP --revision $OLD \
+[ $(echo "$OLD" | wc -w) -eq 1 ] && az containerapp revision deactivate -g $RG -n $APP --revision $OLD \
   && az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv
 ```
 
-**Stop here** unless the last command printed nothing (no active revision). If Azure refused to
+**Stop here** unless the last command printed nothing (no active revision). If nothing ran
+because two revisions were active, deactivate the older one first (above). If Azure refused to
 deactivate it, don't go on: the new version would start while the old one still runs. Ask for
 help instead. Otherwise:
 
@@ -303,7 +318,9 @@ must say `Multiple`).
 - The newest weekly backup in the vault is under a week old:
 
   ```sh
-  BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT --query "[0].name" -o tsv)
+  PG_ID=$(az postgres flexible-server show -g $RG -n $PG --query id -o tsv)
+  BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT \
+    --query "[?properties.dataSourceInfo.resourceID=='$PG_ID'].name" -o tsv)
   az dataprotection recovery-point list -g $RG --vault-name $VAULT --backup-instance-name $BI \
     --query "[].properties.recoveryPointTime" -o tsv
   ```
@@ -332,18 +349,21 @@ read -rs APP_PASSWORD; read -rs OWNER_PASSWORD
 az containerapp secret set -g $RG -n $APP --secrets \
   conn-app="Host=$HOST;Database=mcm;Username=mcm_app;Password=$APP_PASSWORD;SSL Mode=VerifyFull" \
   conn-owner="Host=$HOST;Database=mcm;Username=mcm_owner;Password=$OWNER_PASSWORD;SSL Mode=VerifyFull"
-az containerapp revision restart -g $RG -n $APP \
-  --revision $(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
+ACTIVE=$(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
+[ $(echo "$ACTIVE" | wc -w) -eq 1 ] && az containerapp revision restart -g $RG -n $APP --revision $ACTIVE
 ```
 
+(If the restart didn't run, two revisions are active: see "Exactly one revision" under Upgrade.)
 Then:
 
 1. Sign in as a Director or the Administrator and run **Audit check**: the audit chains must
    still check out.
-2. Add the new server to the backup vault (step 8, with its role assignments): the vault
-   doesn't follow the app.
-3. From now on the server is `$NEW`: use `PG=$NEW` in every later command.
-4. Stop the old server (`az postgres flexible-server stop`). Azure starts a stopped server again
+2. From now on the server is `$NEW`: run `OLDPG=$PG; PG=$NEW`, and use it in every later
+   command.
+3. Add the new server to the backup vault: the vault doesn't follow the app. Run the second
+   and third command blocks of step 8 (access and protection), not the vault and policy
+   creation.
+4. Stop the old server (`az postgres flexible-server stop -g $RG -n $OLDPG`). Azure starts a stopped server again
    after 7 days: once the new one has run for a week and its backups are checked, delete the
    old one (`az postgres flexible-server delete`). Remove it from the vault first: vault >
    **Backup instances** > the old server > **Stop backup**, keeping the backups until they
