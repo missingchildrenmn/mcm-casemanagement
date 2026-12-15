@@ -111,6 +111,11 @@ public sealed class SyntheticDataTests
         Assert.AreEqual(0, second.Inquiries);
         Assert.AreEqual(0, second.Tasks);
         Assert.AreEqual(0, second.Tags);
+        Assert.IsGreaterThan(0, first.Relationships);
+        Assert.AreEqual(1, first.DoNotDisclose);
+        Assert.IsGreaterThan(0, first.TimeEntries);
+        Assert.AreEqual(2, first.Peps);
+        Assert.IsTrue(second.AddedNothing);
 
         await using var connection = await dataSource.OpenConnectionAsync();
         var leads = await connection.ExecuteScalarAsync<long>(
@@ -118,5 +123,13 @@ public sealed class SyntheticDataTests
         Assert.AreEqual(12L, leads);
         var numbers = (await connection.QueryAsync<string>("SELECT number FROM mcm.case_file")).ToList();
         Assert.IsTrue(numbers.All(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^\d{2}-\d{4}-\d{2}$")), string.Join(", ", numbers));
+
+        // The PEP turned up on a second case: the database linked the file and alerted the case team.
+        Assert.AreEqual(1L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.pep WHERE closed_at IS NULL"));
+        Assert.IsGreaterThan(0L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.pep_link"));
+        Assert.IsGreaterThan(0L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.alert WHERE kind = 'pep_linked'"));
+        // Both audit chains still check out.
+        Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>(
+            "SELECT count(*) FROM (SELECT problem FROM audit.verify_chain('change') UNION ALL SELECT problem FROM audit.verify_chain('access')) x WHERE problem IS NOT NULL"));
     }
 }

@@ -14,7 +14,16 @@ namespace Mcm.CaseManager.SyntheticData;
 public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
 {
     public sealed record Result(int Users, int Cases, int Assignments, int People, int Inquiries = 0, int Activities = 0,
-        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0, int CaseTags = 0, int Professionals = 0, int CaseActivities = 0, int Referrals = 0);
+        int Tasks = 0, int Files = 0, int Tags = 0, int TeamMembers = 0, int Trainings = 0, int Screenings = 0, int References = 0, int Incidents = 0, int Milestones = 0, int Participants = 0, int CaseTags = 0, int Professionals = 0, int CaseActivities = 0, int Referrals = 0,
+        int Relationships = 0, int DoNotDisclose = 0, int TimeEntries = 0, int Peps = 0)
+    {
+        /// <summary>Whether the run added nothing (every part was already there).</summary>
+        public bool AddedNothing => Users == 0 && Cases == 0 && Assignments == 0 && People == 0 && Inquiries == 0 && Activities == 0
+            && Tasks == 0 && Files == 0 && Tags == 0 && TeamMembers == 0
+            && Trainings == 0 && Screenings == 0 && References == 0 && Incidents == 0 && Milestones == 0 && Participants == 0
+            && CaseTags == 0 && Professionals == 0 && CaseActivities == 0 && Referrals == 0 && Relationships == 0
+            && DoNotDisclose == 0 && TimeEntries == 0 && Peps == 0;
+    }
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>
     private static readonly (string Label, string[] Roles)[] UserTemplates =
@@ -53,7 +62,11 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var addProfessionals = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.organization", cancellationToken: ct)) == 0;
         var addCaseActivities = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.activity WHERE case_id IS NOT NULL", cancellationToken: ct)) == 0;
         var addReferrals = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.referral", cancellationToken: ct)) == 0;
-        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants && !addCaseTags && !addProfessionals && !addCaseActivities && !addReferrals)
+        var addRelationships = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.person_relationship", cancellationToken: ct)) == 0;
+        var addHours = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT count(*) FROM mcm.time_entry", cancellationToken: ct)) == 0;
+        var addPeps = await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT (SELECT count(*) FROM mcm.pep) + (SELECT count(*) FROM mcm.pep_request)", cancellationToken: ct)) == 0;
+        if (!addUsers && !addPeople && !addInquiries && !addTasks && !addTags && !addTeam && !addTrainings && !addScreenings && !addMembers && !addParticipants && !addCaseTags && !addProfessionals && !addCaseActivities && !addReferrals
+            && !addRelationships && !addHours && !addPeps)
             return new Result(0, 0, 0, 0);
 
         await using var tx = await connection.BeginTransactionAsync(ct);
@@ -88,10 +101,16 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         var caseActivities = addCaseActivities ? await SyntheticCaseActivities.AddAsync(connection, tx, seed + 10, ct) : 0;
         // After the professionals (organizations and their people) and the cases.
         var referrals = addReferrals ? await SyntheticReferrals.AddAsync(connection, tx, seed + 11, ct) : 0;
+        // After the participants and the professionals (friends are people on no case and in no organization).
+        var (relationships, doNotDisclose) = addRelationships ? await SyntheticRelationships.AddAsync(connection, tx, seed + 12, ct) : (0, 0);
+        // After the team and the cases.
+        var timeEntries = addHours ? await SyntheticHours.AddAsync(connection, tx, seed + 13, ct) : 0;
+        // After the participants: a PEP turning up on another case is a new participant.
+        var peps = addPeps ? await SyntheticPeps.AddAsync(connection, tx, ct) : 0;
 
         await tx.CommitAsync(ct);
         return new Result(users, cases, assignments, people, inquiries, activities, tasks, files, tags, team, trainings, screenings, references,
-            incidents, milestones, participants, caseTags, professionals, caseActivities, referrals);
+            incidents, milestones, participants, caseTags, professionals, caseActivities, referrals, relationships, doNotDisclose, timeEntries, peps);
     }
 
     private static async Task<(int Users, int Cases, int Assignments)> AddUsersAndCasesAsync(
