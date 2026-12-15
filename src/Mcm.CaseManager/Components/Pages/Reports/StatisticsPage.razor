@@ -15,7 +15,8 @@
 <p class="text-muted">
     Counts only, with no names or case details. Counts from 1 to @((report?.MinCount ?? 3) - 1) are shown as
     “&lt;@(report?.MinCount ?? 3)”, and where one count in a row or column is hidden the next smallest is hidden too,
-    shown as “–”, so no family can be picked out.
+    shown as “–”, so no family can be picked out. Old cases reduced to statistics under the retention
+    policy still count, by the month things happened: a month counts in the period that holds its first day.
 </p>
 
 <form class="row g-2 align-items-end mb-3 statistics-filters" @onsubmit="RunAsync">

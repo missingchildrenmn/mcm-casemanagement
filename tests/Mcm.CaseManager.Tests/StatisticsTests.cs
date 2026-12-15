@@ -90,9 +90,10 @@ public sealed class StatisticsTests
     [TestMethod]
     public async Task ACaseReducedToStatisticsCountsAsItDidWhenLive()
     {
-        // RET-9: closed cases in 1957, each with an activity (with an interpreter), a referral, a done
-        // task and a tag. Their statistics records must give the reports the same counts the cases
-        // do. Three of them, so no count is hidden as small (RPT-5).
+        // RET-9: closed cases in 1957, each opened from an inquiry, with an activity (with an
+        // interpreter), a referral, a done task and a tag. Their statistics records must give the
+        // reports the same counts the cases do, with and without paper records. Three live ones, so
+        // no count is hidden as small (RPT-5), and one entered from paper (closed on paper too).
         var year = 1957;
         var stem = Guid.NewGuid().ToString("N")[..8];
         var caseIds = new List<Guid>();
@@ -103,16 +104,24 @@ public sealed class StatisticsTests
                 "INSERT INTO mcm.tag (name) VALUES (@n) RETURNING id", new { n = "Reduced " + stem }));
             var org = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
                 "INSERT INTO mcm.organization (name, kind) VALUES (@n, 'other') RETURNING id", new { n = "Synthetic agency " + stem }));
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 4; i++)
             {
             var caseId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
-                INSERT INTO mcm.case_file (number, status, opened_at, closed_at, opening_category_id, current_category_id, closing_category_id)
+                INSERT INTO mcm.case_file (number, status, opened_at, closed_at, opening_category_id, current_category_id, closing_category_id, back_entered)
                 SELECT @number, 'closed', make_timestamptz(@year, 2, 10, 12, 0, 0, 'America/Chicago'), make_timestamptz(@year, 5, 20, 12, 0, 0, 'America/Chicago'),
-                       k.id, k.id, k.id
+                       k.id, k.id, k.id, @paper
                   FROM mcm.case_category k WHERE k.name = 'Runaway'
                 RETURNING id
-                """, new { number = "STAT-" + Guid.NewGuid().ToString("N")[..12], year }));
+                """, new { number = "STAT-" + Guid.NewGuid().ToString("N")[..12], year, paper = i == 3 }));
             caseIds.Add(caseId);
+            await s.Connection.ExecuteAsync(s.Command("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request'),
+                i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, channel, status, closed_at, back_entered)
+                      SELECT @number, make_timestamptz(@year, 2, 9, 12, 0, 0, 'America/Chicago'), t.id, t.id, 'phone',
+                             'closed', make_timestamptz(@year, 2, 10, 12, 0, 0, 'America/Chicago'), @paper FROM t RETURNING id)
+                INSERT INTO mcm.intake (inquiry_id, assessed_at, decision, reason, case_id, recorded_by)
+                SELECT i.id, make_timestamptz(@year, 2, 10, 11, 0, 0, 'America/Chicago'), 'accept', 'Synthetic.', @caseId, @owner FROM i;
+                """, new { number = "SI-" + Guid.NewGuid().ToString("N")[..12], year, caseId, paper = i == 3, owner = taskOwner }));
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.case_tag (case_id, tag_id, added_at) VALUES (@caseId, @tag, make_timestamptz(@year, 2, 11, 12, 0, 0, 'America/Chicago'));
                 INSERT INTO mcm.activity (case_id, type_id, occurred_at, interpreter_used, interpreter_language_id)
@@ -130,24 +139,43 @@ public sealed class StatisticsTests
         await using var host = HostFor(await SignInAsync(director));
         var from = new DateTime(year, 1, 1);
         var to = new DateTime(year, 12, 31);
-        var before = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(from, to, true, false);
-        var tagsBefore = await host.GetDataPortal<TagReport>().PortalFetchAsync(from, to, TagReportModes.AtClosure, true, false);
+        var reports = host.GetDataPortal<StatisticsReport>();
+        var tagReports = host.GetDataPortal<TagReport>();
+        var before = new[] { await reports.PortalFetchAsync(from, to, true, false), await reports.PortalFetchAsync(from, to, false, false) };
+        async Task<string> TagCountsAsync()
+        {
+            var counts = new List<string>();
+            foreach (var mode in new[] { TagReportModes.AtClosure, TagReportModes.AnyTime })
+                foreach (var withPaper in new[] { true, false })
+                    counts.Add((await tagReports.PortalFetchAsync(from, to, mode, withPaper, false)).Single(t => t.Path == "Reduced " + stem).Value);
+            return string.Join(" ", counts);
+        }
+        Assert.AreEqual("4 3 4 3", await TagCountsAsync(), "At closure and any time, with and without the paper case.");
 
         await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
             foreach (var caseId in caseIds)
                 await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId });
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            await using var tx = await owner.BeginTransactionAsync();
+            await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx);
+            await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+                await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx), "Once per case.");
+            await tx.RollbackAsync();
+        }
         await using (var app = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
             await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
                 await app.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }), "Only the destruction procedure writes them.");
 
         // The case and its statistics record now both count: every table that counted the case doubles.
-        var after = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(from, to, true, false);
-        foreach (var key in new[]
+        var after = new[] { await reports.PortalFetchAsync(from, to, true, false), await reports.PortalFetchAsync(from, to, false, false) };
+        foreach (var (key, run) in new[]
                  {
+                     ReportTables.InquiriesByType, ReportTables.InquiriesByChannel, ReportTables.IntakeDecisions,
                      ReportTables.CasesOpenedByCategory, ReportTables.CasesClosedByCategory, ReportTables.CasesOpenedByAge,
                      ReportTables.CasesClosedByAge, ReportTables.ActivitiesByType, ReportTables.ReferralsByAgency,
                      ReportTables.ReferralsByStatus, ReportTables.InterpretersByLanguage, ReportTables.TaskTimeliness,
-                 })
+                 }.SelectMany(k => new[] { (k, 0), (k, 1) }))
         {
             // Overdue tasks are counted as they are now, across every test's records.
             static bool Overdue(string label) => label.Contains("verdue", StringComparison.Ordinal);
@@ -156,12 +184,11 @@ public sealed class StatisticsTests
             static string Doubled(StatisticsReport r, string key)
                 => string.Join(", ", r.Tables.Single(t => t.Key == key).Rows.Where(x => x.Value != "0" && !Overdue(x.Label))
                     .Select(x => $"{x.Label}={int.Parse(x.Value, System.Globalization.CultureInfo.InvariantCulture) * 2}"));
-            Assert.AreNotEqual("", Rows(before, key), key);
-            Assert.AreEqual(Doubled(before, key), Rows(after, key), key);
+            var label = key + (run == 0 ? " with paper" : " without paper");
+            Assert.AreNotEqual("", Rows(before[run], key), label);
+            Assert.AreEqual(Doubled(before[run], key), Rows(after[run], key), label);
         }
-        var tagsAfter = await host.GetDataPortal<TagReport>().PortalFetchAsync(from, to, TagReportModes.AtClosure, true, false);
-        Assert.AreEqual("3", tagsBefore.Single(t => t.Path == "Reduced " + stem).Value);
-        Assert.AreEqual("6", tagsAfter.Single(t => t.Path == "Reduced " + stem).Value);
+        Assert.AreEqual("8 6 8 6", await TagCountsAsync());
 
         await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
         {

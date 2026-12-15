@@ -993,15 +993,20 @@ from paper and whether its closure was (HIST-3), and its tags at closure and at 
 `case_statistic_count` keeps counts by month of what happened on the case and the inquiries that go
 with it (`mcm.case_inquiries`: the inquiry it was opened from and tips attached to it alone):
 inquiries by type and channel, intake decisions, activities by type (the services provided),
-interpreters by language, referrals by agency and status, tasks done on time or late, and volunteer
-hours by kind. Keys are list ids or codes. No key back to the destroyed case, no case number, no
+interpreters by language, referrals by agency and status, and tasks done on time or late. Keys are
+list ids or codes; ids are random, so they carry no time. Volunteer hours are not copied: time
+entries belong to the team member and are kept (detached from the case) when it is reduced, so the
+hours reports keep counting them. No key back to the destroyed case, no case number, no
 exact date, place, name or free text. `mcm.case_statistic_build(case)` writes them; only the
 destruction procedure may run it (the application login can't write these tables). The statistics
-and tag reports count them with live records: a record counts when its month starts within the
-period or the period starts within that month, so a period that cuts a month in two counts the
-whole month for these records. Without paper records (HIST-3), a reduced case's opening is left out
-when it was entered from paper, its closure when that was too, and its counts when they were dated
-before it was entered; in the tag report's "any time" mode it counts only if it closed in the app.
+and tag reports count them with live records, a month at a time: a month counts in the period that
+holds its first day, so periods that split a month still add up (a period starting mid-month leaves
+that month's reduced records to the period before). In the tag report's "any time" mode a reduced
+case counts when its months overlap the period. Without paper records (HIST-3), a reduced case's
+opening is left out when it was entered from paper, its closure when that was too, and its counts
+when they were dated before it was entered; "any time" counts it only from the month it was
+entered. The change log keeps which transaction wrote a statistics record, so the destroyed case's
+id (its content purged) can be matched to it; the record holds nothing that names anyone.
 
 ### Audit
 

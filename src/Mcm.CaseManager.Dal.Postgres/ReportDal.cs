@@ -15,8 +15,8 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
     // referral statuses, task timeliness) list every current value, 0 included, and a retired one
     // only when it has a count; the others (channels, age groups, agencies, languages) list only
     // values that have a count. RET-9: cases reduced to statistics count with live records, by the
-    // month things happened (a month counts when it starts within the period, or the period starts
-    // within it).
+    // month things happened: a month counts in the period that holds its first day, so periods that
+    // split a month still add up.
     private const string StatisticsSql = $"""
         WITH case_age AS (
             SELECT c.id,
@@ -36,14 +36,14 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         sc AS (
             SELECT n.kind, n.key, sum(n.n)::int AS n
               FROM mcm.case_statistic_count n
-             WHERE n.month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT n.from_paper)
+             WHERE n.month BETWEEN @from::date AND @to::date AND (@withPaper OR NOT n.from_paper)
              GROUP BY n.kind, n.key
         ),
         so AS (
-            SELECT s.* FROM mcm.case_statistic s WHERE s.opened_month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT s.back_entered)
+            SELECT s.* FROM mcm.case_statistic s WHERE s.opened_month BETWEEN @from::date AND @to::date AND (@withPaper OR NOT s.back_entered)
         ),
         sz AS (
-            SELECT s.* FROM mcm.case_statistic s WHERE s.closed_month BETWEEN date_trunc('month', @from::date)::date AND @to::date AND (@withPaper OR NOT s.closed_from_paper)
+            SELECT s.* FROM mcm.case_statistic s WHERE s.closed_month BETWEEN @from::date AND @to::date AND (@withPaper OR NOT s.closed_from_paper)
         )
         SELECT 'inquiries_type' AS "Table", t.name AS "Row", NULL AS "Column", t.sort_order AS "Sort",
                (count(i.id) + coalesce((SELECT sc.n FROM sc WHERE sc.kind = 'inquiry_type' AND sc.key = t.id::text), 0))::int AS "Count"
@@ -177,17 +177,20 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
                     (c.created_at AT TIME ZONE 'America/Chicago')::date <= @to::date
                     AND (c.closed_at IS NULL OR (c.closed_at AT TIME ZONE 'America/Chicago')::date >= greatest(@from::date, (c.created_at AT TIME ZONE 'America/Chicago')::date))))
             UNION
-            -- RET-9: cases reduced to statistics, by month. Without paper records, a back-entered one
-            -- counts any time only if it closed in the app (it was open there).
+            -- RET-9: cases reduced to statistics, by month: at closure in the period that holds the
+            -- first day of the month it closed; any time when its months overlap the period. Without
+            -- paper records, a back-entered one counts any time only from the month it was entered.
             SELECT s.id, unnest(s.closure_tag_ids)
               FROM mcm.case_statistic s
              WHERE @mode = 'closure' AND (@withPaper OR NOT s.closed_from_paper)
-               AND s.closed_month BETWEEN date_trunc('month', @from::date)::date AND @to::date
+               AND s.closed_month BETWEEN @from::date AND @to::date
             UNION
             SELECT s.id, unnest(s.tag_ids)
               FROM mcm.case_statistic s
-             WHERE @mode = 'any' AND (@withPaper OR NOT s.closed_from_paper)
+             WHERE @mode = 'any'
                AND s.opened_month <= @to::date AND s.closed_month >= date_trunc('month', @from::date)::date
+               AND (@withPaper OR NOT s.back_entered OR (
+                    s.entered_month <= @to::date AND s.closed_month >= greatest(date_trunc('month', @from::date)::date, s.entered_month)))
         ),
         counts AS (
             SELECT up.ancestor_id AS tag_id, count(DISTINCT tagged.case_id)::int AS n
