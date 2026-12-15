@@ -21,7 +21,7 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         public bool AddedNothing => Users == 0 && People == 0 && Inquiries == 0 && Tasks == 0 && Tags == 0 && TeamMembers == 0
             && Trainings == 0 && Screenings == 0 && References == 0 && Incidents == 0 && Milestones == 0 && Participants == 0
             && CaseTags == 0 && Professionals == 0 && CaseActivities == 0 && Referrals == 0 && Relationships == 0
-            && TimeEntries == 0 && Peps == 0;
+            && DoNotDisclose == 0 && TimeEntries == 0 && Peps == 0;
     }
 
     /// <summary>A sign-in user per role, so each role can be tried.</summary>

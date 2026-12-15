@@ -41,15 +41,19 @@ internal static class SyntheticHours
               JOIN mcm.app_user u ON u.id = a.user_id
              WHERE u.person_id IS NOT NULL ORDER BY 1, 2
             """, transaction: tx, cancellationToken: ct))).ToLookup(x => x.Person, x => x.Case);
-        if (types.Count == 0 || members.Count == 0 || director is null)
+        if (types.Count == 0 || members.Count == 0)
             return 0;
         var caseWork = types.FirstOrDefault(t => t.Name == "Case work").Id;
+        // A month in one entry is general work, never case work without its case.
+        var lumpType = types.FirstOrDefault(t => t.Id != caseWork).Id;
 
         var today = DateTime.UtcNow.Date;
         var count = 0;
         foreach (var (person, user) in members)
         {
-            var enteredBy = user ?? director.Value;
+            // Entered by the member, or by the Director for a member without an account.
+            if ((user ?? director) is not { } enteredBy)
+                continue;
             var cases = assigned[person].ToList();
             for (var i = random.Int(4, 9); i > 0; i--)
             {
@@ -59,10 +63,10 @@ internal static class SyntheticHours
                     onCase ? cases[random.Int(0, cases.Count - 1)] : null, random.Bool(0.5f) ? random.ArrayElement(Notes) : null, enteredBy);
             }
             // One month entered at once (VOL-3: a period, for those who log in lumps).
-            if (random.Bool(0.5f))
+            if (lumpType != Guid.Empty && random.Bool(0.5f))
             {
                 var month = new DateTime(today.Year, today.Month, 1).AddMonths(-random.Int(2, 6));
-                count += await Insert(person, month, month.AddMonths(1).AddDays(-1), random.Int(8, 30), types[0].Id, null,
+                count += await Insert(person, month, month.AddMonths(1).AddDays(-1), random.Int(8, 30), lumpType, null,
                     "Hours for the month.", enteredBy);
             }
         }

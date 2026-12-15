@@ -14,31 +14,40 @@ internal static class SyntheticPeps
 {
     public static async Task<int> AddAsync(NpgsqlConnection connection, NpgsqlTransaction tx, CancellationToken ct)
     {
+        // One row per case (its first subject and parent), whatever else is on it.
         var cases = (await connection.QueryAsync<CaseRow>(new CommandDefinition("""
-            SELECT c.id AS CaseId, c.opened_at AS Opened,
-                   s.id AS SubjectRow, s.person_id AS Subject, p.id AS ParentRow, p.person_id AS Parent,
-                   (SELECT a.user_id FROM mcm.case_assignment a WHERE a.case_id = c.id AND a.is_lead LIMIT 1) AS Lead
-              FROM mcm.case_file c
-              JOIN mcm.case_participant s ON s.case_id = c.id AND s.role = 'subject'
-              JOIN mcm.case_participant p ON p.case_id = c.id AND p.role = 'parent_guardian'
-             ORDER BY c.opened_at, c.id
+            SELECT * FROM (
+                SELECT DISTINCT ON (c.id) c.id AS CaseId, c.opened_at AS Opened,
+                       s.person_id AS Subject, p.id AS ParentRow, p.person_id AS Parent,
+                       (SELECT a.user_id FROM mcm.case_assignment a WHERE a.case_id = c.id AND a.is_lead LIMIT 1) AS Lead
+                  FROM mcm.case_file c
+                  JOIN mcm.case_participant s ON s.case_id = c.id AND s.role = 'subject'
+                  JOIN mcm.case_participant p ON p.case_id = c.id AND p.role = 'parent_guardian'
+                 ORDER BY c.id, s.created_at, p.created_at) x
+             ORDER BY Opened, CaseId
             """, transaction: tx, cancellationToken: ct))).ToList();
         var director = await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition("""
             SELECT u.id FROM mcm.app_user u JOIN mcm.app_user_role r ON r.user_id = u.id AND r.role = 'director'
              ORDER BY u.id LIMIT 1
             """, transaction: tx, cancellationToken: ct));
-        if (cases.Count < 6 || director is null)
+        if (cases.Count < 3 || director is null)
             return 0;
 
         // The parent of the second case: asked for by the case's lead, designated by a Director.
         var first = cases[1];
         var pep = first.Parent;
+        // A later case they aren't on yet, where they turn up again; and someone else for a closed
+        // designation. (Synthetic people can repeat across cases when there are few of them.)
+        var onCase = (await connection.QueryAsync<Guid>(new CommandDefinition(
+            "SELECT DISTINCT case_id FROM mcm.case_participant WHERE person_id = @pep", new { pep }, tx, cancellationToken: ct))).ToHashSet();
+        var turnUp = cases.Skip(2).FirstOrDefault(c => !onCase.Contains(c.CaseId));
+        var closed = cases.FirstOrDefault(c => c.CaseId != first.CaseId && c.Subject != pep);
         if (first.Lead is { } lead)
         {
             await Exec("""
                 INSERT INTO mcm.pep_request (person_id, case_id, note, requested_by, requested_at)
-                VALUES (@pep, @caseId, 'Synthetic: the same parent was named in an older case; please consider a designation.', @lead, @at)
-                """, new { pep, caseId = first.CaseId, lead, at = Past(first.Opened.AddDays(7)) });
+                VALUES (@pep, @caseId, 'Synthetic: the same parent was named in an older case; please consider a designation.', @lead, least(@at, now()))
+                """, new { pep, caseId = first.CaseId, lead, at = first.Opened.AddDays(7) });
             // As the app does: the request is an alert to the Directors (never to the person themself).
             await Exec("""
                 INSERT INTO mcm.alert (user_id, kind, record_type, record_id)
@@ -50,16 +59,18 @@ internal static class SyntheticPeps
         }
         await Exec("""
             INSERT INTO mcm.pep (person_id, reason, designated_by, designated_at)
-            VALUES (@pep, 'Synthetic: took the child out of state twice without the other parent''s consent.', @director, @at)
-            """, new { pep, director, at = Past(first.Opened.AddDays(9)) });
+            VALUES (@pep, 'Synthetic: took the child out of state twice without the other parent''s consent.', @director, least(@at, now()))
+            """, new { pep, director, at = first.Opened.AddDays(9) });
         var count = 1;
 
         // PEP-5: they turn up on a later case; the triggers link the file and alert the case team.
-        await Exec("""
-            INSERT INTO mcm.case_participant (case_id, person_id, role, is_tip_contact)
-            VALUES (@caseId, @pep, 'relative', false)
-            ON CONFLICT DO NOTHING
-            """, new { caseId = cases[5].CaseId, pep });
+        if (turnUp is not null)
+        {
+            await Exec("""
+                INSERT INTO mcm.case_participant (case_id, person_id, role, is_tip_contact)
+                VALUES (@caseId, @pep, 'relative', false)
+                """, new { caseId = turnUp.CaseId, pep });
+        }
 
         // PEP-3, PEP-4, PEP-14: outside records, one shared and one for the Directors only.
         var record = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition("""
@@ -96,19 +107,17 @@ internal static class SyntheticPeps
             """, new { pep, row = first.ParentRow, director });
 
         // A second designation, closed after a review.
-        var closed = cases[4];
+        if (closed is null)
+            return count;
         await Exec("""
             INSERT INTO mcm.pep (person_id, reason, designated_by, designated_at, closed_by, closed_at, close_reason)
-            VALUES (@person, 'Synthetic: ran away repeatedly with the same adult.', @director, @designated, @director, @closed,
+            VALUES (@person, 'Synthetic: ran away repeatedly with the same adult.', @director, least(@designated, now()), @director, least(@closed, now()),
                     'Synthetic: no further concerns after the review.')
-            """, new { person = closed.Subject, director, designated = Past(closed.Opened.AddDays(3)), closed = Past(closed.Opened.AddDays(60)) });
+            """, new { person = closed.Subject, director, designated = closed.Opened.AddDays(3), closed = closed.Opened.AddDays(60) });
         count++;
         return count;
 
         Task Exec(string sql, object args) => connection.ExecuteAsync(new CommandDefinition(sql, args, tx, cancellationToken: ct));
-
-        // Never in the future: a recently opened case gets today's time instead (designations stay in order).
-        static DateTime Past(DateTime at) => at < DateTime.UtcNow ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : DateTime.UtcNow;
 
         static string Day(DateTime d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -117,7 +126,6 @@ internal static class SyntheticPeps
     {
         public Guid CaseId { get; init; }
         public DateTime Opened { get; init; }
-        public Guid SubjectRow { get; init; }
         public Guid Subject { get; init; }
         public Guid ParentRow { get; init; }
         public Guid Parent { get; init; }
