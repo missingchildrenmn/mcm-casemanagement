@@ -1160,8 +1160,12 @@ one (not task timeliness), and only those are checked against their total. Every
 HIST-3 (migration `0044_back_entered_reports.sql`): both reports count records entered from the paper
 files unless "Include records entered from paper" is unticked. Then back-entered cases and inquiries
 are left out, and so is what belongs to them: intakes, activities (and interpreters), referrals and
-tasks, through `mcm.is_back_entered(case, inquiry)`. The page title, the CSV's file name and the
-access-log entry say when they were left out.
+tasks, through `mcm.is_back_entered(case, inquiry)`; an intake goes with the case it opened, so a
+live case opened from a paper inquiry counts as live with its intake. The page title, the CSV (its
+name, and a first line in the statistics file) and the access-log entry say when they were left out.
+Running a period both ways shows how many paper records it has, a difference small-count
+suppression (RPT-5) doesn't check; like comparing overlapping periods, this is left to MCM's judgment
+about who holds the Reporter role.
 
 ## Mapping from MCM's planning document
 

@@ -44,7 +44,10 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         SELECT 'intake_decisions', d.decision, NULL, d.ord, count(x.id)::int
           FROM (VALUES ('accept', 1), ('decline', 2), ('refer', 3)) d (decision, ord)
           LEFT JOIN mcm.intake x ON x.decision = d.decision AND (x.assessed_at {Local}
-                AND (@withPaper OR NOT mcm.is_back_entered(x.case_id, x.inquiry_id))
+                -- An intake goes with the case it opened (a live case opened from a paper inquiry is live
+                -- work), and with its inquiry otherwise.
+                AND (@withPaper OR NOT CASE WHEN x.case_id IS NOT NULL THEN mcm.is_back_entered(x.case_id, NULL)
+                                            ELSE mcm.is_back_entered(NULL, x.inquiry_id) END)
          GROUP BY d.decision, d.ord
         UNION ALL
         SELECT 'cases_opened_category', k.name, NULL, k.sort_order, count(c.id)::int

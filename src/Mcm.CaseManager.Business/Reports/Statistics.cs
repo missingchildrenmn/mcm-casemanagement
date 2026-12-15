@@ -161,6 +161,9 @@ public partial class StatisticsReport : ReadOnlyBase<StatisticsReport>
     public string ToCsv()
     {
         var csv = new StringBuilder("Table,Row,Column,Count\r\n");
+        // HIST-3: said in the file itself, not only in its name.
+        if (!IncludesBackEntered)
+            csv.Append("\"Records entered from paper\",\"Left out\",,\r\n");
         foreach (var t in Tables)
         {
             foreach (var r in t.Rows)
