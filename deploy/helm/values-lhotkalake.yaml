@@ -21,6 +21,10 @@ database:
     size: 10Gi
     storageClass: longhorn
 
+# The POC runs the malware scanner (own hardware, so it costs nothing extra).
+malwareScanner:
+  enabled: true
+
 backup:
   objectStore:
     destinationPath: s3://CHANGE-ME-bucket/lhotkalake

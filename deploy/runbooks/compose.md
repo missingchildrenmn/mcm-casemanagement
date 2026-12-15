@@ -35,7 +35,7 @@ lost if the host is lost (REL-1 allows 15).
 You need:
 
 1. **A Linux host** (a small cloud VM is enough: 2 CPUs, 4 GB memory, 40 GB disk) with Docker
-   Engine and the Compose plugin, a firewall that allows only ports 22 (SSH, preferably from
+   Engine and the Compose plugin (2.20 or later), a firewall that allows only ports 22 (SSH, preferably from
    known addresses only), 80 and 443, and automatic security updates. Use a VM whose disk is
    encrypted at rest (SEC-4): most cloud providers do this by default; on your own hardware,
    use LUKS full-disk encryption.

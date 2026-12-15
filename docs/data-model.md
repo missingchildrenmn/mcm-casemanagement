@@ -816,8 +816,9 @@ programs, macOS programs, `#!` scripts), whatever its name, and then sends the b
 clamd (`IMalwareScanner`, set by `Malware:Host`; deploy/runbooks/malware-scanning.md). A file
 with malware is never stored: the upload is refused, and the refusal is written to the access
 log as `access-denied` against the record the file was for, with the signature name. When the
-scanner doesn't answer, uploads are refused (never stored unchecked). Without a scanner
-configured (development), files are stored and marked not scanned.
+scanner doesn't answer, uploads are refused (never stored unchecked). Scanning is optional and
+off by default: without a scanner configured, files are stored and marked not scanned (programs
+and scripts are still refused).
 **document** gains `malware_scan` (`clean` or `not_scanned`) and `malware_scanned_at` (set
 exactly when clean); the document page says which. Files stored before 0041 are `not_scanned`.
 

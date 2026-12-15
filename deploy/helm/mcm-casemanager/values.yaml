@@ -24,10 +24,12 @@ app:
   # valueFrom.secretKeyRef for anything secret.
   extraEnv: []
 
-# DOC-5: ClamAV's clamd checks every upload before it is stored. Its only outbound traffic is the
-# signature updates; files never leave the cluster. Runbook: deploy/runbooks/malware-scanning.md.
+# DOC-5, optional: ClamAV's clamd checks every upload before it is stored. Its only outbound
+# traffic is the signature updates; files never leave the cluster. Off by default (it needs about
+# 2 GB of memory); without it uploads are stored and marked not scanned.
+# Runbook: deploy/runbooks/malware-scanning.md.
 malwareScanner:
-  enabled: true
+  enabled: false
   image: clamav/clamav:1.5
   # clamd keeps its signatures in memory (about 1.5 GB; reloads replace them one set at a time).
   resources:

@@ -3,15 +3,16 @@
 #   cp env.example .env      # then fill in every value; .env is never committed
 #   docker compose up -d --build
 #
-# Five services:
+# Five services (the fifth optional):
 #   proxy   Caddy: the only thing exposed to the network. Gets and renews a TLS certificate
 #           automatically and forwards to the app.
 #   app     the MCM Case Manager container (stateless; runs migrations at startup).
 #   db      PostgreSQL 18. Archives every WAL segment to encrypted offsite object storage with
 #           pgBackRest (at least every 5 minutes while anything changes: REL-1).
 #   backup  takes the scheduled base backups and checks archiving (db/backup.sh).
-#   clamav  ClamAV's clamd: checks every upload for malware before it is stored (DOC-5). Its only
-#           outbound traffic is the daily signature update (freshclam); files never leave the host.
+#   clamav  Optional, off unless turned on in .env: ClamAV's clamd checks every upload for malware
+#           before it is stored (DOC-5). Its only outbound traffic is the daily signature update
+#           (freshclam); files never leave the host. Needs about 2 GB more memory on the host.
 #
 # Runbook: deploy/runbooks/compose.md.
 
@@ -95,18 +96,22 @@ services:
       Mail__OAuthClientSecret: ${MCM_MAIL_OAUTH_CLIENT_SECRET:-}
       Mail__From: ${MCM_MAIL_FROM:-}
       Mail__AppUrl: https://${MCM_DOMAIN:?set MCM_DOMAIN in .env}/
-      # DOC-5: uploads are refused while the scanner doesn't answer (deploy/runbooks/malware-scanning.md).
-      Malware__Host: clamav
+      # DOC-5, optional: "clamav" when the scanner is on (deploy/runbooks/malware-scanning.md);
+      # empty stores uploads as not scanned. While it is on, uploads are refused if it doesn't answer.
+      Malware__Host: ${MCM_MALWARE_HOST:-}
     # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.
     depends_on:
       db:
         condition: service_healthy
       clamav:
         condition: service_started
+        required: false
     networks: [edge, data, scan]
 
   clamav:
     image: clamav/clamav:1.5
+    # Started only with the "scan" profile (COMPOSE_PROFILES=scan in .env).
+    profiles: [scan]
     restart: unless-stopped
     # clamd settings (the image writes CLAMD_CONF_<name> into clamd.conf). The limits sit just
     # above the 100 MB upload limit; anything clamd can't check completely (huge archives) is
