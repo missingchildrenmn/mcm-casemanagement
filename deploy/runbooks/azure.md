@@ -303,9 +303,17 @@ help instead. Otherwise:
 
 ```sh
 az containerapp update -g $RG -n $APP --container-name app --image $ACR.azurecr.io/mcm-casemanager:$VERSION
+az containerapp ingress traffic set -g $RG -n $APP --revision-weight latest=100
+az containerapp show -g $RG -n $APP --query properties.latestReadyRevisionName -o tsv   # the new revision
 az containerapp revision list -g $RG -n $APP --all -o table  # only the new one Active, with 100 traffic
 curl -s https://$DOMAIN/readyz
 ```
+
+Setting the traffic again matters: right after the update, Azure can still count the revision
+you just stopped as the "latest" one and send every request to it, so every page answers
+"404 Not Found" although the new revision is running and healthy (seen on the demo, December
+2026). If `latestReadyRevisionName` still names the old revision, wait a minute and run the
+`traffic set` line again.
 
 If the list shows the old revision active again, deactivate it at once and check the mode
 (`az containerapp show -g $RG -n $APP --query properties.configuration.activeRevisionsMode`
