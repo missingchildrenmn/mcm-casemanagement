@@ -157,7 +157,8 @@ public partial class StatisticsReport : ReadOnlyBase<StatisticsReport>
         await session.CommitAsync();
     }
 
-    /// <summary>The report as CSV (RFC 4180): one line per count, hidden counts as shown.</summary>
+    /// <summary>The report as CSV (RFC 4180): a first line when paper records were left out (HIST-3),
+    /// then one line per count, hidden counts as shown.</summary>
     public string ToCsv()
     {
         var csv = new StringBuilder("Table,Row,Column,Count\r\n");

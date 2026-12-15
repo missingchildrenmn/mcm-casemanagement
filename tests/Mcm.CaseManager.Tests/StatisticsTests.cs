@@ -147,6 +147,16 @@ public sealed class StatisticsTests
         Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND detail = 'statistics report 1953-01-01 to 1953-12-31, without paper records')",
             new { director }));
+
+        // Only a paper record's past is left out: what happens on it from the day it was entered is live work.
+        var paperCase = await conn.ExecuteScalarAsync<Guid>(
+            "SELECT id FROM mcm.case_file WHERE back_entered AND extract(year FROM opened_at) = @year LIMIT 1", new { year });
+        Assert.IsTrue(await conn.ExecuteScalarAsync<bool>("SELECT mcm.from_paper(@paperCase, NULL, make_date(@year, 4, 2))", new { paperCase, year }));
+        Assert.IsFalse(await conn.ExecuteScalarAsync<bool>(
+            "SELECT mcm.from_paper(@paperCase, NULL, (now() AT TIME ZONE 'America/Chicago')::date)", new { paperCase }));
+        var liveCase = await conn.ExecuteScalarAsync<Guid>(
+            "SELECT id FROM mcm.case_file WHERE NOT back_entered AND extract(year FROM opened_at) = @year LIMIT 1", new { year });
+        Assert.IsFalse(await conn.ExecuteScalarAsync<bool>("SELECT mcm.from_paper(@liveCase, NULL, make_date(@year, 4, 2))", new { liveCase, year }));
     }
 
     [TestMethod]
