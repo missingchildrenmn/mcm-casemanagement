@@ -190,7 +190,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
              WHERE @mode = 'any'
                AND s.opened_month <= @to::date AND s.closed_month >= date_trunc('month', @from::date)::date
                AND (@withPaper OR NOT s.back_entered OR (
-                    s.entered_month <= @to::date AND s.closed_month >= greatest(date_trunc('month', @from::date)::date, s.entered_month)))
+                    NOT s.closed_from_paper AND s.entered_month <= @to::date AND s.closed_month >= greatest(date_trunc('month', @from::date)::date, s.entered_month)))
         ),
         counts AS (
             SELECT up.ancestor_id AS tag_id, count(DISTINCT tagged.case_id)::int AS n

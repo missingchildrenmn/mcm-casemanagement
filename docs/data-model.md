@@ -991,7 +991,7 @@ the case's outcome; the free-text closure reason is not kept), the subjects' age
 statistics report counts it (adult, minor, both, not known, not recorded), whether it was entered
 from paper and whether its closure was (HIST-3), and its tags at closure and at any time.
 `case_statistic_count` keeps counts by month of what happened on the case and the inquiries that go
-with it (`mcm.case_inquiries`: the inquiry it was opened from and tips attached to it alone):
+with it (`mcm.case_inquiries`: the inquiry it was opened from and tips attached to it, as long as no other case is linked to them):
 inquiries by type and channel, intake decisions, activities by type (the services provided),
 interpreters by language, referrals by agency and status, and tasks done on time or late. Keys are
 list ids or codes; ids are random, so they carry no time. Volunteer hours are not copied: time

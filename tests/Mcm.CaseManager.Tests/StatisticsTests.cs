@@ -137,6 +137,8 @@ public sealed class StatisticsTests
         }
         var director = await TestData.CreateUserAsync("director");
         await using var host = HostFor(await SignInAsync(director));
+        try
+        {
         var from = new DateTime(year, 1, 1);
         var to = new DateTime(year, 12, 31);
         var reports = host.GetDataPortal<StatisticsReport>();
@@ -161,6 +163,26 @@ public sealed class StatisticsTests
             await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx);
             await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
                 await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx), "Once per case.");
+            await tx.RollbackAsync();
+        }
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            // A tip attached to one case but opened another goes with neither alone.
+            await using var tx = await owner.BeginTransactionAsync();
+            var tip = await owner.ExecuteScalarAsync<Guid>("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'tip')
+                INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id) SELECT @number, now(), t.id, t.id FROM t RETURNING id
+                """, new { number = "ST-" + Guid.NewGuid().ToString("N")[..12] }, tx);
+            await owner.ExecuteAsync("""
+                INSERT INTO mcm.tip_case (inquiry_id, case_id, attached_by) VALUES (@tip, @a, @owner);
+                """, new { tip, a = caseIds[0], owner = taskOwner }, tx);
+            Assert.IsTrue(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@a))", new { tip, a = caseIds[0] }, tx));
+            await owner.ExecuteAsync("DELETE FROM mcm.intake WHERE case_id = @b", new { b = caseIds[1] }, tx);
+            await owner.ExecuteAsync("""
+                INSERT INTO mcm.intake (inquiry_id, decision, reason, case_id, recorded_by) VALUES (@tip, 'accept', 'Synthetic.', @b, @owner)
+                """, new { tip, b = caseIds[1], owner = taskOwner }, tx);
+            Assert.IsFalse(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@a))", new { tip, a = caseIds[0] }, tx));
+            Assert.IsFalse(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@b))", new { tip, b = caseIds[1] }, tx));
             await tx.RollbackAsync();
         }
         await using (var app = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
@@ -192,13 +214,24 @@ public sealed class StatisticsTests
 
         await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
         {
-            Assert.IsFalse(await owner.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS (SELECT 1 FROM mcm.case_statistic s WHERE s.closed_month = make_date(@year, 5, 1) AND s.opened_month <> make_date(@year, 2, 1))",
-                new { year }), "Months only.");
+            var rows = (await owner.QueryAsync<(DateOnly Opened, int Days, bool Paper, bool ClosedFromPaper, DateOnly? Entered)>(
+                "SELECT opened_month, days_open, back_entered, closed_from_paper, entered_month FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1)",
+                new { year })).ToList();
+            Assert.AreEqual(4, rows.Count);
+            Assert.IsTrue(rows.All(r => r.Opened == new DateOnly(year, 2, 1) && r.Days == 99), "Months and days open only.");
+            Assert.AreEqual(1, rows.Count(r => r.Paper && r.ClosedFromPaper && r.Entered is not null));
+            Assert.AreEqual(3, rows.Count(r => !r.Paper && !r.ClosedFromPaper && r.Entered is null));
+        }
+        }
+        finally
+        {
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
             await owner.ExecuteAsync("""
                 DELETE FROM mcm.case_statistic_count WHERE statistic_id IN (SELECT id FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1));
                 DELETE FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1);
                 """, new { year });
+        }
         }
     }
 

@@ -1,6 +1,8 @@
 -- RET-8, RET-9: what remains of a closed case once it is reduced to statistics, and the counts the
 -- reports keep taking from it. Only list values (categories, tags, types, codes), months and
--- counts: no key back to the case, no case number, no exact date, place, name or free text.
+-- counts: no case number, no exact date of the case, place, name or free text. The rows' own
+-- stamps and the change log record when they were written, which is when the case was destroyed:
+-- that ties a record to the destroyed case's id, whose content is purged.
 -- Reducing a case (the next migration) writes these rows in the transaction that destroys it;
 -- the statistics and tag reports count them with live records, a month at a time.
 
@@ -55,18 +57,22 @@ CREATE INDEX case_statistic_count_idx ON mcm.case_statistic_count (kind, month);
 CREATE INDEX case_statistic_count_statistic_idx ON mcm.case_statistic_count (statistic_id);
 
 -- The inquiries that go with a case when it is reduced: the one it was opened from (with every
--- intake of it), and tips attached to it and to no other case. A tip still attached to another
--- case stays, without its link to this one.
+-- intake of it) and tips attached to it, as long as no other case is linked to them (by an intake
+-- that opened it, or as an attached tip). An inquiry linked to another case stays, without its
+-- link to this one.
 CREATE FUNCTION mcm.case_inquiries(p_case uuid)
 RETURNS SETOF uuid
 LANGUAGE sql STABLE
 SET search_path = pg_catalog
 AS $$
-    SELECT x.inquiry_id FROM mcm.intake x WHERE x.case_id = p_case
-    UNION
-    SELECT tc.inquiry_id FROM mcm.tip_case tc
-     WHERE tc.case_id = p_case
-       AND NOT EXISTS (SELECT 1 FROM mcm.tip_case o WHERE o.inquiry_id = tc.inquiry_id AND o.case_id <> p_case)
+    WITH linked AS (
+        SELECT x.inquiry_id, x.case_id FROM mcm.intake x WHERE x.case_id IS NOT NULL
+        UNION
+        SELECT tc.inquiry_id, tc.case_id FROM mcm.tip_case tc
+    )
+    SELECT DISTINCT l.inquiry_id FROM linked l
+     WHERE l.case_id = p_case
+       AND NOT EXISTS (SELECT 1 FROM linked o WHERE o.inquiry_id = l.inquiry_id AND o.case_id <> p_case)
 $$;
 
 -- Writes the statistics record of a closed case (RET-8) and returns its id. It reads the case and
@@ -84,8 +90,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = p_case AND status = 'closed') THEN
         RAISE EXCEPTION 'Only a closed case is reduced to statistics (RET-7).' USING ERRCODE = 'check_violation';
     END IF;
-    -- Once per case: the caller destroys the case in this transaction, so a second build would
-    -- count it twice for good.
+    -- Once per case: the caller destroys the case in this same transaction, so a later transaction
+    -- finds no case to build from; a second build in this one would count it twice for good.
     IF current_setting('mcm.reduced_' || replace(p_case::text, '-', ''), true) = 'yes' THEN
         RAISE EXCEPTION 'This case has already been reduced to statistics.' USING ERRCODE = 'check_violation';
     END IF;
