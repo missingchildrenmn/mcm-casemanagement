@@ -26,7 +26,10 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
             WHEN 'case' THEN mcm.can_see_case(@me, {1})
             WHEN 'inquiry' THEN mcm.can_see_inquiry(@me, {1})
             WHEN 'tip' THEN mcm.can_see_inquiry(@me, {1})
+            -- A Director's own team records are reviewed by another Director, training included
+            -- (which the person may otherwise read: TEAM-14).
             ELSE mcm.can_see_team_record(@me, {0}, {1})
+                 AND mcm.team_record_person({0}, {1}) IS DISTINCT FROM (SELECT u.person_id FROM mcm.app_user u WHERE u.id = @me)
         END
         """;
 

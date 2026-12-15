@@ -56,7 +56,7 @@ else
                             <input type="number" min="1" max="@RetentionKinds.MaxYears" class="form-control form-control-sm @(errors.Count > 0 ? "is-invalid" : "")"
                                    aria-label="@($"Years for {p.Label}")" disabled="@(!canEdit)"
                                    placeholder="@(p.IsCategory ? "Same" : "Kept")"
-                                   value="@p.Years" @onchange="e => SetYears(p, e.Value?.ToString())" />
+                                   value="@(p.Years == -1 ? badText.GetValueOrDefault(p) : p.Years?.ToString())" @onchange="e => SetYears(p, e.Value?.ToString())" />
                             @foreach (var e in errors)
                             {
                                 <div class="invalid-feedback d-block">@e</div>
@@ -109,6 +109,8 @@ else
     private bool saving;
     private bool saved;
     private bool canEdit;
+    // What was typed in a Years box that isn't a whole number, shown back as typed.
+    private readonly Dictionary<RetentionPeriodEdit, string?> badText = new(ReferenceEqualityComparer.Instance);
 
     protected override async Task OnInitializedAsync()
     {
@@ -127,6 +129,8 @@ else
     {
         // Text that isn't a whole number is kept as an error, never as "kept indefinitely".
         p.Years = string.IsNullOrWhiteSpace(text) ? null : int.TryParse(text, out var years) ? years : -1;
+        if (p.Years == -1)
+            badText[p] = text;
         saved = false;
     }
 
@@ -141,7 +145,7 @@ else
             policy = await policy.SaveAsync();
             saved = true;
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             saveError = UiMessages.For(ex);
         }

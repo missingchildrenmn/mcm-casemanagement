@@ -53,6 +53,7 @@ BEGIN
         RAISE EXCEPTION 'A legal hold is never deleted; release it.' USING ERRCODE = 'check_violation';
     END IF;
     IF OLD.released_at IS NOT NULL
+       OR (NEW.released_at IS NULL AND (NEW.released_by, NEW.release_reason) IS DISTINCT FROM (OLD.released_by, OLD.release_reason))
        OR (NEW.record_kind, NEW.record_id, NEW.reason, NEW.placed_by, NEW.placed_at)
           IS DISTINCT FROM (OLD.record_kind, OLD.record_id, OLD.reason, OLD.placed_by, OLD.placed_at) THEN
         RAISE EXCEPTION 'A legal hold only changes when it is released, once.' USING ERRCODE = 'check_violation';
@@ -62,6 +63,26 @@ END
 $$;
 CREATE TRIGGER legal_hold_keep BEFORE UPDATE OR DELETE ON mcm.legal_hold
     FOR EACH ROW EXECUTE FUNCTION mcm.legal_hold_keep();
+
+-- A record on legal hold can't be deleted, by any path (RET-4).
+CREATE FUNCTION mcm.refuse_held_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM mcm.legal_hold h WHERE h.record_id = OLD.id AND h.released_at IS NULL) THEN
+        RAISE EXCEPTION 'This record is on legal hold, so it can''t be deleted.' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN OLD;
+END
+$$;
+CREATE TRIGGER case_file_held BEFORE DELETE ON mcm.case_file FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
+CREATE TRIGGER inquiry_held BEFORE DELETE ON mcm.inquiry FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
+CREATE TRIGGER person_screening_held BEFORE DELETE ON mcm.person_screening FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
+CREATE TRIGGER person_reference_held BEFORE DELETE ON mcm.person_reference FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
+CREATE TRIGGER person_incident_held BEFORE DELETE ON mcm.person_incident FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
+CREATE TRIGGER person_training_held BEFORE DELETE ON mcm.person_training FOR EACH ROW EXECUTE FUNCTION mcm.refuse_held_delete();
 SELECT mcm.enable_standard_triggers('mcm.legal_hold');
 
 -- Every record with a retention period set, with the day its clock started, the day it is due
@@ -111,6 +132,7 @@ records AS (
                                      OR EXISTS (SELECT 1 FROM mcm.tip_case tc JOIN mcm.inquiry i ON i.id = tc.inquiry_id
                                                  WHERE tc.case_id = c.id
                                                    AND (i.caller_person_id = p.person_id
+                                                        OR EXISTS (SELECT 1 FROM mcm.inquiry_help_request h WHERE h.inquiry_id = i.id AND h.subject_person_id = p.person_id)
                                                         OR EXISTS (SELECT 1 FROM mcm.pep_link l WHERE l.inquiry_id = i.id AND l.person_id = p.person_id)))))
                      THEN 'Someone on the case is a PEP.'
                 WHEN EXISTS (SELECT 1 FROM mcm.related_case rc JOIN mcm.case_file o ON o.id = CASE WHEN rc.case_a = c.id THEN rc.case_b ELSE rc.case_a END

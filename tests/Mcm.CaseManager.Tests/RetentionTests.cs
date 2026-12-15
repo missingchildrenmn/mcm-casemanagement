@@ -231,5 +231,20 @@ public sealed class RetentionTests
         Assert.AreEqual(RetentionKinds.Destroy, training[0].Action);
         StringAssert.Contains(training[0].Label, "Linden Marsh");
         Assert.AreEqual($"people/{former}", training[0].Link);
+
+        // A record on legal hold can't be deleted by any path.
+        var record = training[0].RecordId;
+        _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(record, "Synthetic: an employment claim.");
+        await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+            await ExecAsync("DELETE FROM mcm.person_training WHERE id = @record", new { record }));
+
+        // The former volunteer, now a Director, doesn't review their own records: another Director does.
+        var formerDirector = await TestData.CreateUserAsync("director");
+        await ExecAsync("UPDATE mcm.app_user SET person_id = @former WHERE id = @formerDirector", new { former, formerDirector });
+        await using var ownHost = HostFor(await SignInAsync(formerDirector));
+        var own = await ownHost.GetDataPortal<RetentionReview>().PortalFetchAsync();
+        Assert.IsFalse(own.Due.Any(d => d.PersonId == former));
+        Assert.IsFalse(own.Holds.Any(h => h.RecordId == record));
+        Assert.IsTrue(own.Hidden >= 1 && own.HiddenHolds >= 1, "Counted, not listed.");
     }
 }

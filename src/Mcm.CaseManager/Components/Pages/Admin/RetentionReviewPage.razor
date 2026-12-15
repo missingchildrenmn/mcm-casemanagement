@@ -94,7 +94,7 @@ else
     {
         <p class="text-muted retention-hidden-holds">@review.HiddenHolds @(review.HiddenHolds == 1 ? "hold is" : "holds are") on records you can't see.</p>
     }
-    else
+    @if (review.Holds.Count > 0)
     {
         <table class="table table-sm align-middle retention-holds">
             <thead>
@@ -109,12 +109,24 @@ else
                         <td class="small">@McmTime.ToLocal(h.PlacedAt).ToString("yyyy-MM-dd") by @h.PlacedBy</td>
                         <td class="text-end">
                             <button type="button" class="btn btn-outline-danger btn-sm retention-release" disabled="@busy"
-                                    @onclick="() => ReleaseAsync(h.Id)">Release</button>
+                                    @onclick="() => StartRelease(h.Id, h.Label)">Release</button>
                         </td>
                     </tr>
                 }
             </tbody>
         </table>
+    }
+    @if (releaseFor is not null)
+    {
+        <form class="card card-body mb-3 retention-release-form" @onsubmit="ReleaseAsync">
+            <p class="mb-2">Release the legal hold on @releaseLabel? A released hold can't be put back; place a new one if needed.</p>
+            <label class="form-label" for="release-reason">Why (optional)</label>
+            <textarea id="release-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="releaseReason" @bind:event="oninput"></textarea>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Release the hold</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => releaseFor = null">Cancel</button>
+            </div>
+        </form>
     }
 }
 
@@ -125,6 +137,17 @@ else
     private Guid? holdFor;
     private string holdLabel = "";
     private string? holdReason;
+    private Guid? releaseFor;
+    private string releaseLabel = "";
+    private string? releaseReason;
+
+    private void StartRelease(Guid holdId, string label)
+    {
+        releaseFor = holdId;
+        releaseLabel = label;
+        releaseReason = null;
+        error = null;
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -160,7 +183,7 @@ else
             holdFor = null;
             await LoadAsync();
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             error = UiMessages.For(ex);
         }
@@ -170,18 +193,19 @@ else
         }
     }
 
-    private async Task ReleaseAsync(Guid holdId)
+    private async Task ReleaseAsync()
     {
-        if (busy)
+        if (releaseFor is not { } holdId || busy)
             return;
         busy = true;
         error = null;
         try
         {
-            await HoldPortal.PortalExecuteAsync(holdId, (string?)null, true);
+            await HoldPortal.PortalExecuteAsync(holdId, releaseReason, true);
+            releaseFor = null;
             await LoadAsync();
         }
-        catch (DataPortalException ex)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
         {
             error = UiMessages.For(ex);
         }
