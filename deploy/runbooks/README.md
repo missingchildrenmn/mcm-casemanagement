@@ -14,13 +14,12 @@ runs:
   what to check when emails don't arrive.
 - [Malware scanning](malware-scanning.md): the ClamAV scanner every upload goes through, what
   users see when it is down, and how to check it.
+- [Respond to a suspected breach](breach-response.md): who does what, containing a lost
+  device, a misused account, a leaked secret or a compromised host, the audit reports that show
+  what happened, and deciding who must be told.
 - Users and access: the Administrator makes an access code (Access codes), gives it to the
   person, and approves their request (Access requests); roles, permissions and accounts are on
   each user's page (Users). Every access change alerts the Directors.
-
-Still to come, with the stages that build what they describe:
-
-- Respond to a suspected breach.
 
 Rules for every runbook: never copy production data to a laptop or a test system that is not
 deleted afterwards; logs hold record IDs only and can be shared with a helper; keep every

@@ -2,10 +2,10 @@
 
 A case management system for Missing Children Minnesota (MCM): people, inquiries, intakes,
 cases, activities, referrals, tips, documents and follow-up tasks, for a small all-volunteer
-team. No AI features. Hosted on a Kubernetes cluster with PostgreSQL; people sign in with a
+team. No AI features. One container plus PostgreSQL, on Kubernetes, Docker Compose or Azure; people sign in with a
 Microsoft, Google or Apple account, and roles come from the app's own database.
 
-**Status:** proof of concept, stages 1 to 7 (through deployment, backups, sign-in with Microsoft, Google and Apple accounts, and the app's own second step); see [docs/plan.md](docs/plan.md) section 5.
+**Status:** stages 1 to 11 are built; stage 12 (Azure, handover, pilot, go-live checklist) is in progress. See [docs/plan.md](docs/plan.md) section 5. Real data goes in only after MCM's go-live decision and the [go-live checklist](docs/go-live-checklist.md).
 
 | Document | Contents |
 |---|---|
@@ -13,7 +13,10 @@ Microsoft, Google or Apple account, and roles come from the app's own database.
 | [docs/requirements.md](docs/requirements.md) | Users and roles, functional and non-functional requirements, out of scope |
 | [docs/data-model.md](docs/data-model.md) | Logical data model |
 | [docs/research.md](docs/research.md) | Similar systems and rules, and what we took from them |
-| [deploy/README.md](deploy/README.md) | Deployment (Docker Compose, Kubernetes), backups and [runbooks](deploy/runbooks/README.md) |
+| [docs/handover.md](docs/handover.md) | For a developer taking over: architecture, setup, adding a field end to end, where every secret lives |
+| [docs/device-policy.md](docs/device-policy.md) | What volunteers agree to for their own devices |
+| [docs/go-live-checklist.md](docs/go-live-checklist.md) | What must be true before real data goes in |
+| [deploy/README.md](deploy/README.md) | Deployment (Docker Compose, Kubernetes, Azure), backups and [runbooks](deploy/runbooks/README.md) |
 
 **No real client data** goes into this repository, its issues, its test fixtures, or any AI
 tool. Development and the pilot use synthetic records only.

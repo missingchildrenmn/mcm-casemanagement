@@ -11,7 +11,7 @@ database backs up everything.
 | `azure/` | `containerapp.yaml`: the app and its malware scanner as one Azure container app, for the [Azure runbook](runbooks/azure.md). |
 | `helm/` | Kubernetes: the `mcm-casemanager` chart (the app, a CloudNativePG cluster, Barman Cloud backups to offsite S3 storage, ingress, network policies) and `values-lhotkalake.yaml` for the tailnet-only POC. |
 | `db/` | `bootstrap.sql`: the database roles and settings, used by both Compose files. The Helm chart does the same in the cluster's bootstrap SQL. `bootstrap-managed.sql`: the same for a managed server without a superuser (Azure Database for PostgreSQL), which keeps the environment in a table instead of a database setting. |
-| `runbooks/` | Step-by-step operations for volunteers: deploy, upgrade, back up, restore, test a restore, rotate secrets, certificates, move. |
+| `runbooks/` | Step-by-step operations for volunteers: deploy, upgrade, back up, restore, test a restore, rotate secrets, certificates, move, respond to a suspected breach. |
 | `test/` | `compose-restore-test.sh`: builds the Compose deployment, fills it with synthetic data, deletes the database and restores it from the backups (with WAL replay), and checks counts and the audit chains. |
 
 Backups, by target:
