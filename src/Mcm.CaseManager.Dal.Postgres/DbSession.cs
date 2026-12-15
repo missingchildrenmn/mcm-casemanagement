@@ -22,7 +22,7 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     public ValueTask<DbSession> BeginAsync(CancellationToken ct = default)
     {
         var userId = userContext.UserId;
-        var current = Current.Value;
+        var current = Ambient;
         if (current is { IsOpen: true } && current.IsFor(dataSource, userId))
             return ValueTask.FromResult(current.Join());
 
@@ -37,7 +37,7 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     /// </summary>
     public ValueTask<DbSession> BeginSnapshotAsync(CancellationToken ct = default)
     {
-        var session = new DbSession(dataSource, userContext.UserId, previous: Current.Value, System.Data.IsolationLevel.RepeatableRead);
+        var session = new DbSession(dataSource, userContext.UserId, previous: Ambient, System.Data.IsolationLevel.RepeatableRead);
         Current.Value = session;
         return session.OpenAsync(ct);
     }
@@ -47,7 +47,24 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
     /// another connection (the access log) carries it so it can be matched to the transaction.
     /// </summary>
     public Guid? AmbientRequestId
-        => Current.Value is { IsOpen: true } current && current.IsFor(dataSource, userContext.UserId) ? current.RequestId : null;
+        => Ambient is { IsOpen: true } current && current.IsFor(dataSource, userContext.UserId) ? current.RequestId : null;
+
+    /// <summary>
+    /// The ambient session, past any that failed to open. A failed open can't clear itself from
+    /// the caller's execution context (it fails inside an async method, whose changes to the
+    /// context never reach the caller), so it is skipped here instead: a session open around it
+    /// is still joined, and its request id still found.
+    /// </summary>
+    private static DbSession? Ambient
+    {
+        get
+        {
+            var current = Current.Value;
+            while (current is { FailedToOpen: true })
+                current = current.Previous;
+            return current;
+        }
+    }
 
     async ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
         => await BeginAsync(ct);
@@ -93,6 +110,12 @@ public sealed class DbSession : IDalSession
 
     public Guid? UserId => _userId;
 
+    /// <summary>The session this one replaced as the ambient one.</summary>
+    internal DbSession? Previous => _previous;
+
+    /// <summary>Set when opening failed: the session never ran and can't be joined.</summary>
+    internal bool FailedToOpen { get; private set; }
+
     internal bool IsOpen => _connection is not null && _transaction is not null && !_committed;
 
     public NpgsqlConnection Connection => (_outer ?? this)._connection
@@ -120,19 +143,26 @@ public sealed class DbSession : IDalSession
         }
         catch
         {
+            FailedToOpen = true;
             DbSessionFactory.Restore(this, _previous);
             await CloseAsync();
             throw;
         }
     }
 
+    /// <summary>
+    /// Commits. A token cancelled before the commit starts stops it (the transaction then rolls
+    /// back when disposed); once it has started, the commit is never cancelled, because a
+    /// cancelled COMMIT leaves the caller unable to tell whether the work was saved.
+    /// </summary>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         if (_outer is not null)
             return;
         if (_transaction is null)
             throw new InvalidOperationException("The session is not open.");
-        await _transaction.CommitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        await _transaction.CommitAsync(CancellationToken.None);
         _committed = true;
     }
 

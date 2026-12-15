@@ -16,9 +16,9 @@ public static class ServiceCollectionExtensions
     {
         // Built by a factory so the container owns it and closes its pooled connections when
         // the provider is disposed (an instance registration is never disposed).
-        services.AddSingleton(_ => new NpgsqlDataSourceBuilder(appConnectionString).Build());
+        services.AddSingleton(_ => new NpgsqlDataSourceBuilder(WithPoolLimit(appConnectionString, AppMaxPoolSize)).Build());
         services.AddKeyedSingleton(McmDataSources.Audit,
-            (_, _) => new NpgsqlDataSourceBuilder(auditConnectionString ?? appConnectionString).Build());
+            (_, _) => new NpgsqlDataSourceBuilder(WithPoolLimit(auditConnectionString ?? appConnectionString, AuditMaxPoolSize)).Build());
         services.AddScoped<DbSessionFactory>();
         services.AddScoped<IDalSessionFactory>(sp => sp.GetRequiredService<DbSessionFactory>());
         services.AddScoped<IUserDal, UserDal>();
@@ -69,5 +69,40 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITipCaseDal, TipCaseDal>();
         services.AddScoped<ISecondFactorDal, SecondFactorDal>();
         return services;
+    }
+
+    /// <summary>
+    /// Connections the application's pool may open, per app instance, unless the connection
+    /// string sets its own limit. Npgsql's default (100) is more than a small server allows: an
+    /// Azure Burstable B1ms accepts about 50 in all, and the access log has a pool of its own.
+    /// </summary>
+    public const int AppMaxPoolSize = 20;
+
+    /// <summary>Connections the access log's pool may open, per app instance (each write is one short statement).</summary>
+    public const int AuditMaxPoolSize = 5;
+
+    /// <summary>The connection string with <paramref name="maxPoolSize"/> as its pool limit, unless it already sets one.</summary>
+    public static string WithPoolLimit(string connectionString, int maxPoolSize)
+    {
+        if (SetsPoolLimit(connectionString))
+            return connectionString;
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        builder.MaxPoolSize = maxPoolSize;
+        if (builder.MinPoolSize > maxPoolSize)
+            builder.MinPoolSize = maxPoolSize;
+        return builder.ConnectionString;
+    }
+
+    private static bool SetsPoolLimit(string connectionString)
+    {
+        var keys = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString }.Keys;
+        foreach (string key in keys)
+        {
+            var name = key.Replace(" ", string.Empty, StringComparison.Ordinal);
+            if (name.Equals("MaxPoolSize", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("MaximumPoolSize", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 }
