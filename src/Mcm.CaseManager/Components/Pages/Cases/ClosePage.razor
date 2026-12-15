@@ -32,8 +32,8 @@ else
         @if (m.CanCloseFromPaper)
         {
             @* HIST-1: a case from the paper files can record the closure the file shows. *@
-            <DateField Property="vm.GetPropertyInfo(() => m.ClosedOn)" Max="@Today"
-                       Hint="This case was entered from the paper files. If the file shows it closed, give that day: it closes then, with no closing tasks. Leave it empty if the case is closing now." />
+            <DateField Property="vm.GetPropertyInfo(() => m.ClosedOn)" Max="@Today" />
+            <div class="form-text mb-3 mt-n2">This case was entered from the paper files. If the file shows it closed, give that day: it closes then, with no closing tasks. Leave it empty if the case is closing now.</div>
         }
         <TextField Property="vm.GetPropertyInfo(() => m.Reason)" Rows="3" />
 
