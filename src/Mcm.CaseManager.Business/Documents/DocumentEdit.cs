@@ -81,6 +81,12 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
     /// Attaches the chosen file to a new document. The stream stays with
     /// <see cref="DocumentUploads"/> until the document is saved.
     /// </summary>
+    /// <summary>
+    /// The chosen file is named like a family's KidsIdKit export (DOC-6), so the upload screen
+    /// can say what to expect of it. Only the name is checked: nothing is recorded from it.
+    /// </summary>
+    public bool LooksLikeKidsIdKitExport => DocumentValues.IsKidsIdKitExport(FileName);
+
     public void AttachFile(Guid uploadToken, string fileName, long sizeBytes)
     {
         if (!IsNew)

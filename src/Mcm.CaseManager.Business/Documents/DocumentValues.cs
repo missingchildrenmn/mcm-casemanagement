@@ -86,6 +86,15 @@ public static class DocumentValues
 
     public static bool IsEmail(string contentType) => contentType is "message/rfc822" or "application/vnd.ms-outlook";
 
+    /// <summary>
+    /// A family's KidsIdKit export (DOC-6): the app saves it as KidsIdKitExport.xml (a phone or
+    /// browser may add a number when saving it twice). A real one is encrypted with the family's
+    /// PIN; the app never decrypts or interprets it, and judges only by the name.
+    /// </summary>
+    public static bool IsKidsIdKitExport(string fileName)
+        => Path.GetExtension(fileName).Equals(".xml", StringComparison.OrdinalIgnoreCase)
+           && Path.GetFileName(fileName).StartsWith("KidsIdKitExport", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A file name safe to store and to put in a header: no path, no control characters.</summary>
     public static string CleanFileName(string fileName)
     {
