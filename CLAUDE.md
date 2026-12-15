@@ -26,8 +26,9 @@ PER-4 or SEC-2), the data model in `docs/data-model.md`.
   lists such as lookup values and tags is not logged: they hold no client data; editing them is
   recorded in the change log like every table). Never grant the
   application's login rights to change the `audit` schema. The one exception, approved by Rocky:
-  the application login may call `mcm.reduce_cases`, the Director-only procedure that records a
-  destruction under the retention policy (RET-3) and purges the destroyed records' audit entries.
+  the application login may call `mcm.apply_retention` (which replaced `mcm.reduce_cases`), the
+  Director-only procedure that records a destruction under the retention policy (RET-3) and purges
+  the destroyed records' audit entries.
   No other exception may be added. See `docs/data-model.md` "Audit".
 
 ## Stack
