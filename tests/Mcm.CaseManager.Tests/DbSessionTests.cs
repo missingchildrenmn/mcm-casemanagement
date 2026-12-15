@@ -1,3 +1,4 @@
+using Mcm.CaseManager.Dal;
 using Mcm.CaseManager.Dal.Postgres;
 
 namespace Mcm.CaseManager.Tests;
@@ -36,6 +37,44 @@ public sealed class DbSessionTests
         await other.DisposeAsync();
         await using var again = await TestDatabase.SessionsFor(a).BeginAsync();
         Assert.AreEqual(outer.RequestId, again.RequestId);
+    }
+
+    [TestMethod]
+    public async Task ASessionBegunThroughTheInterfaceIsJoined()
+    {
+        // The business layer begins sessions through IDalSessionFactory; the DAL joins them.
+        var user = Guid.CreateVersion7();
+        IDalSessionFactory sessions = TestDatabase.SessionsFor(user);
+        await using var outer = await sessions.BeginAsync();
+        await using var inner = await TestDatabase.SessionsFor(user).BeginAsync();
+
+        Assert.AreEqual(outer.RequestId, inner.RequestId);
+        Assert.AreSame(((DbSession)outer).Transaction, inner.Transaction);
+    }
+
+    [TestMethod]
+    public async Task ASessionDisposedUnderAFailedOneRestoresTheOneBeforeIt()
+    {
+        var user = Guid.CreateVersion7();
+        var sessions = TestDatabase.SessionsFor(user);
+        await using var outer = await sessions.BeginAsync();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var snapshot = await sessions.BeginSnapshotAsync();
+        try
+        {
+            await using var failed = await sessions.BeginSnapshotAsync(cancelled.Token);
+            Assert.Fail("A cancelled open should fail.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        await snapshot.DisposeAsync();
+
+        Assert.AreEqual(outer.RequestId, sessions.AmbientRequestId);
+        await using var inner = await sessions.BeginAsync();
+        Assert.AreSame(outer.Transaction, inner.Transaction);
     }
 
     [TestMethod]

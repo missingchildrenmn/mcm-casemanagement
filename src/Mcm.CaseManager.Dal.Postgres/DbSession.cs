@@ -66,13 +66,24 @@ public sealed class DbSessionFactory(NpgsqlDataSource dataSource, IUserContext u
         }
     }
 
-    async ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
-        => await BeginAsync(ct);
+    /// <summary>
+    /// Not an async method on purpose, like <see cref="BeginAsync"/>: an async wrapper would set
+    /// the ambient session in its own execution context, which is dropped when it returns, so
+    /// the business layer's sessions would never be joined.
+    /// </summary>
+    ValueTask<IDalSession> IDalSessionFactory.BeginAsync(CancellationToken ct)
+    {
+        var opening = BeginAsync(ct);
+        return opening.IsCompletedSuccessfully ? ValueTask.FromResult<IDalSession>(opening.Result) : Opened(opening);
+
+        static async ValueTask<IDalSession> Opened(ValueTask<DbSession> opening) => await opening;
+    }
 
     /// <summary>Ends a session's turn as the ambient one, restoring the session it replaced.</summary>
     internal static void Restore(DbSession session, DbSession? previous)
     {
-        if (ReferenceEquals(Current.Value, session))
+        // Sessions that failed to open above this one are dropped with it.
+        if (ReferenceEquals(Ambient, session))
             Current.Value = previous;
     }
 }
@@ -161,6 +172,7 @@ public sealed class DbSession : IDalSession
             return;
         if (_transaction is null)
             throw new InvalidOperationException("The session is not open.");
+        // Still bounded by the command timeout if the server stops answering.
         ct.ThrowIfCancellationRequested();
         await _transaction.CommitAsync(CancellationToken.None);
         _committed = true;
