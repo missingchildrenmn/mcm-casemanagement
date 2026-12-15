@@ -36,6 +36,10 @@ else
         }
         <span class="text-muted">· received @InquiryText.DateTime(q.ReceivedAt)@(q.Channel is null ? "" : $" by {InquiryValues.Display(InquiryValues.Channels, q.Channel).ToLowerInvariant()}")</span>
         <span class="text-muted">· recorded by @(q.RecordedByName ?? "—")</span>
+        @if (q.BackEntered)
+        {
+            <span class="badge text-bg-light border ms-1 back-entered" title="Entered from a paper record, with its original date (HIST-1)">From paper</span>
+        }
     </p>
 
     <dl class="person-details">

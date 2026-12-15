@@ -25,6 +25,14 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     [Display(Name = "Received")]
     public partial DateTimeOffset ReceivedAt { get; set; }
 
+    /// <summary>
+    /// HIST-1: entered from a paper record, with its original date received; chosen when the
+    /// inquiry is first saved and kept from then on (the database refuses a change). Saved as
+    /// closed, it closed on the day received.
+    /// </summary>
+    [Display(Name = "Entered from a paper record (back-entry)")]
+    public partial bool BackEntered { get; set; }
+
     [Display(Name = "How they contacted us")]
     public partial string? Channel { get; set; }
 
@@ -245,6 +253,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
             ?? throw new RecordNotFoundException("The first inquiry doesn't exist, or you can't see it.");
         LoadProperty(RelatedInquiryIdProperty, first.Id);
         LoadProperty(ReceivedAtProperty, first.ReceivedAt);
+        LoadProperty(BackEnteredProperty, first.BackEntered);
         LoadProperty(ChannelProperty, first.Channel);
         // TIP-2: a protected source is never copied to an inquiry that doesn't protect it.
         if (first.Tip is not { SourceProtected: true } && !first.SourceHidden)
@@ -282,6 +291,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(IdProperty, data.Id);
         LoadProperty(NumberProperty, data.Number);
         LoadProperty(ReceivedAtProperty, data.ReceivedAt);
+        LoadProperty(BackEnteredProperty, data.BackEntered);
         LoadProperty(ChannelProperty, data.Channel);
         LoadProperty(TypeIdProperty, data.TypeId);
         LoadProperty(TypeCodeProperty, data.TypeCode);
@@ -357,7 +367,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         HelpRequestEdit.Clean(ReadProperty(PoliceAgencyProperty)), HelpRequestEdit.Clean(ReadProperty(PoliceCaseNumberProperty)),
         HelpRequestEdit.Clean(ReadProperty(DescriptionProperty)), HelpRequestEdit.Blank(ReadProperty(DescriptionSourceProperty)),
         ReadProperty(StatusProperty), ReadProperty(RelatedInquiryIdProperty), ReadProperty(VersionProperty),
-        null, null, []);
+        null, null, [], BackEntered: ReadProperty(BackEnteredProperty));
 
     private static DateTimeOffset TruncateToMinute(DateTimeOffset value)
         => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, 0, value.Offset);

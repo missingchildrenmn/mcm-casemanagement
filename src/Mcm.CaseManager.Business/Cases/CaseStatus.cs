@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Csla;
 using Csla.Rules;
 using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.Security;
 using Mcm.CaseManager.Dal;
 
@@ -263,6 +264,16 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
     /// <summary>After saving: whether the case is closed (or waiting for a Director).</summary>
     public partial bool Closed { get; private set; }
 
+    /// <summary>
+    /// HIST-1: a case entered from the paper files that hasn't closed in the app; a Director may
+    /// record the closure its file shows, on the day the file gives.
+    /// </summary>
+    public partial bool CanCloseFromPaper { get; private set; }
+
+    /// <summary>The day the paper file says the case closed, when recording that closure (HIST-1); empty to close it now.</summary>
+    [Display(Name = "Closed on the paper file on")]
+    public partial DateTime? ClosedOn { get; set; }
+
     public IReadOnlyList<Guid> RemovedTags => [.. RemoveTagIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse)];
 
     public bool Keeps(Guid tagId) => !RemovedTags.Contains(tagId);
@@ -280,6 +291,7 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         base.AddBusinessRules();
         BusinessRules.AddRule(new Required(ReasonProperty) { MessageText = "Give the reason for closing the case." });
         BusinessRules.AddRule(new Required(ClosingCategoryIdProperty) { MessageText = "Choose the closing category (CASE-13)." });
+        BusinessRules.AddRule(new NotInFutureRule(ClosedOnProperty, "The day the case closed can't be in the future."));
     }
 
     [ObjectAuthorizationRules]
@@ -313,6 +325,8 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         LoadProperty(RemoveTagIdsProperty, string.Empty);
         LoadProperty(TagsProperty, await tagsPortal.FetchChildAsync(status.Tags.Where(t => t.RemovedAt is null).ToList()));
         LoadProperty(ClosesNowProperty, closesNow);
+        LoadProperty(CanCloseFromPaperProperty, c.BackEntered && status.CanDecide && !c.StatusHistory.Any(h => h.ToStatus == "closed"));
+        LoadProperty(ClosedOnProperty, null);
         LoadProperty(CurrentCategoryIdProperty, c.CurrentCategoryId);
         LoadProperty(CurrentCategoryProperty, c.CurrentCategory);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
@@ -325,7 +339,8 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
     private async Task Insert([Inject] ICaseStatusDal dal)
     {
         var result = await dal.RequestClosureAsync(new ClosureRequestData(ReadProperty(CaseIdProperty), ReadProperty(ReasonProperty),
-            ReadProperty(ClosingCategoryIdProperty) ?? Guid.Empty, RemovedTags));
+            ReadProperty(ClosingCategoryIdProperty) ?? Guid.Empty, RemovedTags,
+            ReadProperty(CanCloseFromPaperProperty) && ReadProperty(ClosedOnProperty) is { } closedOn ? DateOnly.FromDateTime(closedOn) : null));
         LoadProperty(ClosedProperty, result.Closed);
     }
 }

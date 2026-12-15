@@ -51,7 +51,25 @@ erDiagram
 - **Event dates are separate from entry dates**: when something happened (received at,
   occurred at, opened at) is its own column, never the row's `created_at`, so paper records
   can be back-entered with their real dates (HIST-1).
-- **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3).
+- **Back-entered**: inquiries and cases carry a `back_entered` flag (HIST-1, HIST-3), set when the
+  row is inserted and never changed (trigger `keep_back_entered`, migration `0043_back_entry.sql`);
+  who entered it and when are the row's `created_by` and `created_at`. Built in `0043`:
+  - A **case** is back-entered by a Director (`/cases/back-entry`, `BackEntryDal`): its paper
+    number, checked for the YY-MMDD-NN form with a real date not still to come, written as the app
+    writes numbers (24-0315-1 is 24-0315-01) and checked for duplicates (numbered from the day it
+    opened when the file had none), the day it opened (stored as noon in MCM's time zone, or now if
+    that is later), its category, missing-since (not after it opened) and reported dates. It opens with nobody assigned and a status
+    history entry dated the day it opened. People, files (HIST-2: scans of the paper file are added
+    as documents) and the rest go on the case as usual; it gets no opening tasks (CASE-10). Until it
+    has closed in the app, a Director closing it can give the day its paper file says it closed (not
+    before it opened, not in the future): it closes then, at once, with no closing tasks (CASE-10),
+    and the status history entry carries that day; publicity still recorded as running gets its
+    take-down tasks (CASE-30) as on any closure. Left empty, or by anyone else, it closes like any case.
+  - An **inquiry** is back-entered by ticking the box when it is first saved (anyone who records
+    inquiries: the intake team enters paper inquiries as it does new ones). It is numbered from its
+    date received, as every inquiry is; saved as closed, it closed when it was received, in
+    `closed_at` (which follows a corrected date received) and in its status history. Closed later in
+    the app, it closes then.
 - **Optimistic concurrency**: every editable row carries a version (PostgreSQL `xmin`); saving
   a stale copy is refused, not silently overwritten.
 - **Status history**: inquiries, intakes, cases and referrals keep a `status_history`
@@ -613,7 +631,7 @@ when a case opens, so opening tasks are made when the case gets its first edit a
 is always the lead, CASE-26, whether assigned with edit access or given it later), for that case
 worker, due counting from the day the case opened but never before today (an edit assignment made
 while the case is closed counts as the first, so that case gets none); a
-case gets each template's opening task once. The list starts with "48-hour check-in" (high
+case gets each template's opening task once, and a case back-entered from paper (HIST-1) none. The list starts with "48-hour check-in" (high
 priority, due 2 days after opening), which the Administrator can change or retire.
 
 **alert** (built in stage 7 with the kinds `access_change`, for Directors, ADM-10, and

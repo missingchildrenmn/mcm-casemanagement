@@ -68,7 +68,9 @@ public sealed record InquiryData(
     TipData? Tip,
     IReadOnlyList<LinkedInquiryData> Linked,
     // TIP-2: a source-protected tip whose caller this user may not see; the caller fields are null.
-    bool SourceHidden = false);
+    bool SourceHidden = false,
+    // HIST-1: entered from a paper record, set when it is first saved; closing it uses the date received.
+    bool BackEntered = false);
 
 public sealed record InquiryInsertResult(Guid Id, string Number, DateTimeOffset RecordedAt, long Version);
 

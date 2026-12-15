@@ -1,0 +1,116 @@
+@page "/cases/back-entry"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Cases
+@inject IDataPortal<BackEnteredCaseEdit> CasePortal
+@inject IDataPortal<CategoryChoiceList> CategoryPortal
+@inject Csla.Blazor.ViewModel<BackEnteredCaseEdit> vm
+@inject NavigationManager Navigation
+
+@* HIST-1: a past case entered from MCM's paper files. *@
+
+<PageTitle>Enter a case from paper · MCM Case Manager</PageTitle>
+
+<h1>Enter a case from the paper files</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null || categories is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    var m = vm.Model;
+    <p class="small">
+        The case opens marked as back-entered, with the dates on its paper file and you as the one who entered it.
+        Then add its people, scans of the paper file and the rest on the case as usual, and close it with the day the file says it closed.
+    </p>
+
+    <form class="back-entry-form" @onsubmit="SaveAsync">
+        <TextField Class="mb-3 col-md-4" Property="vm.GetPropertyInfo(() => m.Number)"
+                   Hint="As written on the file, for example 24-0315-01. Leave it empty if the file never had one: it is numbered from the day it opened." />
+        <DateField Property="vm.GetPropertyInfo(() => m.OpenedOn)" Max="@Today" />
+        @{ var category = vm.GetPropertyInfo(() => m.OpeningCategoryId); }
+        <div class="mb-3">
+            <label class="form-label" for="back-entry-category">Case category</label>
+            <select id="back-entry-category" class="@(string.IsNullOrEmpty(category.ErrorText) ? "form-select" : "form-select is-invalid")"
+                    value="@(m.OpeningCategoryId ?? Guid.Empty)"
+                    @onchange="e => m.OpeningCategoryId = Guid.TryParse(e.Value as string, out var g) && g != Guid.Empty ? g : null">
+                <option value="@Guid.Empty">Choose…</option>
+                @foreach (var c in categories)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </select>
+            @if (categories.Find(m.OpeningCategoryId)?.Definition is { } definition)
+            {
+                <div class="form-text">@definition</div>
+            }
+            <FieldMessages Property="category" />
+        </div>
+        <DateField Property="vm.GetPropertyInfo(() => m.MissingSince)" Max="@Today" />
+        <DateField Property="vm.GetPropertyInfo(() => m.ReportedOn)" Max="@Today" />
+
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Enter the case")</button>
+            <a class="btn btn-link" href="">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    private static string Today => McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private CategoryChoiceList? categories;
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        try
+        {
+            categories = await CategoryPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed);
+            return;
+        }
+        await vm.RefreshAsync(async () => await CasePortal.PortalCreateAsync());
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is not null || !string.IsNullOrEmpty(vm.ViewModelErrorText))
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            else if (vm.Model is { Id: var id } && id != Guid.Empty)
+                Navigation.NavigateTo($"cases/{id}");
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

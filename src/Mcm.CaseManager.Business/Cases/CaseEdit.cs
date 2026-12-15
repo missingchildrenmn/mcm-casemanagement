@@ -43,6 +43,9 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
     /// <summary>Whether the current user is a Director, who manages the assignments.</summary>
     public partial bool IsDirector { get; private set; }
 
+    /// <summary>HIST-1: entered from MCM's paper files, with their dates.</summary>
+    public partial bool BackEntered { get; private set; }
+
     public partial long Version { get; private set; }
 
     public partial CaseAssignmentList Assignments { get; private set; }
@@ -171,6 +174,7 @@ public partial class CaseEdit : BusinessBase<CaseEdit>
         LoadProperty(LocatedOnProperty, CaseDates.ToDateTime(data.LocatedOn));
         LoadProperty(CanEditProperty, data.CanEdit);
         LoadProperty(IsDirectorProperty, data.IsDirector);
+        LoadProperty(BackEnteredProperty, data.BackEntered);
         LoadProperty(VersionProperty, data.Version);
     }
 

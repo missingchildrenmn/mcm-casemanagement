@@ -123,7 +123,26 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
         // The closing category may be retired since the case opened only if it is the current one.
         if (request.ClosingCategoryId != c.CurrentCategoryId)
             await EnsureCategoryAsync(s, request.ClosingCategoryId, ct);
-        var closeNow = await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
+        // HIST-1: a Director can record the closure written on a back-entered case's paper file, on
+        // its paper date, as long as it hasn't closed in the app; otherwise it closes like any case.
+        DateTimeOffset? closedAt = null;
+        if (request.ClosedOn is { } closedOn)
+        {
+            var paper = await s.Connection.QuerySingleAsync<(bool Allowed, DateTime OpenedAt)>(s.Command($"""
+                SELECT c.back_entered AND ({ManagesSql})
+                       AND NOT EXISTS (SELECT 1 FROM mcm.case_status_history h WHERE h.case_id = c.id AND h.to_status = 'closed'),
+                       c.opened_at
+                  FROM mcm.case_file c WHERE c.id = @caseId
+                """, new { caseId = request.CaseId, userId = s.UserId }, ct));
+            if (!paper.Allowed)
+                throw new ChangeRefusedException("Only a Director records the closure on a paper file, for a case entered from the paper files that hasn't closed since.");
+            if (closedOn > McmTime.LocalDate(DateTimeOffset.UtcNow))
+                throw new ChangeRefusedException("The day the case closed can't be in the future.");
+            if (closedOn < McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(paper.OpenedAt, DateTimeKind.Utc))))
+                throw new ChangeRefusedException("The day the case closed can't be before the day it opened.");
+            closedAt = BackEntryDal.PaperTime(closedOn);
+        }
+        var closeNow = closedAt is not null || await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
             SELECT NOT coalesce((SELECT lower(btrim(value)) <> 'false' FROM mcm.setting WHERE name = 'closure_needs_approval'), true)
                 OR ({ManagesSql})
             """, new { caseId = request.CaseId, userId = s.UserId }, ct));
@@ -149,7 +168,7 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
             RETURNING id
             """, new { request.CaseId, request.ClosingCategoryId, reason, removeTagIds, closeNow, userId = s.UserId }, ct));
         if (closeNow)
-            await CloseAsync(s, request.CaseId, request.ClosingCategoryId, reason, removeTagIds, ct);
+            await CloseAsync(s, request.CaseId, request.ClosingCategoryId, reason, removeTagIds, ct, closedAt);
         else
             // Only the Directors who may decide it: not one who takes part in the case (TEAM-11).
             await s.Connection.ExecuteAsync(s.Command("""
@@ -224,21 +243,27 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
     // --- Helpers ---
 
     /// <summary>Closes the case, removing the tags unticked at the closure review (CASE-23).</summary>
-    private static async Task CloseAsync(DbSession s, Guid caseId, Guid closingCategoryId, string reason, Guid[] removeTagIds, CancellationToken ct)
+    /// <param name="closedAt">For a back-entered case (HIST-1): when its paper file says it closed.
+    /// It closes then, with no closing tasks (CASE-10): those were done on paper. Publicity still
+    /// recorded as running gets its take-down tasks as on any closure.</param>
+    private static async Task CloseAsync(DbSession s, Guid caseId, Guid closingCategoryId, string reason, Guid[] removeTagIds, CancellationToken ct,
+        DateTimeOffset? closedAt = null)
     {
         await RemoveTagsAsync(s, caseId, removeTagIds, ct);
         // Running flyers, alerts and posts are taken down, and search assistance stopped (CASE-30).
         await ConsentChecks.CreateTakeDownTasksAsync(s, caseId, null, "The case was closed (CASE-30).", ct);
+        var at = closedAt?.UtcDateTime;
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.case_file
-               SET status = 'closed', closed_at = now(), closing_category_id = @closingCategoryId, closure_reason = @reason
+               SET status = 'closed', closed_at = coalesce(@at, now()), closing_category_id = @closingCategoryId, closure_reason = @reason
              WHERE id = @caseId
-            """, new { caseId, closingCategoryId, reason }, ct));
+            """, new { caseId, closingCategoryId, reason, at }, ct));
         await s.Connection.ExecuteAsync(s.Command("""
-            INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_by)
-            VALUES (@caseId, 'open', 'closed', @reason, @userId)
-            """, new { caseId, reason, userId = s.UserId }, ct));
-        await CaseTaskTemplates.CreateAsync(s, caseId, CaseTaskTemplates.Closed, ct);
+            INSERT INTO mcm.case_status_history (case_id, from_status, to_status, reason, changed_at, changed_by)
+            VALUES (@caseId, 'open', 'closed', @reason, coalesce(@at, now()), @userId)
+            """, new { caseId, reason, at, userId = s.UserId }, ct));
+        if (closedAt is null)
+            await CaseTaskTemplates.CreateAsync(s, caseId, CaseTaskTemplates.Closed, ct);
     }
 
     /// <summary>Once a request is decided, the other Directors' alerts about it are done with.</summary>

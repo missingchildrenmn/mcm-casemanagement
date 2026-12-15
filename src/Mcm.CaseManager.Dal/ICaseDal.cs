@@ -119,7 +119,9 @@ public sealed record CaseDetailData(
     bool IsDirector,
     long Version,
     IReadOnlyList<CaseAssignmentData> Assignments,
-    IReadOnlyList<CaseStatusChangeData> StatusHistory);
+    IReadOnlyList<CaseStatusChangeData> StatusHistory,
+    // HIST-1: entered from MCM's paper files.
+    bool BackEntered = false);
 
 public sealed record CaseAssignmentData(
     Guid Id,

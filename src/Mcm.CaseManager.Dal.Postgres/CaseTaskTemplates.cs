@@ -46,7 +46,8 @@ internal static class CaseTaskTemplates
                    t.priority, c.id, t.id, @userId
               FROM mcm.case_file c
               JOIN mcm.case_task_template t ON t.event = 'opened' AND NOT t.retired
-             WHERE c.id = @caseId AND c.status = 'open'
+             -- A case from the paper files (HIST-1) began long before: it gets none.
+             WHERE c.id = @caseId AND c.status = 'open' AND NOT c.back_entered
                AND NOT EXISTS (SELECT 1 FROM mcm.case_assignment a WHERE a.case_id = c.id AND a.access = 'edit')
                AND NOT EXISTS (SELECT 1 FROM mcm.task x WHERE x.case_id = c.id AND x.template_id = t.id)
              ORDER BY t.sort_order, t.name
