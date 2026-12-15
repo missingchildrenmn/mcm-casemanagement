@@ -246,7 +246,9 @@ BEGIN
     DELETE FROM mcm.case_assignment WHERE case_id = p_case;
     DELETE FROM mcm.related_case WHERE case_a = p_case OR case_b = p_case;
     DELETE FROM mcm.pep_request WHERE case_id = p_case;
-    DELETE FROM mcm.pep_link WHERE case_id = p_case OR inquiry_id = ANY(v_inq) OR via_inquiry_id = ANY(v_inq);
+    DELETE FROM mcm.pep_link WHERE case_id = p_case OR inquiry_id = ANY(v_inq);
+    -- A link to a kept case made through a destroyed tip (PEP-5) stays, without the tip.
+    UPDATE mcm.pep_link SET via_inquiry_id = NULL WHERE via_inquiry_id = ANY(v_inq);
     -- A team member's incident linked to the case stays, as a team record (TEAM-27).
     UPDATE mcm.person_incident SET case_id = NULL WHERE case_id = p_case;
     DELETE FROM mcm.tip_case WHERE case_id = p_case OR inquiry_id = ANY(v_inq);
