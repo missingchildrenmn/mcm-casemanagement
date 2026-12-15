@@ -75,8 +75,14 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                 throw new ChangeRefusedException("Only closed cases have a period for each closing category.");
             if (p.Years is < 1 or > RetentionKinds.MaxYears)
                 throw new ChangeRefusedException($"A period is from 1 to {RetentionKinds.MaxYears} years.");
-            // RET-8: closed cases are always reduced to statistics.
-            var action = p.RecordKind == RetentionKinds.Case ? RetentionKinds.Statistics : p.Action;
+            // RET-8: closed cases are always reduced to statistics; team records have nothing the
+            // reports count, so they are destroyed.
+            var action = p.RecordKind switch
+            {
+                RetentionKinds.Case => RetentionKinds.Statistics,
+                RetentionKinds.Inquiry or RetentionKinds.Tip => p.Action,
+                _ => RetentionKinds.Destroy,
+            };
             if (action is not (RetentionKinds.Destroy or RetentionKinds.Statistics))
                 throw new ChangeRefusedException("Choose destroy or reduce to statistics.");
             if (p.Years is null && p.ClosingCategoryId is not null)

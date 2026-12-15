@@ -19,8 +19,9 @@
     for closed cases is 20 years.
 </p>
 <p class="text-muted retention-backups">
-    Backups are kept for @BackupDays days (REL-4), so a destroyed record is gone from them @BackupDays
-    days after it is destroyed (RET-6). Copies already downloaded to someone's device can't be recalled.
+    Backups are kept for @BackupDays days (REL-4), so a destroyed record stays in them until they are
+    deleted: about @BackupDays days after it is destroyed, up to a week longer for the oldest full backup
+    still needed (RET-6). Copies already downloaded to someone's device can't be recalled.
 </p>
 
 @if (loadError is not null)
@@ -78,7 +79,7 @@ else
                             }
                             else
                             {
-                                <span>@RetentionText.ActionName(RetentionKinds.Statistics)</span>
+                                <span>@RetentionText.ActionName(p.RecordKind == RetentionKinds.Case ? RetentionKinds.Statistics : RetentionKinds.Destroy)</span>
                             }
                         </td>
                         <td class="small text-muted">@(p.IsCategory ? "Instead of the period for all closed cases" : RetentionText.ClockStarts(p.RecordKind))</td>
@@ -109,7 +110,7 @@ else
 
 @code {
     // RET-6: how long backups are kept (REL-4), as the deployment sets it.
-    private int BackupDays => Configuration.GetValue("Backups:RetentionDays", 90);
+    private int BackupDays => int.TryParse(Configuration["Backups:RetentionDays"], out var days) && days > 0 ? days : 90;
 
     private RetentionPolicyEdit? policy;
     private string? loadError;

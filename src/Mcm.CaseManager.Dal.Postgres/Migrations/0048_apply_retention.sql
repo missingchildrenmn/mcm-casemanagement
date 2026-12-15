@@ -46,6 +46,7 @@ AS $$
         OR EXISTS (SELECT 1 FROM mcm.inquiry_help_request WHERE subject_person_id = p_person AND inquiry_id NOT IN (SELECT id FROM gone))
         OR EXISTS (SELECT 1 FROM mcm.activity WHERE (agency_person_id = p_person OR interpreter_person_id = p_person)
                       AND (p_case IS NULL OR case_id IS DISTINCT FROM p_case) AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
+        -- A task names one record only (a person, an inquiry or a case), so a task about the person keeps them.
         OR EXISTS (SELECT 1 FROM mcm.task WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.person_affiliation WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.person_skill WHERE person_id = p_person)
@@ -64,7 +65,10 @@ AS $$
                       AND (p_case IS NULL OR case_id IS DISTINCT FROM p_case) AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
         OR EXISTS (SELECT 1 FROM mcm.pep WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.pep_request WHERE person_id = p_person)
-        OR EXISTS (SELECT 1 FROM mcm.pep_link WHERE person_id = p_person)
+        OR EXISTS (SELECT 1 FROM mcm.pep_link WHERE person_id = p_person
+                      AND (p_case IS NULL OR case_id IS DISTINCT FROM p_case)
+                      AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone))
+                      AND (via_inquiry_id IS NULL OR via_inquiry_id NOT IN (SELECT id FROM gone)))
         OR EXISTS (SELECT 1 FROM mcm.pep_record WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.pep_record_person WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.pep_note WHERE person_id = p_person)
@@ -74,6 +78,9 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION mcm.person_is_kept(uuid, uuid, uuid[]) FROM PUBLIC, mcm_app;
+
+-- The review reads files kept through mcm.retention_files_kept now.
+REVOKE ALL ON FUNCTION mcm.case_files_kept(uuid) FROM mcm_app;
 
 -- RET-5, for the review: how many of a record's files stay when the policy is applied to it,
 -- because a record that is kept links them too.
@@ -91,7 +98,9 @@ AS $$
         SELECT l.id, l.document_id FROM mcm.document_link l
          WHERE (p_kind IN ('inquiry', 'tip') AND (l.inquiry_id = p_id OR l.person_id IN (SELECT id FROM gone_people)))
             OR (p_kind NOT IN ('case', 'inquiry', 'tip') AND l.team_kind = p_kind AND l.team_record_id = p_id))
-    SELECT CASE WHEN p_kind = 'case' THEN mcm.case_files_kept(p_id)
+    -- For a Director's review only.
+    SELECT CASE WHEN NOT mcm.user_has_role(nullif(current_setting('app.user_id', true), '')::uuid, 'director') THEN 0
+                WHEN p_kind = 'case' THEN mcm.case_files_kept(p_id)
                 ELSE (SELECT count(DISTINCT g.document_id)::int FROM gone_links g
                        WHERE EXISTS (SELECT 1 FROM mcm.document_link o WHERE o.document_id = g.document_id AND o.id NOT IN (SELECT id FROM gone_links)))
            END
@@ -249,6 +258,18 @@ BEGIN
     -- Lock what is chosen, then check it all before changing anything.
     PERFORM 1 FROM mcm.case_file WHERE id = ANY(v_ids) FOR UPDATE;
     PERFORM 1 FROM mcm.inquiry WHERE id = ANY(v_ids) FOR UPDATE;
+    PERFORM 1 FROM mcm.person_screening WHERE id = ANY(v_ids) FOR UPDATE;
+    PERFORM 1 FROM mcm.person_reference WHERE id = ANY(v_ids) FOR UPDATE;
+    PERFORM 1 FROM mcm.person_incident WHERE id = ANY(v_ids) FOR UPDATE;
+    PERFORM 1 FROM mcm.person_training WHERE id = ANY(v_ids) FOR UPDATE;
+    -- A team record's clock runs from leaving the team: lock its person, which also holds off a new
+    -- team position (whose key check needs the row) until this is done.
+    PERFORM 1 FROM mcm.person
+     WHERE id IN (SELECT person_id FROM mcm.person_screening WHERE id = ANY(v_ids)
+                         UNION SELECT person_id FROM mcm.person_reference WHERE id = ANY(v_ids)
+                         UNION SELECT person_id FROM mcm.person_incident WHERE id = ANY(v_ids)
+                         UNION SELECT person_id FROM mcm.person_training WHERE id = ANY(v_ids))
+       FOR UPDATE;
     v_chosen := ARRAY(
     SELECT r::mcm.retention_record
       FROM mcm.retention_record r

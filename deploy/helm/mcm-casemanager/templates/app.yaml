@@ -56,6 +56,9 @@ spec:
             - name: ConnectionStrings__Migrations
               value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_owner" "passwordVar" "MCM_OWNER_PASSWORD") | quote }}
             # RET-6: the screens state how long destroyed records stay in backups (days; "90d" → 90).
+            {{- if not (hasSuffix "d" .Values.backup.retentionPolicy) }}
+            {{- fail "backup.retentionPolicy must be in days, such as 90d" }}
+            {{- end }}
             - name: Backups__RetentionDays
               value: {{ .Values.backup.retentionPolicy | trimSuffix "d" | quote }}
             {{- if .Values.malwareScanner.enabled }}

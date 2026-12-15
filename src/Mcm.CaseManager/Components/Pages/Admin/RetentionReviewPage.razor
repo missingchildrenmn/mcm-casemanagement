@@ -113,8 +113,16 @@ else
                 {
                     <span>@Count(destroy, "record is", "records are") destroyed outright.</span>
                 }
-                Their notes, files and the people no other record links to go with them, and their copies are purged from the
-                change log. <strong>This can't be undone.</strong> Copies in backups remain until the backups age out, @(Configuration.GetValue("Backups:RetentionDays", 90)) days from now (RET-6).
+                @if (ChosenKinds().Any(k => k is RetentionKinds.Case or RetentionKinds.Inquiry or RetentionKinds.Tip))
+                {
+                    <span>A case's or inquiry's notes, files and the people no other record links to go with it.</span>
+                }
+                @if (ChosenKinds().Any(k => k is not (RetentionKinds.Case or RetentionKinds.Inquiry or RetentionKinds.Tip)))
+                {
+                    <span>A team member's record goes with the files only it has; the team member stays.</span>
+                }
+                Copies are purged from the change log. <strong>This can't be undone.</strong> Copies in backups remain
+                until the backups are deleted, about @BackupDays days from now (RET-6).
             </p>
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Apply and destroy</button>
@@ -193,6 +201,11 @@ else
     private Guid? releaseFor;
 
     private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
+    private IEnumerable<string> ChosenKinds() => review?.Due.Where(d => chosen.Contains(d.RecordId)).Select(d => d.RecordKind) ?? [];
+
+    // RET-6: how long backups are kept (REL-4), as the deployment sets it.
+    private int BackupDays => int.TryParse(Configuration["Backups:RetentionDays"], out var days) && days > 0 ? days : 90;
 
     private int ChosenWith(string action) => review?.Due.Count(d => chosen.Contains(d.RecordId) && d.Action == action) ?? 0;
 
