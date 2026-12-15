@@ -65,7 +65,7 @@ public sealed class StatisticsTests
         var reporter = await TestData.CreateUserAsync("reporter");
         await using (var host = HostFor(await SignInAsync(reporter)))
         {
-            var report = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), false);
+            var report = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), true, false);
             var opened = report.Tables.Single(t => t.Key == ReportTables.CasesOpenedByCategory);
             Assert.AreEqual("<3", opened.Rows.Single(r => r.Label == "Family abduction").Value);
             Assert.AreEqual("–", opened.Rows.Single(r => r.Label == "Runaway").Value, "Withheld, or 5 - 4 gives the family away.");
@@ -78,13 +78,85 @@ public sealed class StatisticsTests
         var worker = await TestData.CreateUserAsync("case_worker");
         await using (var host = HostFor(await SignInAsync(worker)))
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
-                await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), false));
+                await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), true, false));
 
         // Every run is in the access log.
         await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
         Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @reporter AND action = 'report' AND detail LIKE 'statistics report 1951-%')",
             new { reporter }));
+    }
+
+    [TestMethod]
+    public async Task RecordsEnteredFromPaperCanBeLeftOut()
+    {
+        var year = 1953;
+        await BackdatedYearAsync(4, "Runaway", year);
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            for (var i = 0; i < 3; i++)
+                await s.Connection.ExecuteAsync(s.Command("""
+                    INSERT INTO mcm.case_file (number, opened_at, opening_category_id, current_category_id, back_entered)
+                    SELECT @number, make_timestamptz(@year, 4, 1, 12, 0, 0, 'America/Chicago'), k.id, k.id, true
+                      FROM mcm.case_category k WHERE k.name = 'Runaway'
+                    """, new { number = "STAT-" + Guid.NewGuid().ToString("N")[..12], year }));
+            await s.CommitAsync();
+        }
+        // Activities and a tag on the paper cases go with them.
+        var stem = Guid.NewGuid().ToString("N")[..8];
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            var tag = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.tag (name) VALUES (@n) RETURNING id", new { n = "Paper report " + stem }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.activity (case_id, type_id, occurred_at)
+                SELECT c.id, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
+                       make_timestamptz(@year, 4, 2, 12, 0, 0, 'America/Chicago')
+                  FROM mcm.case_file c WHERE c.back_entered AND extract(year FROM c.opened_at) = @year
+                """, new { year }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.case_tag (case_id, tag_id, added_at)
+                SELECT c.id, @tag, make_timestamptz(@year, 4, 2, 12, 0, 0, 'America/Chicago')
+                  FROM mcm.case_file c WHERE extract(year FROM c.opened_at) = @year AND c.number LIKE 'STAT-%'
+                """, new { tag, year }));
+            await s.CommitAsync();
+        }
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        var portal = host.GetDataPortal<StatisticsReport>();
+
+        var all = await portal.PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), true, false);
+        Assert.IsTrue(all.IncludesBackEntered);
+        Assert.AreEqual("7", all.Tables.Single(t => t.Key == ReportTables.CasesOpenedByCategory).Total);
+        Assert.AreEqual("3", all.Tables.Single(t => t.Key == ReportTables.ActivitiesByType).Total);
+
+        var live = await portal.PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), false, false);
+        Assert.IsFalse(live.IncludesBackEntered);
+        Assert.AreEqual("4", live.Tables.Single(t => t.Key == ReportTables.CasesOpenedByCategory).Total, "HIST-3: paper cases left out.");
+        Assert.AreEqual("4", live.Tables.Single(t => t.Key == ReportTables.CasesOpenedByAge).Rows.Single(r => r.Label == "Not recorded").Value);
+        Assert.AreEqual("0", live.Tables.Single(t => t.Key == ReportTables.ActivitiesByType).Total, "And what belongs to them.");
+        StringAssert.StartsWith(live.ToCsv(), "Table,Row,Column,Count\r\n\"Records entered from paper\",\"Left out\",,\r\n");
+
+        var tags = host.GetDataPortal<TagReport>();
+        Assert.AreEqual("7", (await tags.PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AnyTime, true, false))
+            .Single(t => t.Path == "Paper report " + stem).Value);
+        Assert.AreEqual("4", (await tags.PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AnyTime, false, false))
+            .Single(t => t.Path == "Paper report " + stem).Value);
+
+        await using var conn = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString);
+        Assert.IsTrue(await conn.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM audit.access_log WHERE user_id = @director AND detail = 'statistics report 1953-01-01 to 1953-12-31, without paper records')",
+            new { director }));
+
+        // Only a paper record's past is left out: what happens on it from the day it was entered is live work.
+        var paperCase = await conn.ExecuteScalarAsync<Guid>(
+            "SELECT id FROM mcm.case_file WHERE back_entered AND extract(year FROM opened_at) = @year LIMIT 1", new { year });
+        Assert.IsTrue(await conn.ExecuteScalarAsync<bool>("SELECT mcm.from_paper(@paperCase, NULL, make_date(@year, 4, 2))", new { paperCase, year }));
+        Assert.IsFalse(await conn.ExecuteScalarAsync<bool>(
+            "SELECT mcm.from_paper(@paperCase, NULL, (now() AT TIME ZONE 'America/Chicago')::date)", new { paperCase }));
+        var liveCase = await conn.ExecuteScalarAsync<Guid>(
+            "SELECT id FROM mcm.case_file WHERE NOT back_entered AND extract(year FROM opened_at) = @year LIMIT 1", new { year });
+        Assert.IsFalse(await conn.ExecuteScalarAsync<bool>("SELECT mcm.from_paper(@liveCase, NULL, make_date(@year, 4, 2))", new { liveCase, year }));
     }
 
     [TestMethod]
@@ -117,12 +189,12 @@ public sealed class StatisticsTests
         var director = await TestData.CreateUserAsync("director");
         await using var host = HostFor(await SignInAsync(director));
         // Open in 1952 (and still open, so in any later period too): every tag applied during the case.
-        var report = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AnyTime, false);
+        var report = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AnyTime, true, false);
         Assert.AreEqual("5", report.Single(t => t.Path == "Report parent " + stem).Value, "Each case once, however many tags below.");
         Assert.AreEqual("<3", report.Single(t => t.Path == $"Report parent {stem} › First").Value);
         Assert.AreEqual(2, report.Single(t => t.Path == $"Report parent {stem} › Second").Depth);
         // None closed: nothing at closure.
-        var atClosure = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AtClosure, false);
+        var atClosure = await host.GetDataPortal<TagReport>().PortalFetchAsync(new DateTime(year, 1, 1), new DateTime(year, 12, 31), TagReportModes.AtClosure, true, false);
         Assert.AreEqual("0", atClosure.Single(t => t.Path == "Report parent " + stem).Value);
     }
 }

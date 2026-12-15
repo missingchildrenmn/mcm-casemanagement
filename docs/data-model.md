@@ -1157,6 +1157,21 @@ between tables are kept consistent: a closing category hidden in "cases closed" 
 opening-and-closing table (whose columns add up to it). Only tables whose total means something show
 one (not task timeliness), and only those are checked against their total. Every run is logged as a report and every CSV as an export.
 
+HIST-3 (migration `0044_back_entered_reports.sql`): the statistics and tag reports count records
+entered from the paper files unless "Include records entered from paper" is unticked. Then their
+paper past is left out, and the work done on them in the app is not: the opening of a back-entered
+case and the receipt of a back-entered inquiry are always paper; a closure, intake, activity (and
+interpreter), referral or completed task on one is paper when dated before the day the record was
+entered (`mcm.from_paper(case, inquiry, day)`), so a paper closure recorded for that very day counts
+as live. An intake goes with the case it opened, so a live case opened from a paper inquiry counts as
+live with its intake; overdue tasks are always live. In the tag report's "any time" mode a
+back-entered case counts for the time it was open from the day it was entered. The page title, the
+CSV (its name, and a first line in the statistics file) and the access-log entry say when they were
+left out.
+Running a period both ways shows how many paper records it has, a difference small-count
+suppression (RPT-5) doesn't check; like comparing overlapping periods, this is left to MCM's judgment
+about who holds the Reporter role.
+
 ## Mapping from MCM's planning document
 
 | MCM document | This model |

@@ -8,10 +8,10 @@ namespace Mcm.CaseManager.Dal;
 public interface IReportDal
 {
     /// <summary>The counts for a period (MCM's dates, both included); null when the user may not run reports.</summary>
-    Task<StatisticsData?> GetStatisticsAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
+    Task<StatisticsData?> GetStatisticsAsync(DateOnly from, DateOnly to, bool includeBackEntered = true, CancellationToken ct = default);
 
     /// <summary>Cases counted by tag (RPT-6); null when the user may not run reports.</summary>
-    Task<TagCountsData?> GetTagCountsAsync(DateOnly from, DateOnly to, string mode, CancellationToken ct = default);
+    Task<TagCountsData?> GetTagCountsAsync(DateOnly from, DateOnly to, string mode, bool includeBackEntered = true, CancellationToken ct = default);
 }
 
 public static class ReportTables

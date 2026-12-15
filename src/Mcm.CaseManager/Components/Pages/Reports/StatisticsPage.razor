@@ -34,6 +34,13 @@
             <option value="@TagReportModes.AnyTime">Cases open in the period, any tag during the case</option>
         </select>
     </div>
+    <div class="col-auto">
+        @* HIST-3 *@
+        <div class="form-check mb-2">
+            <input id="s-paper" type="checkbox" class="form-check-input" @bind="withPaper" />
+            <label class="form-check-label" for="s-paper">Include records entered from paper</label>
+        </div>
+    </div>
     <div class="col-auto d-flex gap-2">
         <button type="submit" class="btn btn-primary" disabled="@busy">Show</button>
         <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => PresetAsync(0)">This year</button>
@@ -52,7 +59,7 @@ else if (report is null)
 else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h2 class="h5 mb-0 me-auto">@Day(report.From) to @Day(report.To)</h2>
+        <h2 class="h5 mb-0 me-auto">@Day(report.From) to @Day(report.To)@(report.IncludesBackEntered ? "" : ", without records entered from paper")</h2>
         <button type="button" class="btn btn-outline-primary btn-sm statistics-export" disabled="@busy" @onclick="ExportAsync">Export (CSV)</button>
     </div>
     <div class="row row-cols-1 row-cols-lg-2 g-4">
@@ -131,7 +138,8 @@ else
     private DateTime from;
     private DateTime to;
     private string tagMode = TagReportModes.AtClosure;
-    private (DateTime From, DateTime To, string Mode) shown;
+    private bool withPaper = true;
+    private (DateTime From, DateTime To, string Mode, bool WithPaper) shown;
     private string shownMode = TagReportModes.AtClosure;
     private StatisticsReport? report;
     private TagReport? tags;
@@ -157,10 +165,10 @@ else
         error = null;
         try
         {
-            var f = (from.Date, to.Date, tagMode);
+            var f = (from.Date, to.Date, tagMode, withPaper);
             // Both, then shown together, so an export is always of the period on screen.
-            var newReport = await ReportPortal.PortalFetchAsync(f.Item1, f.Item2, false);
-            var newTags = await TagPortal.PortalFetchAsync(f.Item1, f.Item2, f.tagMode, false);
+            var newReport = await ReportPortal.PortalFetchAsync(f.Item1, f.Item2, f.withPaper, false);
+            var newTags = await TagPortal.PortalFetchAsync(f.Item1, f.Item2, f.tagMode, f.withPaper, false);
             report = newReport;
             tags = newTags;
             shown = f;
@@ -177,10 +185,10 @@ else
     }
 
     private async Task ExportAsync()
-        => await SaveAsync(async () => (await ReportPortal.PortalFetchAsync(shown.From, shown.To, true)).ToCsv(), "statistics");
+        => await SaveAsync(async () => (await ReportPortal.PortalFetchAsync(shown.From, shown.To, shown.WithPaper, true)).ToCsv(), "statistics");
 
     private async Task ExportTagsAsync()
-        => await SaveAsync(async () => (await TagPortal.PortalFetchAsync(shown.From, shown.To, shown.Mode, true)).ToCsv(), "cases-by-tag");
+        => await SaveAsync(async () => (await TagPortal.PortalFetchAsync(shown.From, shown.To, shown.Mode, shown.WithPaper, true)).ToCsv(), "cases-by-tag");
 
     private async Task SaveAsync(Func<Task<string>> make, string name)
     {
@@ -192,7 +200,7 @@ else
         {
             var csv = await make();
             await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
-            await module.InvokeVoidAsync("saveText", $"{name}-{shown.From:yyyy-MM-dd}-to-{shown.To:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", "﻿" + csv);
+            await module.InvokeVoidAsync("saveText", $"{name}-{shown.From:yyyy-MM-dd}-to-{shown.To:yyyy-MM-dd}{(shown.WithPaper ? "" : "-without-paper")}.csv", "text/csv;charset=utf-8", "﻿" + csv);
         }
         catch (DataPortalException ex)
         {
