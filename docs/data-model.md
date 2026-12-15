@@ -984,11 +984,29 @@ record the Director can't see (TEAM-11) is counted, not listed. Opening it write
 the access log per kind of record, naming the records listed. The destruction procedure checks
 `case.status` itself and refuses an open case (RET-7), so no policy setting can override it.
 
-**case_statistic** (RET-8, RET-9): what remains of a closed case after it is reduced to statistics: year and month
-opened and closed, opening and closing category, tags, adult or minor, age band, closure reason,
-outcome, days open, counts by activity type, tips, referrals, volunteer hours by type, services
-provided. No key back to the destroyed case and no free text. Written in the same transaction
-that destroys the case; report queries union it with live cases.
+**case_statistic** and **case_statistic_count** (RET-8, RET-9; migration `0046_case_statistics.sql`):
+what remains of a closed case after it is reduced to statistics. `case_statistic` keeps the month it
+opened and the month it closed, days open, opening and closing category (the closing category is
+the case's outcome; the free-text closure reason is not kept), the subjects' age group as the
+statistics report counts it (adult, minor, both, not known, not recorded), whether it was entered
+from paper and whether its closure was (HIST-3), and its tags at closure and at any time.
+`case_statistic_count` keeps counts by month of what happened on the case and the inquiries that go
+with it (`mcm.case_inquiries`: the inquiry it was opened from and tips attached to it, as long as no other case is linked to them):
+inquiries by type and channel, intake decisions, activities by type (the services provided),
+interpreters by language, referrals by agency and status, and tasks done on time or late. Keys are
+list ids or codes; ids are random, so they carry no time. Volunteer hours are not copied: time
+entries belong to the team member and are kept (detached from the case) when it is reduced, so the
+hours reports keep counting them. No key back to the destroyed case, no case number, no
+exact date, place, name or free text. `mcm.case_statistic_build(case)` writes them; only the
+destruction procedure may run it (the application login can't write these tables). The statistics
+and tag reports count them with live records, a month at a time: a month counts in the period that
+holds its first day, so periods that split a month still add up (a period starting mid-month leaves
+that month's reduced records to the period before). In the tag report's "any time" mode a reduced
+case counts when its months overlap the period. Without paper records (HIST-3), a reduced case's
+opening is left out when it was entered from paper, its closure when that was too, and its counts
+when they were dated before it was entered; "any time" counts it only from the month it was
+entered. The change log keeps which transaction wrote a statistics record, so the destroyed case's
+id (its content purged) can be matched to it; the record holds nothing that names anyone.
 
 ### Audit
 

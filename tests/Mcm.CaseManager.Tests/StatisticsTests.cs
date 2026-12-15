@@ -88,6 +88,154 @@ public sealed class StatisticsTests
     }
 
     [TestMethod]
+    public async Task ACaseReducedToStatisticsCountsAsItDidWhenLive()
+    {
+        // RET-9: closed cases in 1957, each opened from an inquiry, with an activity (with an
+        // interpreter), a referral, a done task and a tag. Their statistics records must give the
+        // reports the same counts the cases do, with and without paper records. Three live ones, so
+        // no count is hidden as small (RPT-5), and one entered from paper (closed on paper too).
+        var year = 1957;
+        var stem = Guid.NewGuid().ToString("N")[..8];
+        var caseIds = new List<Guid>();
+        var taskOwner = await TestData.CreateUserAsync("case_worker");
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            var tag = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.tag (name) VALUES (@n) RETURNING id", new { n = "Reduced " + stem }));
+            var org = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.organization (name, kind) VALUES (@n, 'other') RETURNING id", new { n = "Synthetic agency " + stem }));
+            for (var i = 0; i < 4; i++)
+            {
+            var caseId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.case_file (number, status, opened_at, closed_at, opening_category_id, current_category_id, closing_category_id, back_entered)
+                SELECT @number, 'closed', make_timestamptz(@year, 2, 10, 12, 0, 0, 'America/Chicago'), make_timestamptz(@year, 5, 20, 12, 0, 0, 'America/Chicago'),
+                       k.id, k.id, k.id, @paper
+                  FROM mcm.case_category k WHERE k.name = 'Runaway'
+                RETURNING id
+                """, new { number = "STAT-" + Guid.NewGuid().ToString("N")[..12], year, paper = i == 3 }));
+            caseIds.Add(caseId);
+            await s.Connection.ExecuteAsync(s.Command("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request'),
+                i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, channel, status, closed_at, back_entered)
+                      SELECT @number, make_timestamptz(@year, 2, 9, 12, 0, 0, 'America/Chicago'), t.id, t.id, 'phone',
+                             'closed', make_timestamptz(@year, 2, 10, 12, 0, 0, 'America/Chicago'), @paper FROM t RETURNING id)
+                INSERT INTO mcm.intake (inquiry_id, assessed_at, decision, reason, case_id, recorded_by)
+                SELECT i.id, make_timestamptz(@year, 2, 10, 11, 0, 0, 'America/Chicago'), 'accept', 'Synthetic.', @caseId, @owner FROM i;
+                """, new { number = "SI-" + Guid.NewGuid().ToString("N")[..12], year, caseId, paper = i == 3, owner = taskOwner }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.case_tag (case_id, tag_id, added_at) VALUES (@caseId, @tag, make_timestamptz(@year, 2, 11, 12, 0, 0, 'America/Chicago'));
+                INSERT INTO mcm.activity (case_id, type_id, occurred_at, interpreter_used, interpreter_language_id)
+                SELECT @caseId, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
+                       make_timestamptz(@year, 3, 2, 12, 0, 0, 'America/Chicago'), true, (SELECT id FROM mcm.language ORDER BY sort_order, name LIMIT 1);
+                INSERT INTO mcm.referral (case_id, organization_id, referred_on, status, recorded_by)
+                SELECT @caseId, @org, make_date(@year, 3, 3), 'completed', NULL;
+                INSERT INTO mcm.task (title, owner_user_id, case_id, due_on, status, completed_at)
+                VALUES ('Synthetic follow-up', @owner, @caseId, make_date(@year, 3, 10), 'done', make_timestamptz(@year, 3, 9, 12, 0, 0, 'America/Chicago'));
+                """, new { caseId, tag, year, org, owner = taskOwner }));
+            }
+            await s.CommitAsync();
+        }
+        var director = await TestData.CreateUserAsync("director");
+        await using var host = HostFor(await SignInAsync(director));
+        try
+        {
+        var from = new DateTime(year, 1, 1);
+        var to = new DateTime(year, 12, 31);
+        var reports = host.GetDataPortal<StatisticsReport>();
+        var tagReports = host.GetDataPortal<TagReport>();
+        var before = new[] { await reports.PortalFetchAsync(from, to, true, false), await reports.PortalFetchAsync(from, to, false, false) };
+        async Task<string> TagCountsAsync()
+        {
+            var counts = new List<string>();
+            foreach (var mode in new[] { TagReportModes.AtClosure, TagReportModes.AnyTime })
+                foreach (var withPaper in new[] { true, false })
+                    counts.Add((await tagReports.PortalFetchAsync(from, to, mode, withPaper, false)).Single(t => t.Path == "Reduced " + stem).Value);
+            return string.Join(" ", counts);
+        }
+        Assert.AreEqual("4 3 4 3", await TagCountsAsync(), "At closure and any time, with and without the paper case.");
+
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+            foreach (var caseId in caseIds)
+                await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId });
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            await using var tx = await owner.BeginTransactionAsync();
+            await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx);
+            await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+                await owner.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }, tx), "Once per case.");
+            await tx.RollbackAsync();
+        }
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            // A tip attached to one case but opened another goes with neither alone.
+            await using var tx = await owner.BeginTransactionAsync();
+            var tip = await owner.ExecuteScalarAsync<Guid>("""
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'tip')
+                INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id) SELECT @number, now(), t.id, t.id FROM t RETURNING id
+                """, new { number = "ST-" + Guid.NewGuid().ToString("N")[..12] }, tx);
+            await owner.ExecuteAsync("""
+                INSERT INTO mcm.tip_case (inquiry_id, case_id, attached_by) VALUES (@tip, @a, @owner);
+                """, new { tip, a = caseIds[0], owner = taskOwner }, tx);
+            Assert.IsTrue(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@a))", new { tip, a = caseIds[0] }, tx));
+            await owner.ExecuteAsync("DELETE FROM mcm.intake WHERE case_id = @b", new { b = caseIds[1] }, tx);
+            await owner.ExecuteAsync("""
+                INSERT INTO mcm.intake (inquiry_id, decision, reason, case_id, recorded_by) VALUES (@tip, 'accept', 'Synthetic.', @b, @owner)
+                """, new { tip, b = caseIds[1], owner = taskOwner }, tx);
+            Assert.IsFalse(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@a))", new { tip, a = caseIds[0] }, tx));
+            Assert.IsFalse(await owner.ExecuteScalarAsync<bool>("SELECT @tip IN (SELECT mcm.case_inquiries(@b))", new { tip, b = caseIds[1] }, tx));
+            await tx.RollbackAsync();
+        }
+        await using (var app = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
+            await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+                await app.ExecuteAsync("SELECT mcm.case_statistic_build(@caseId)", new { caseId = caseIds[0] }), "Only the destruction procedure writes them.");
+
+        // The case and its statistics record now both count: every table that counted the case doubles.
+        var after = new[] { await reports.PortalFetchAsync(from, to, true, false), await reports.PortalFetchAsync(from, to, false, false) };
+        foreach (var (key, run) in new[]
+                 {
+                     ReportTables.InquiriesByType, ReportTables.InquiriesByChannel, ReportTables.IntakeDecisions,
+                     ReportTables.CasesOpenedByCategory, ReportTables.CasesClosedByCategory, ReportTables.CasesOpenedByAge,
+                     ReportTables.CasesClosedByAge, ReportTables.ActivitiesByType, ReportTables.ReferralsByAgency,
+                     ReportTables.ReferralsByStatus, ReportTables.InterpretersByLanguage, ReportTables.TaskTimeliness,
+                 }.SelectMany(k => new[] { (k, 0), (k, 1) }))
+        {
+            // Overdue tasks are counted as they are now, across every test's records.
+            static bool Overdue(string label) => label.Contains("verdue", StringComparison.Ordinal);
+            static string Rows(StatisticsReport r, string key)
+                => string.Join(", ", r.Tables.Single(t => t.Key == key).Rows.Where(x => x.Value != "0" && !Overdue(x.Label)).Select(x => $"{x.Label}={x.Value}"));
+            static string Doubled(StatisticsReport r, string key)
+                => string.Join(", ", r.Tables.Single(t => t.Key == key).Rows.Where(x => x.Value != "0" && !Overdue(x.Label))
+                    .Select(x => $"{x.Label}={int.Parse(x.Value, System.Globalization.CultureInfo.InvariantCulture) * 2}"));
+            var label = key + (run == 0 ? " with paper" : " without paper");
+            Assert.AreNotEqual("", Rows(before[run], key), label);
+            Assert.AreEqual(Doubled(before[run], key), Rows(after[run], key), label);
+        }
+        Assert.AreEqual("8 6 8 6", await TagCountsAsync());
+
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            var rows = (await owner.QueryAsync<(DateOnly Opened, int Days, bool Paper, bool ClosedFromPaper, DateOnly? Entered)>(
+                "SELECT opened_month, days_open, back_entered, closed_from_paper, entered_month FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1)",
+                new { year })).ToList();
+            Assert.AreEqual(4, rows.Count);
+            Assert.IsTrue(rows.All(r => r.Opened == new DateOnly(year, 2, 1) && r.Days == 99), "Months and days open only.");
+            Assert.AreEqual(1, rows.Count(r => r.Paper && r.ClosedFromPaper && r.Entered is not null));
+            Assert.AreEqual(3, rows.Count(r => !r.Paper && !r.ClosedFromPaper && r.Entered is null));
+        }
+        }
+        finally
+        {
+        await using (var owner = await TestDatabase.OpenAsync(TestDatabase.OwnerConnectionString))
+        {
+            await owner.ExecuteAsync("""
+                DELETE FROM mcm.case_statistic_count WHERE statistic_id IN (SELECT id FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1));
+                DELETE FROM mcm.case_statistic WHERE closed_month = make_date(@year, 5, 1);
+                """, new { year });
+        }
+        }
+    }
+
+    [TestMethod]
     public async Task RecordsEnteredFromPaperCanBeLeftOut()
     {
         var year = 1953;
