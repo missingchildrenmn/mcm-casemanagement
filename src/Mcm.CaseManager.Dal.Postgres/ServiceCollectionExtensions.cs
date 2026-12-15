@@ -81,7 +81,11 @@ public static class ServiceCollectionExtensions
     /// <summary>Connections the access log's pool may open, per app instance (each write is one short statement).</summary>
     public const int AuditMaxPoolSize = 5;
 
-    /// <summary>The connection string with <paramref name="maxPoolSize"/> as its pool limit, unless it already sets one.</summary>
+    /// <summary>
+    /// The connection string with <paramref name="maxPoolSize"/> as its pool limit, unless it
+    /// already sets one. A minimum pool size above the limit is lowered to it (Npgsql refuses a
+    /// minimum above the maximum); set both in the connection string to keep a larger minimum.
+    /// </summary>
     public static string WithPoolLimit(string connectionString, int maxPoolSize)
     {
         if (SetsPoolLimit(connectionString))

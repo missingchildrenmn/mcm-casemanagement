@@ -98,6 +98,7 @@ public sealed class DbSession : IDalSession
     private NpgsqlConnection? _connection;
     private NpgsqlTransaction? _transaction;
     private bool _committed;
+    private bool _ended;
 
     internal DbSession(NpgsqlDataSource dataSource, Guid? userId, DbSession? previous,
         System.Data.IsolationLevel isolation = System.Data.IsolationLevel.ReadCommitted)
@@ -127,7 +128,7 @@ public sealed class DbSession : IDalSession
     /// <summary>Set when opening failed: the session never ran and can't be joined.</summary>
     internal bool FailedToOpen { get; private set; }
 
-    internal bool IsOpen => _connection is not null && _transaction is not null && !_committed;
+    internal bool IsOpen => _connection is not null && _transaction is not null && !_committed && !_ended;
 
     public NpgsqlConnection Connection => (_outer ?? this)._connection
         ?? throw new InvalidOperationException("The session is not open.");
@@ -154,8 +155,9 @@ public sealed class DbSession : IDalSession
         }
         catch
         {
+            // This runs in OpenAsync's own execution context, so it can't clear the caller's
+            // ambient session: the flag makes the factory look past this one instead.
             FailedToOpen = true;
-            DbSessionFactory.Restore(this, _previous);
             await CloseAsync();
             throw;
         }
@@ -172,8 +174,12 @@ public sealed class DbSession : IDalSession
             return;
         if (_transaction is null)
             throw new InvalidOperationException("The session is not open.");
-        // Still bounded by the command timeout if the server stops answering.
-        ct.ThrowIfCancellationRequested();
+        if (ct.IsCancellationRequested)
+        {
+            // Never joined again: it only waits to be disposed, which rolls it back.
+            _ended = true;
+            ct.ThrowIfCancellationRequested();
+        }
         await _transaction.CommitAsync(CancellationToken.None);
         _committed = true;
     }

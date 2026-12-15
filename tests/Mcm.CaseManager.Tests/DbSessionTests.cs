@@ -70,7 +70,10 @@ public sealed class DbSessionTests
         catch (OperationCanceledException)
         {
         }
-        await snapshot.DisposeAsync();
+        finally
+        {
+            await snapshot.DisposeAsync();
+        }
 
         Assert.AreEqual(outer.RequestId, sessions.AmbientRequestId);
         await using var inner = await sessions.BeginAsync();
@@ -113,6 +116,7 @@ public sealed class DbSessionTests
 
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => session.CommitAsync(cancelled.Token));
         Assert.IsNotNull(session.Transaction.Connection, "The transaction is still open, to be rolled back.");
+        Assert.IsNull(sessions.AmbientRequestId, "A session whose commit was refused is never joined again.");
     }
 
     [TestMethod]
