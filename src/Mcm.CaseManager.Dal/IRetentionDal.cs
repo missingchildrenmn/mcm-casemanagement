@@ -27,6 +27,14 @@ public interface IRetentionDal
 
     /// <summary>Releases a legal hold (Director).</summary>
     Task ReleaseHoldAsync(Guid holdId, string? reason, CancellationToken ct = default);
+
+    /// <summary>
+    /// Reduces closed cases past their period to statistics (RET-8): a Director's approval
+    /// (RET-2). Each case is checked again in the database (closed, due, not held, visible), its
+    /// statistics record written, the case and what is only its destroyed (RET-3, RET-5) and the
+    /// change log purged, all in one transaction. Returns how many were reduced.
+    /// </summary>
+    Task<int> ReduceCasesAsync(IReadOnlyList<Guid> caseIds, CancellationToken ct = default);
 }
 
 /// <summary>The kinds of record a retention period is set for (RET-1).</summary>
@@ -63,9 +71,10 @@ public sealed record RetentionReviewData(IReadOnlyList<RetentionDueData> Due, IR
 /// <param name="Label">The case or inquiry number, or the team member's name and the record's type.</param>
 /// <param name="AutomaticHold">Why it is held automatically (a PEP, an open related case), or null.</param>
 /// <param name="PersonId">For a team member's record: the person.</param>
+/// <param name="FilesKept">For a case: its files that stay because a kept record also links them (RET-5).</param>
 public sealed record RetentionDueData(
     string RecordKind, Guid RecordId, string Label, Guid? PersonId, DateOnly ClockOn, DateOnly DueOn, string Action,
-    string? AutomaticHold, Guid? LegalHoldId, string? LegalHoldReason);
+    string? AutomaticHold, Guid? LegalHoldId, string? LegalHoldReason, int FilesKept = 0);
 
 /// <summary>A legal hold in place (RET-4).</summary>
 public sealed record LegalHoldData(

@@ -109,7 +109,9 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
             SELECT r.record_kind AS "RecordKind", r.record_id AS "RecordId", {string.Format(LabelSql, "r.record_kind", "r.record_id")} AS "Label",
                    r.person_id AS "PersonId", r.clock_on AS "ClockOn", r.due_on AS "DueOn", r.action AS "Action",
                    r.automatic_hold AS "AutomaticHold", r.legal_hold_id AS "LegalHoldId", r.legal_hold_reason AS "LegalHoldReason",
-                   {string.Format(VisibleSql, "r.record_kind", "r.record_id")} AS "Visible"
+                   {string.Format(VisibleSql, "r.record_kind", "r.record_id")} AS "Visible",
+                   -- RET-5: a case's files that a record not going with the case also links.
+                   CASE WHEN r.record_kind = 'case' THEN mcm.case_files_kept(r.record_id) ELSE 0 END AS "FilesKept"
               FROM mcm.retention_record r
              WHERE r.is_due
              ORDER BY r.due_on, r.record_kind, r.record_id
@@ -128,7 +130,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         await s.CommitAsync(ct);
         return new RetentionReviewData(
             [.. due.Where(d => d.Visible).Select(d => new RetentionDueData(d.RecordKind, d.RecordId, d.Label ?? "(no label)", d.PersonId,
-                d.ClockOn, d.DueOn, d.Action, d.AutomaticHold, d.LegalHoldId, d.LegalHoldReason))],
+                d.ClockOn, d.DueOn, d.Action, d.AutomaticHold, d.LegalHoldId, d.LegalHoldReason, d.FilesKept))],
             [.. holds.Where(h => h.Visible).Select(h => new LegalHoldData(h.Id, h.RecordKind, h.RecordId, h.Label ?? "(no label)", h.PersonId,
                 h.Reason, InquiryDal.Utc(h.PlacedAt), h.PlacedBy))],
             due.Count(d => !d.Visible), holds.Count(h => !h.Visible));
@@ -182,6 +184,24 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         await s.CommitAsync(ct);
     }
 
+    public async Task<int> ReduceCasesAsync(IReadOnlyList<Guid> caseIds, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        int reduced;
+        try
+        {
+            // mcm.reduce_cases checks everything again and refuses the lot if any case may not go.
+            reduced = await s.Connection.ExecuteScalarAsync<int>(s.Command(
+                "SELECT mcm.reduce_cases(@ids)", new { ids = caseIds.ToArray() }, ct));
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState is "MM001" or Npgsql.PostgresErrorCodes.CheckViolation)
+        {
+            throw new ChangeRefusedException(ex.MessageText);
+        }
+        await s.CommitAsync(ct);
+        return reduced;
+    }
+
     private const int MaxReason = 2000;
 
     private sealed record HoldKey(string Kind, Guid RecordId);
@@ -192,7 +212,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
     private sealed record PeriodRow(string RecordKind, Guid? ClosingCategoryId, string? CategoryName, bool CategoryRetired, int? Years, string Action, long Ord, int Sort);
 
     private sealed record DueRow(string RecordKind, Guid RecordId, string? Label, Guid? PersonId, DateOnly ClockOn, DateOnly DueOn, string Action,
-        string? AutomaticHold, Guid? LegalHoldId, string? LegalHoldReason, bool Visible);
+        string? AutomaticHold, Guid? LegalHoldId, string? LegalHoldReason, bool Visible, int FilesKept);
 
     private sealed record HoldRow(Guid Id, string RecordKind, Guid RecordId, string? Label, Guid? PersonId, string Reason, DateTime PlacedAt,
         string PlacedBy, bool Visible);
