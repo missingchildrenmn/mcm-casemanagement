@@ -432,7 +432,7 @@ tip afterwards.
 | DOC-2 | View images and PDFs in the browser. Show the headers and body of `.eml` and `.msg` email files and list their attachments. | P |
 | DOC-3 | Saving a file to a device needs the Download permission; downloads are audited. | P |
 | DOC-4 | Files keep their original bytes; a SHA-256 hash is stored so the file can be shown to be unchanged. | P |
-| DOC-5 | Reject executable files. Scanning uploads for malware is **optional**, off by default: MCM turns it on when it can afford the scanner's hosting (about 2 GB of memory; roughly 80 USD a month on Azure). Files stored while it is off are marked not scanned. | M |
+| DOC-5 | Reject executable files (the must). Scanning uploads for malware is **optional**, off by default: MCM turns it on when it can afford the scanner's hosting (about 2 GB of memory; roughly 80 USD a month on Azure). Files stored while it is off are marked not scanned. | M |
 | DOC-6 | Accept a KidsIdKit PDF or export file from a family as a document. (Structured import of KidsIdKit data into a missing-person profile is a possible later feature.) | L |
 | DOC-7 | Emails and other material are captured by uploading files by hand. There is no automatic mailbox reading, extraction or summary. | P |
 | DOC-8 | Upload from a phone or tablet, including taking a photo of a paper document. | P |

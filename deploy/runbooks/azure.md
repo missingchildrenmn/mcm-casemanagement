@@ -103,7 +103,8 @@ az postgres flexible-server firewall-rule create -g $RG -s $PG -n allow-azure \
 That rule admits any Azure-hosted address, not only MCM's (anyone else would still need the
 passwords). The stricter setup puts the Container Apps environment and the database in one
 virtual network with private access only; it needs a virtual network made first and more
-steps. Decide with MCM which one to use before real data goes in.
+steps. Decide with MCM which one to use before real data goes in. The choice is fixed when the
+server is made: moving to private access later means a new server and a restore into it.
 
 For the bootstrap below, also allow Cloud Shell's address for a few minutes:
 
