@@ -35,7 +35,9 @@ public interface IRetentionDal
     /// record destroyed, with what is only theirs (RET-3, RET-5, RET-8), and the change log purged,
     /// all in one transaction. Returns how many records the policy was applied to.
     /// </summary>
-    Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, CancellationToken ct = default);
+    /// <param name="recordIds">The records chosen.</param>
+    /// <param name="actions">For each record, the action the Director confirmed; a policy changed since is refused.</param>
+    Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, IReadOnlyList<string> actions, CancellationToken ct = default);
 }
 
 /// <summary>The kinds of record a retention period is set for (RET-1).</summary>

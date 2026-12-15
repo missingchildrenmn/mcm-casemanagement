@@ -181,7 +181,9 @@ BEGIN
     DELETE FROM mcm.activity WHERE inquiry_id = ANY(p_inq);
     DELETE FROM mcm.referral_status_history WHERE referral_id IN (SELECT id FROM mcm.referral WHERE inquiry_id = ANY(p_inq));
     DELETE FROM mcm.referral WHERE inquiry_id = ANY(p_inq);
-    DELETE FROM mcm.pep_link WHERE inquiry_id = ANY(p_inq) OR via_inquiry_id = ANY(p_inq);
+    DELETE FROM mcm.pep_link WHERE inquiry_id = ANY(p_inq);
+    -- A link to a kept case made through the tip (PEP-5) stays, without the tip.
+    UPDATE mcm.pep_link SET via_inquiry_id = NULL WHERE via_inquiry_id = ANY(p_inq);
     DELETE FROM mcm.tip_case WHERE inquiry_id = ANY(p_inq);
     DELETE FROM mcm.intake WHERE inquiry_id = ANY(p_inq);
     DELETE FROM mcm.alert WHERE record_id = ANY(p_inq);
@@ -230,7 +232,9 @@ REVOKE ALL ON FUNCTION mcm.destroy_team_record(text, uuid) FROM PUBLIC, mcm_app;
 -- checked again, whatever the caller says: past its period, not held, and one the Director can see
 -- (a Director's own team records are another Director's to review). All or none. One destruction
 -- is recorded per kind and action, before anything else changes, and the change log is purged once.
-CREATE FUNCTION mcm.apply_retention(p_ids uuid[])
+-- p_actions holds, for each id, the action the Director confirmed (destroy or statistics): if the
+-- policy has changed since, the lot is refused rather than doing something else.
+CREATE FUNCTION mcm.apply_retention(p_ids uuid[], p_actions text[])
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -240,6 +244,7 @@ DECLARE
     v_user   uuid := nullif(current_setting('app.user_id', true), '')::uuid;
     v_me     uuid;
     v_ids    uuid[] := ARRAY(SELECT DISTINCT x FROM unnest(p_ids) x WHERE x IS NOT NULL);
+    v_seen   integer;
     v_n      integer;
     v_chosen mcm.retention_record[];
     v_r      mcm.retention_record;
@@ -249,6 +254,9 @@ BEGIN
     END IF;
     IF cardinality(v_ids) = 0 THEN
         RAISE EXCEPTION 'Choose the records to apply the policy to.' USING ERRCODE = 'MM001';
+    END IF;
+    IF cardinality(p_ids) IS DISTINCT FROM cardinality(p_actions) OR cardinality(v_ids) <> cardinality(p_ids) THEN
+        RAISE EXCEPTION 'Each record chosen needs the action that was confirmed for it.' USING ERRCODE = 'MM001';
     END IF;
     IF EXISTS (SELECT 1 FROM audit.change_log WHERE txid = txid_current()) THEN
         RAISE EXCEPTION 'A destruction runs in a transaction of its own.' USING ERRCODE = 'MM001';
@@ -283,9 +291,15 @@ BEGIN
            END
      ORDER BY r.record_kind, r.record_id);
     v_n := cardinality(v_chosen);
+    SELECT count(*) INTO v_seen FROM unnest(v_chosen) c JOIN unnest(p_ids, p_actions) a (id, action) ON a.id = c.record_id
+     WHERE a.action IS DISTINCT FROM c.action;
+    IF v_seen > 0 THEN
+        RAISE EXCEPTION 'The retention policy changed since the review was opened; open it again and confirm what happens now.' USING ERRCODE = 'MM001';
+    END IF;
     IF v_n <> cardinality(v_ids) THEN
-        RAISE EXCEPTION '% of the % records chosen % past its period, held, open, or not yours to review (RET-2, RET-4, RET-7); nothing was changed.',
-            cardinality(v_ids) - v_n, cardinality(v_ids), CASE WHEN cardinality(v_ids) - v_n = 1 THEN 'isn''t' ELSE 'aren''t' END
+        RAISE EXCEPTION '% of the % records chosen %, held, open, or not yours to review (RET-2, RET-4, RET-7); nothing was changed.',
+            cardinality(v_ids) - v_n, cardinality(v_ids),
+            CASE WHEN cardinality(v_ids) - v_n = 1 THEN 'isn''t past its period' ELSE 'aren''t past their period' END
             USING ERRCODE = 'MM001';
     END IF;
 
@@ -316,8 +330,8 @@ BEGIN
     RETURN v_n;
 END
 $$;
-REVOKE ALL ON FUNCTION mcm.apply_retention(uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION mcm.apply_retention(uuid[]) TO mcm_app;
+REVOKE ALL ON FUNCTION mcm.apply_retention(uuid[], text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mcm.apply_retention(uuid[], text[]) TO mcm_app;
 
 -- One entry point: the case-only procedure goes.
 DROP FUNCTION mcm.reduce_cases(uuid[]);

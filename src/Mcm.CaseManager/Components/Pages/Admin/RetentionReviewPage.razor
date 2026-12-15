@@ -121,8 +121,12 @@ else
                 {
                     <span>A team member's record goes with the files only it has; the team member stays.</span>
                 }
-                Copies are purged from the change log. <strong>This can't be undone.</strong> Copies in backups remain
-                until the backups are deleted, about @BackupDays days from now (RET-6).
+                Copies are purged from the change log. <strong>This can't be undone.</strong>
+                @if (BackupDays > 0)
+                {
+                    <span>Copies in backups remain until the backups are deleted: about @BackupDays days from now, up to a
+                    week longer for the oldest full backup still needed (RET-6).</span>
+                }
             </p>
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Apply and destroy</button>
@@ -204,8 +208,8 @@ else
 
     private IEnumerable<string> ChosenKinds() => review?.Due.Where(d => chosen.Contains(d.RecordId)).Select(d => d.RecordKind) ?? [];
 
-    // RET-6: how long backups are kept (REL-4), as the deployment sets it.
-    private int BackupDays => int.TryParse(Configuration["Backups:RetentionDays"], out var days) && days > 0 ? days : 90;
+    // RET-6: how long backups are kept (REL-4), as the deployment sets it; 0 when it keeps none.
+    private int BackupDays => int.TryParse(Configuration["Backups:RetentionDays"], out var days) && days >= 0 ? days : 90;
 
     private int ChosenWith(string action) => review?.Due.Count(d => chosen.Contains(d.RecordId) && d.Action == action) ?? 0;
 
@@ -227,7 +231,8 @@ else
         error = null;
         try
         {
-            var result = await ApplyPortal.PortalExecuteAsync(chosen.ToArray());
+            var picked = review!.Due.Where(d => chosen.Contains(d.RecordId)).ToList();
+            var result = await ApplyPortal.PortalExecuteAsync(picked.Select(d => d.RecordId).ToArray(), picked.Select(d => d.Action).ToArray());
             reducedMessage = $"The policy was applied to {Count(result.Applied, "record", "records")}.";
             chosen.Clear();
             confirmReduce = false;

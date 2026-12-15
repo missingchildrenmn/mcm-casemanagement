@@ -190,7 +190,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         await s.CommitAsync(ct);
     }
 
-    public async Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, CancellationToken ct = default)
+    public async Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, IReadOnlyList<string> actions, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         int reduced;
@@ -198,11 +198,17 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         {
             // mcm.apply_retention checks everything again and refuses the lot if any record may not go.
             reduced = await s.Connection.ExecuteScalarAsync<int>(s.Command(
-                "SELECT mcm.apply_retention(@ids)", new { ids = recordIds.ToArray() }, ct));
+                "SELECT mcm.apply_retention(@ids, @actions)", new { ids = recordIds.ToArray(), actions = actions.ToArray() }, ct));
         }
         catch (Npgsql.PostgresException ex) when (ex.SqlState is "MM001" or Npgsql.PostgresErrorCodes.CheckViolation)
         {
             throw new ChangeRefusedException(ex.MessageText);
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState is Npgsql.PostgresErrorCodes.ForeignKeyViolation
+                                                       or Npgsql.PostgresErrorCodes.RestrictViolation)
+        {
+            // Someone linked a record to what was being destroyed meanwhile; nothing was changed.
+            throw new ChangeRefusedException("A record changed while the policy was being applied, so nothing was changed. Open the review again and retry.");
         }
         await s.CommitAsync(ct);
         return reduced;

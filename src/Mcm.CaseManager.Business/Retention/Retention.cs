@@ -346,13 +346,20 @@ public partial class RetentionApplyCommand : CommandBase<RetentionApplyCommand>
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(RetentionApplyCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
 
+    /// <summary>
+    /// Applies the policy to <paramref name="recordIds"/>; <paramref name="actions"/> holds, for each,
+    /// the action (destroy or statistics) the Director confirmed, so a policy changed since is refused.
+    /// </summary>
     [Execute]
-    private async Task Execute(Guid[] recordIds, [Inject] IRetentionDal dal)
+    private async Task Execute(Guid[] recordIds, string[] actions, [Inject] IRetentionDal dal)
     {
         ArgumentNullException.ThrowIfNull(recordIds);
+        ArgumentNullException.ThrowIfNull(actions);
         if (recordIds.Length == 0)
             throw new ChangeRefusedException("Choose the records to apply the policy to.");
-        LoadProperty(AppliedProperty, await dal.ApplyAsync(recordIds));
+        if (actions.Length != recordIds.Length)
+            throw new ArgumentException("Give the confirmed action for each record.", nameof(actions));
+        LoadProperty(AppliedProperty, await dal.ApplyAsync(recordIds, actions));
     }
 }
 

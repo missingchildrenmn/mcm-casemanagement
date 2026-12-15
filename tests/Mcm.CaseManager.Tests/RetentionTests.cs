@@ -304,14 +304,14 @@ public sealed class RetentionTests
 
         await using (var workerHost = HostFor(await SignInAsync(worker)))
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
-                await workerHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { reduce }));
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { kept }), "RET-7: an open case.");
+                await workerHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { reduce }, new[] { RetentionKinds.Statistics }));
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { kept }, new[] { RetentionKinds.Statistics }), "RET-7: an open case.");
         var recent = await ClosedCaseAsync(1);
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce, recent }),
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce, recent }, new[] { RetentionKinds.Statistics, RetentionKinds.Statistics }),
             "Not due: refused, and the case that was due is untouched (all or none).");
         Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = @reduce)", new { reduce }));
         _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(reduce, "Synthetic: litigation.");
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: held.");
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }, new[] { RetentionKinds.Statistics }), "RET-4: held.");
         var review = await host.GetDataPortal<RetentionReview>().PortalFetchAsync();
         var row = review.Due.Single(d => d.RecordId == reduce);
         Assert.IsFalse(row.CanApply);
@@ -325,7 +325,7 @@ public sealed class RetentionTests
         row = (await host.GetDataPortal<RetentionReview>().PortalFetchAsync()).Due.Single(d => d.RecordId == reduce);
         Assert.IsNotNull(row.AutomaticHold);
         Assert.IsFalse(row.CanApply);
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: its inquiry is held.");
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }, new[] { RetentionKinds.Statistics }), "RET-4: its inquiry is held.");
         await ExecAsync("""
             UPDATE mcm.legal_hold SET released_at = now(), released_by = @director, release_reason = 'Done.' WHERE record_id = @inquiry
             """, new { inquiry, director });
@@ -335,12 +335,12 @@ public sealed class RetentionTests
         {
             await s.Connection.ExecuteAsync(s.Command("INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@shared, 'phone', '555-0142')", new { shared }));
             var ex = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
-                await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.apply_retention(@ids)", new { ids = new[] { reduce } })));
+                await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.apply_retention(@ids, @actions)", new { ids = new[] { reduce }, actions = new[] { "statistics" } })));
             Assert.AreEqual("MM001", ex.SqlState);
             StringAssert.Contains(ex.MessageText, "transaction of its own");
         }
 
-        var result = await command.PortalExecuteAsync(new[] { reduce });
+        var result = await command.PortalExecuteAsync(new[] { reduce }, new[] { RetentionKinds.Statistics });
         Assert.AreEqual(1, result.Applied);
 
         // Destroyed: the case, its inquiry, its notes, the file only its, the people only on it.
@@ -516,7 +516,7 @@ public sealed class RetentionTests
         // All or none: a held record refuses the lot.
         var command = host.GetDataPortal<RetentionApplyCommand>();
         _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(training, "Synthetic: an employment claim.");
-        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { inquiry, tip, training }));
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { inquiry, tip, training }, new[] { RetentionKinds.Destroy, RetentionKinds.Statistics, RetentionKinds.Destroy }));
         Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id = @inquiry)", new { inquiry }));
         var hold = (await host.GetDataPortal<RetentionReview>().PortalFetchAsync()).Holds.Single(h => h.RecordId == training);
         _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(hold.Id, "Settled.", true);
@@ -526,9 +526,18 @@ public sealed class RetentionTests
         await ExecAsync("UPDATE mcm.app_user SET person_id = @former WHERE id = @formerDirector", new { former, formerDirector });
         await using (var ownHost = HostFor(await SignInAsync(formerDirector)))
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
-                await ownHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { training }));
+                await ownHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { training }, new[] { RetentionKinds.Destroy }));
 
-        var result = await command.PortalExecuteAsync(new[] { inquiry, tip, training });
+        // What was confirmed must still be the policy.
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+            await command.PortalExecuteAsync(new[] { inquiry, tip, training }, new[] { RetentionKinds.Destroy, RetentionKinds.Destroy, RetentionKinds.Destroy }));
+
+        // A PEP link to a kept case made through the tip once (PEP-5) stays, without the tip.
+        var keptCase = await TestData.CreateCaseAsync();
+        await ExecAsync("INSERT INTO mcm.pep_link (person_id, case_id, via_inquiry_id) VALUES (@former, @keptCase, @tip)", new { former, keptCase, tip });
+
+        var result = await command.PortalExecuteAsync(new[] { inquiry, tip, training }, new[] { RetentionKinds.Destroy, RetentionKinds.Statistics, RetentionKinds.Destroy });
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.pep_link WHERE case_id = @keptCase AND person_id = @former AND via_inquiry_id IS NULL)", new { keptCase, former }));
         Assert.AreEqual(3, result.Applied);
 
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id IN (@inquiry, @tip))", new { inquiry, tip }));

@@ -376,7 +376,7 @@ public static class AuditText
         ["mcm.legal_hold"] = "legal hold",
         ["mcm.destruction"] = "destruction under the retention policy",
         ["mcm.case_statistic"] = "statistics record of a reduced case",
-        ["mcm.case_statistic_count"] = "statistics count of a reduced case",
+        ["mcm.case_statistic_count"] = "statistics count of a reduced case, inquiry or tip",
         ["mcm.time_entry"] = "volunteer hours",
         ["mcm.setting"] = "setting",
     };
