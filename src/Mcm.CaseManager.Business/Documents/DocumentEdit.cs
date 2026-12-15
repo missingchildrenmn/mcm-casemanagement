@@ -81,6 +81,12 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
     /// Attaches the chosen file to a new document. The stream stays with
     /// <see cref="DocumentUploads"/> until the document is saved.
     /// </summary>
+    /// <summary>
+    /// The chosen file is named like a family's KidsIdKit export (DOC-6), so the upload screen
+    /// can say what to expect of it. Only the name is checked: nothing is recorded from it.
+    /// </summary>
+    public bool LooksLikeKidsIdKitExport => DocumentValues.IsKidsIdKitExport(FileName);
+
     public void AttachFile(Guid uploadToken, string fileName, long sizeBytes)
     {
         if (!IsNew)
@@ -91,14 +97,6 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         LoadProperty(SizeBytesProperty, sizeBytes);
         // Through SetProperty, so the rules on the file run and the object is dirty.
         SetProperty(UploadTokenProperty, uploadToken);
-        // DOC-6: say what a KidsIdKit export is, since nobody can open it here.
-        // Choosing another file instead takes that text away again, keeping anything typed after it.
-        var description = ReadProperty(DescriptionProperty);
-        if (DocumentValues.IsKidsIdKitExport(name) && string.IsNullOrWhiteSpace(description))
-            SetProperty(DescriptionProperty, DocumentValues.KidsIdKitExportDescription);
-        else if (!DocumentValues.IsKidsIdKitExport(name)
-                 && description?.StartsWith(DocumentValues.KidsIdKitExportDescription, StringComparison.Ordinal) == true)
-            SetProperty(DescriptionProperty, HelpRequestEdit.Clean(description[DocumentValues.KidsIdKitExportDescription.Length..].TrimStart('.', ' ')));
     }
 
     protected override void AddBusinessRules()

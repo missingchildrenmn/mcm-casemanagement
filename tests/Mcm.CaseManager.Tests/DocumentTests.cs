@@ -90,34 +90,22 @@ public sealed class DocumentTests
             "<data><version>1</version><a>c3ludGhldGljLXRva2Vu</a><b>c3ludGhldGljLXNhbHQ=</b><c>c3ludGhldGljLWNpcGhlcnRleHQ=</c></data>");
         var document = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
         document.AttachFile(Guid.NewGuid(), "notes.txt", 10);
-        Assert.IsTrue(string.IsNullOrEmpty(document.Description));
+        Assert.IsFalse(document.LooksLikeKidsIdKitExport);
         var token = Guid.NewGuid();
         document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
-        Assert.AreEqual(DocumentValues.KidsIdKitExportDescription, document.Description, "Says what it is (DOC-6).");
-        document.AttachFile(Guid.NewGuid(), "photo.jpg", 10);
-        Assert.IsTrue(string.IsNullOrEmpty(document.Description), "Choosing another file takes the text away.");
-        document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
-        document.Description += ". Sent by the father.";
-        document.AttachFile(Guid.NewGuid(), "photo.jpg", 10);
-        Assert.AreEqual("Sent by the father.", document.Description, "What was typed after it stays.");
-        document.Description = null;
-        document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
-        document.Source = "From the family";
+        Assert.IsTrue(document.LooksLikeKidsIdKitExport, "The upload screen says what it is (DOC-6).");
+        Assert.IsTrue(string.IsNullOrEmpty(document.Description), "Nothing is recorded from the name.");
+        document.Description = "KidsIdKit export from the father";
         Uploads.Register(token, intake, new MemoryStream(export), export.Length);
         var saved = await document.SaveAsync();
         Assert.AreEqual("application/octet-stream", saved.ContentType, "Downloaded, never shown in the browser.");
-        Assert.AreEqual(DocumentValues.KidsIdKitExportDescription, saved.Description);
 
         var dal = new DocumentDal(TestDatabase.SessionsFor(intake), new PostgresDocumentStore(TestDatabase.SessionsFor(intake)), new NoMalwareScanner());
         using var copy = new MemoryStream();
         Assert.IsTrue(await dal.CopyContentToAsync(saved.Id, copy));
         CollectionAssert.AreEqual(export, copy.ToArray());
 
-        // A typed description stays; the PDF is an ordinary PDF, shown in the browser.
-        var typed = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
-        typed.Description = "Export from the father's phone";
-        typed.AttachFile(Guid.NewGuid(), "KidsIdKitExport.xml", export.Length);
-        Assert.AreEqual("Export from the father's phone", typed.Description);
+        // The PDF is an ordinary PDF, shown in the browser.
         var pdf = await UploadAsync(host, intake, RecordRef.Inquiry, inquiryId, "Sample-Child.pdf", Encoding.ASCII.GetBytes("%PDF-1.7 synthetic"));
         Assert.IsTrue(DocumentValues.IsShownInline(pdf.ContentType));
         Assert.IsFalse(DocumentValues.IsKidsIdKitExport("export.xml"));

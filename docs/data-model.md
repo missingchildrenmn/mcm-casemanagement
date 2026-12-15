@@ -823,8 +823,9 @@ Built in stage 4 (migration `0007_tasks_documents.sql`): `document`, `document_c
 (DOC-9). Each document has an access classification (standard or sensitive, DOC-1). File types
 are decided from the file name; program and script files are refused (DOC-5). A family's KidsIdKit
 PDF or export (DOC-6) is an ordinary document. The export (`KidsIdKitExport*.xml`) is encrypted with
-the family's PIN, so it is downloaded, never shown, and gets a description saying so when none is
-typed; the app never decrypts or interprets it (like every upload, it is checked for programs and,
+the family's PIN, so it is downloaded, never shown, and the upload screen says so when a chosen
+file is named like one (only the name is checked; nothing is recorded from it); the app never
+decrypts or interprets it (like every upload, it is checked for programs and,
 when scanning is on, for malware).
 
 Malware scanning (DOC-5, stage 11, migration `0041_malware_scan.sql`): before a file is stored,

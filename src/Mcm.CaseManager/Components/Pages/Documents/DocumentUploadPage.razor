@@ -42,6 +42,14 @@ else
             <p class="mt-2 mb-0"><span class="fw-semibold">@d.FileName</span> <span class="text-muted">(@DocumentValues.FormatSize(d.SizeBytes))</span></p>
         }
         <FieldMessages Property="vm.GetPropertyInfo(() => d.UploadToken)" />
+        @if (file is not null && d.LooksLikeKidsIdKitExport)
+        {
+            <div class="alert alert-info mt-2 kidsidkit-note">
+                This looks like a family's KidsIdKit export. Its content is encrypted with the family's PIN, so it is
+                kept as received and can only be opened in the KidsIdKit app with that PIN. Say in the description
+                who sent it and when, so it can be told apart from later ones.
+            </div>
+        }
         <div class="form-text mb-3">Up to @DocumentValues.FormatSize(d.MaxUploadBytes). The file is kept exactly as it is; emails can be added as .eml or .msg files, and a family's KidsIdKit PDF or export file like any other.</div>
 
         <TextField Property="vm.GetPropertyInfo(() => d.Description)" Rows="3" Hint="What it is and why it matters. Facts only." />
