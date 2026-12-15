@@ -7,8 +7,8 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// <summary>
 /// The full export (ADM-3), for Directors with the Export permission. It holds everything, so it
 /// can include records the app otherwise hides from the Director making it: their own person
-/// record, a case they take part in, their own team or PEP file (TEAM-11, PEP-10). That is
-/// allowed (decided 2026-12-14); <see cref="CheckAsync"/> says when it
+/// record, a case they take part in, their own team records (TEAM-11). That is allowed (decided
+/// 2026-12-14), but not a PEP file about them (PEP-10): that Director is refused; <see cref="CheckAsync"/> says when it
 /// happens, so the page can say so and the access log records it. The check asks the same
 /// visibility functions the app uses. The snapshot is one long transaction for the
 /// whole download (it holds a connection, and holds back vacuum, until the last byte is sent). Tables go out with PostgreSQL's COPY as
@@ -20,6 +20,10 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         SELECT CASE
                  WHEN NOT mcm.user_has_role(@userId, 'director') THEN 'A full export is for Directors.'
                  WHEN NOT mcm.user_has_role(@userId, 'export') THEN 'A full export needs the Export permission. Ask the Administrator.'
+                 -- PEP-10 has no exception: a designation is never shown to its person, and
+                 -- leaving rows out wouldn't do (the audit logs hold copies of them).
+                 WHEN EXISTS (SELECT 1 FROM mcm.pep x JOIN mcm.app_user u ON u.person_id = x.person_id WHERE u.id = @userId)
+                   THEN 'A full export holds every PEP file, and one of them is about you, which is never shown to you. Ask another Director with the Export permission.'
                END
         """;
 

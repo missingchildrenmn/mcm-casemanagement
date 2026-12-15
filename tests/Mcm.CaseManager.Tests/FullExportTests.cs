@@ -96,7 +96,7 @@ public sealed class FullExportTests
         Assert.IsNull(await DalFor(involved).RefusalAsync());
         Assert.IsTrue((await DalFor(involved).CheckAsync()).IncludesHidden);
 
-        // Their own PEP file (PEP-10) is hidden from them too.
+        // Their own PEP file (PEP-10) is never shown to them, an export included: refused.
         var pepDirector = await TestData.CreateUserAsync("director", "export");
         var self = await TestData.CreatePersonAsync("Remy", "Self" + Guid.NewGuid().ToString("N")[..6]);
         await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
@@ -106,8 +106,9 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@self, 'Synthetic', @involved)", new { self, involved }));
             await s.CommitAsync();
         }
-        Assert.IsNull(await DalFor(pepDirector).RefusalAsync());
-        Assert.IsTrue((await DalFor(pepDirector).CheckAsync()).IncludesHidden);
+        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "one of them is about you");
+        Assert.IsFalse((await DalFor(pepDirector).CheckAsync()).IncludesHidden);
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await DalFor(pepDirector).ExportAsync(_ => Stream.Null));
 
         // Linked to their own person record and nothing else: hidden from them elsewhere (TEAM-11), included here.
         var linked = await TestData.CreateUserAsync("director", "export");
