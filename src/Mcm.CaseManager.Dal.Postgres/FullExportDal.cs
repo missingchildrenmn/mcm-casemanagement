@@ -28,8 +28,14 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
                  WHEN EXISTS (SELECT 1 FROM audit.change_log c
                                WHERE c.table_name IN ('mcm.pep', 'mcm.pep_request', 'mcm.pep_link', 'mcm.pep_record',
                                                       'mcm.pep_note', 'mcm.pep_summary', 'mcm.pep_highlight')
-                                 AND coalesce(c.new_values, c.old_values) ->> 'person_id'
-                                     = (SELECT u.person_id::text FROM mcm.app_user u WHERE u.id = @userId))
+                                 -- Every person the account is or ever was linked to, so
+                                 -- unlinking it first doesn't get round this.
+                                 AND coalesce(c.new_values, c.old_values) ->> 'person_id' IN (
+                                     SELECT u.person_id::text FROM mcm.app_user u WHERE u.id = @userId AND u.person_id IS NOT NULL
+                                     UNION
+                                     SELECT h.new_values ->> 'person_id' FROM audit.change_log h
+                                      WHERE h.table_name = 'mcm.app_user' AND h.record_id = @userId
+                                        AND h.new_values ->> 'person_id' IS NOT NULL))
                    THEN 'This account can''t make a full export. Ask another Director with the Export permission; if there is none, the Administrator can give the permission to one.'
                END
         """;

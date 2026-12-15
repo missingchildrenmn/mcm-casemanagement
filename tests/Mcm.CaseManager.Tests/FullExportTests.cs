@@ -124,6 +124,13 @@ public sealed class FullExportTests
             await s.CommitAsync();
         }
         StringAssert.Contains(await DalFor(proposed).RefusalAsync(), "can't make a full export");
+        // Unlinking the account first doesn't get round it.
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = NULL WHERE id = @proposed", new { proposed }));
+            await s.CommitAsync();
+        }
+        StringAssert.Contains(await DalFor(proposed).RefusalAsync(), "can't make a full export");
 
         // Linked to their own person record and nothing else: hidden from them elsewhere (TEAM-11), included here.
         var linked = await TestData.CreateUserAsync("director", "export");

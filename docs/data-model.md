@@ -1085,7 +1085,7 @@ export instead of leaving a hole. Only a Director with the Export permission may
 checked in SQL (`FullExportDal`). It may include records the app otherwise hides from that
 Director (their own person record, a case they take part in, their own team records: TEAM-11);
 that is allowed (decided 2026-12-14). A Director with a PEP file or PEP request about them, now
-or ever (found in the change log), is refused with a message that doesn't say why (PEP-10:
+or ever (found in the change log, for every person the account is or ever was linked to), is refused with a message that doesn't say why (PEP-10:
 leaving the rows out wouldn't do, as the change log holds copies); another Director with the
 Export permission can make the export. The app's own visibility functions over every
 case, inquiry, document, team record and PEP file and every person's client data tell when it

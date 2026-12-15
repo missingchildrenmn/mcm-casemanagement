@@ -106,7 +106,7 @@ public static class FullExportEndpoints
         text.AppendLine(CultureInfo.InvariantCulture, $"Snapshot taken {manifest.SnapshotAt:yyyy-MM-dd HH:mm:ss} UTC by {by ?? "(unknown)"}.");
         text.AppendLine("CONFIDENTIAL: this holds every record MCM keeps, client data included. Keep it encrypted, and delete it when it is no longer needed.");
         if (manifest.IncludesHidden)
-            text.AppendLine("It includes records about the person who made it that the app keeps from them (their own person record, cases or files).");
+            text.AppendLine("It includes records about the person who made it that the app keeps from them (their own person record, cases they take part in, or their own team records).");
         text.AppendLine();
         text.AppendLine("data/ holds one CSV file per table (UTF-8, a header row, PostgreSQL's CSV format: empty means null,");
         text.AppendLine("times are UTC, lists are {a,b}). data/_columns.csv says what each column is. Rows refer to each");
