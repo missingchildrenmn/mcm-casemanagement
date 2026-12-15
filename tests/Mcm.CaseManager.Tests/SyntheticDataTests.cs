@@ -128,6 +128,12 @@ public sealed class SyntheticDataTests
         Assert.AreEqual(1L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.pep WHERE closed_at IS NULL"));
         Assert.IsGreaterThan(0L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.pep_link"));
         Assert.IsGreaterThan(0L, await connection.ExecuteScalarAsync<long>("SELECT count(*) FROM mcm.alert WHERE kind = 'pep_linked'"));
+        // Every case has the standard opening tasks (CASE-10), done.
+        Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>("""
+            SELECT count(*) FROM mcm.case_file c
+             WHERE NOT EXISTS (SELECT 1 FROM mcm.task t WHERE t.case_id = c.id AND t.template_id IS NOT NULL
+                                  AND t.status = 'done')
+            """));
         // Both audit chains still check out.
         Assert.AreEqual(0L, await connection.ExecuteScalarAsync<long>(
             "SELECT count(*) FROM (SELECT problem FROM audit.verify_chain('change') UNION ALL SELECT problem FROM audit.verify_chain('access')) x WHERE problem IS NOT NULL"));

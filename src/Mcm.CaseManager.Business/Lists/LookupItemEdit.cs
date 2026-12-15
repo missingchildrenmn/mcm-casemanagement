@@ -75,8 +75,28 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
 
     public bool HasRequiredFlag => List == LookupLists.ScreeningTypes;
 
+    /// <summary>Task templates only: the change in the case's status that creates the task (CASE-10).</summary>
+    [Display(Name = "Create the task when the case")]
+    public partial string? TaskEvent { get; set; }
+
+    /// <summary>Task templates only: days from the change to the due date; empty for no due date.</summary>
+    [Display(Name = "Due after (days)")]
+    public partial int? DueDays { get; set; }
+
+    /// <summary>Task templates only: the task's priority.</summary>
+    [Display(Name = "Priority")]
+    public partial string? TaskPriority { get; set; }
+
+    public bool HasTaskFields => LookupLists.HasTaskFields(List);
+
     public static readonly IReadOnlyList<(string Value, string Label)> TrainingKinds =
         [("training", "Training"), ("certification", "Certification")];
+
+    public static readonly IReadOnlyList<(string Value, string Label)> TaskEvents =
+        [("opened", "Opens (made when its first case worker is assigned)"), ("closed", "Closes"), ("reopened", "Reopens")];
+
+    public static readonly IReadOnlyList<(string Value, string Label)> TaskPriorities =
+        [("high", "High"), ("normal", "Normal"), ("low", "Low")];
 
     protected override void AddBusinessRules()
     {
@@ -84,6 +104,7 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         BusinessRules.AddRule(new Required(NameProperty) { MessageText = "A name is needed." });
         BusinessRules.AddRule(new MinValue<int>(SortOrderProperty, 0) { MessageText = "Use 0 or more." });
         BusinessRules.AddRule(new ValidityRule(ValidityMonthsProperty));
+        BusinessRules.AddRule(new DueDaysRule(DueDaysProperty));
     }
 
     [ObjectAuthorizationRules]
@@ -102,6 +123,8 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(IsTeamProperty, list == LookupLists.AffiliationTypes);
         LoadProperty(TrainingKindProperty, list == LookupLists.TrainingTypes ? "training" : null);
         LoadProperty(ConsentServiceIdProperty, null);
+        LoadProperty(TaskEventProperty, LookupLists.HasTaskFields(list) ? "opened" : null);
+        LoadProperty(TaskPriorityProperty, LookupLists.HasTaskFields(list) ? "normal" : null);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -123,6 +146,9 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         LoadProperty(ValidityMonthsProperty, data.ValidityMonths);
         LoadProperty(RequiredProperty, data.Required);
         LoadProperty(ConsentServiceIdProperty, data.ConsentServiceId?.ToString());
+        LoadProperty(TaskEventProperty, data.TaskEvent);
+        LoadProperty(DueDaysProperty, data.DueDays);
+        LoadProperty(TaskPriorityProperty, data.TaskPriority);
         await BusinessRules.CheckRulesAsync();
     }
 
@@ -146,7 +172,30 @@ public partial class LookupItemEdit : BusinessBase<LookupItemEdit>
         HasTrainingFields ? (ReadProperty(TrainingKindProperty) == "certification" ? "certification" : "training") : null,
         HasValidity ? ReadProperty(ValidityMonthsProperty) : null,
         HasRequiredFlag && ReadProperty(RequiredProperty),
-        HasConsentService && Guid.TryParse(ReadProperty(ConsentServiceIdProperty), out var service) ? service : null);
+        HasConsentService && Guid.TryParse(ReadProperty(ConsentServiceIdProperty), out var service) ? service : null,
+        HasTaskFields ? Pick(TaskEvents, ReadProperty(TaskEventProperty), "opened") : null,
+        HasTaskFields ? ReadProperty(DueDaysProperty) : null,
+        HasTaskFields ? Pick(TaskPriorities, ReadProperty(TaskPriorityProperty), "normal") : null);
+
+    /// <summary>The value when it is one of the choices, else the default.</summary>
+    private static string Pick(IReadOnlyList<(string Value, string Label)> choices, string? value, string fallback)
+        => choices.Any(c => c.Value == value) ? value! : fallback;
+
+    /// <summary>A task's due date, when given, is 0 to 365 days after the change.</summary>
+    private sealed class DueDaysRule : BusinessRule
+    {
+        public DueDaysRule(Csla.Core.IPropertyInfo primary)
+            : base(primary)
+        {
+            InputProperties.Add(primary);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[PrimaryProperty!] is int days && days is < 0 or > 365)
+                context.AddErrorResult("Use 0 to 365 days, or leave it empty for no due date.");
+        }
+    }
 
     /// <summary>A validity period, when given, is 1 to 240 months.</summary>
     private sealed class ValidityRule : BusinessRule
@@ -184,6 +233,7 @@ public static class ListText
         LookupLists.IncidentTypes => "Incident and reprimand types",
         LookupLists.MilestoneTypes => "Milestone types",
         LookupLists.TimeTypes => "Kinds of volunteer time",
+        LookupLists.CaseTaskTemplates => "Standard case tasks",
         _ => list,
     };
 
@@ -210,6 +260,25 @@ public static class ListText
         "name_is_keyword" or "keyword_is_name" => "A name is the other's keyword",
         _ => kind,
     };
+
+    /// <summary>A task template's timing, such as "When a case opens, due in 2 days, high priority" (CASE-10).</summary>
+    public static string TaskWhen(string taskEvent, int? dueDays, string? priority)
+    {
+        var when = taskEvent switch
+        {
+            "closed" => "When a case closes",
+            "reopened" => "When a case reopens",
+            _ => "When a case opens",
+        };
+        var due = dueDays switch
+        {
+            null => "no due date",
+            0 => "due the same day",
+            1 => "due in 1 day",
+            _ => $"due in {dueDays} days",
+        };
+        return priority is "high" or "low" ? $"{when}, {due}, {priority} priority" : $"{when}, {due}";
+    }
 
     /// <summary>Trims text, and turns blank into null.</summary>
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

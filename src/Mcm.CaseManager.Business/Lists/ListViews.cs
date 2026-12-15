@@ -17,6 +17,9 @@ public partial class LookupAdminInfo : ReadOnlyBase<LookupAdminInfo>
     public partial bool Retired { get; private set; }
     public partial bool IsTeam { get; private set; }
 
+    /// <summary>Task templates only: when the task is made and how soon it is due, in words (CASE-10).</summary>
+    public partial string? TaskWhen { get; private set; }
+
     [FetchChild]
     private void FetchChild(LookupItemData data)
     {
@@ -26,6 +29,7 @@ public partial class LookupAdminInfo : ReadOnlyBase<LookupAdminInfo>
         LoadProperty(SortOrderProperty, data.SortOrder);
         LoadProperty(RetiredProperty, data.Retired);
         LoadProperty(IsTeamProperty, data.IsTeam);
+        LoadProperty(TaskWhenProperty, data.TaskEvent is { } e ? ListText.TaskWhen(e, data.DueDays, data.TaskPriority) : null);
     }
 }
 

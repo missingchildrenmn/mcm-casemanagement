@@ -27,7 +27,12 @@ else
     <form class="lookup-form" @onsubmit="SaveAsync">
         <TextField Property="vm.GetPropertyInfo(() => m.Name)" />
         <NameWarnings List="@List" Id="m.Id" Name="@m.Name" Href="@(id => $"admin/lists/{List}/{id}")" />
-        @if (m.HasDefinition)
+        @if (m.HasTaskFields)
+        {
+            <TextField Property="vm.GetPropertyInfo(() => m.Definition)" Rows="2"
+                       Hint="Copied into the task's notes: what to do, so everyone does it the same way." />
+        }
+        else if (m.HasDefinition)
         {
             <TextField Property="vm.GetPropertyInfo(() => m.Definition)" Rows="2"
                        Hint="When to use this entry, so everyone uses it the same way." />
@@ -41,6 +46,16 @@ else
                 <NumberField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.ValidityMonths)"
                              Hint="Sets the expiry date when a completion is recorded. Leave empty if it doesn't expire." />
             </div>
+        }
+        @if (m.HasTaskFields)
+        {
+            <div class="row g-3">
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.TaskEvent)" Items="LookupItemEdit.TaskEvents" />
+                <NumberField Class="col-sm-6 col-md-3 mb-3" Property="vm.GetPropertyInfo(() => m.DueDays)"
+                             Hint="Counted from the day the case opened, closed or reopened. Empty: no due date." />
+                <ChoiceField Class="col-sm-6 col-md-3 mb-3" Property="vm.GetPropertyInfo(() => m.TaskPriority)" Items="LookupItemEdit.TaskPriorities" />
+            </div>
+            <p class="form-text">The task goes to the case's lead contact (or, with none, to whoever made the change) and is linked to the case.</p>
         }
         @if (m.HasRequiredFlag)
         {
