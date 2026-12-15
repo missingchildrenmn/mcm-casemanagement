@@ -173,7 +173,7 @@ AUD-3). Directors use:
 
 | Question | Where |
 |---|---|
-| Have the logs been tampered with? Check this **first**. | **Audit check** in the menu (Directors and the Administrator). It verifies the hash chain of both logs. If it reports a break, the logs from that entry on can't be trusted, which is itself a finding: write down the entry number and tell whoever runs the host. A pass proves only that nobody altered them **through the app** or with the app's login. Someone with the database owner or superuser password, or the host, could rewrite entries and the chain together; for those incidents, see [Checking the logs against a backup](#checking-the-logs-against-a-backup). |
+| Have the logs been tampered with? Check this **first**. | **Audit check** in the menu (Directors and the Administrator). It verifies the hash chain of both logs. If it reports a break, the logs from that entry on can't be trusted, which is itself a finding: write down the entry number and tell whoever runs the host. A pass proves only that nobody altered them **through the app** or with the app's login, other than a Director reducing records past their retention period, which rewrites the destroyed records' entries on purpose and is itself recorded (`mcm.destruction` in Audit search: when, how many, by whom; RET-3). Someone with the database owner or superuser password, or the host, could rewrite entries and the chain together; for those incidents, see [Checking the logs against a backup](#checking-the-logs-against-a-backup). |
 | When and from what did the person sign in? | **Sign-ins** in the menu (Directors): every sign-in, sign-out and timeout, with the provider and browser or device type, plus sign-ins by accounts without access and wrong access codes (AUD-10). |
 | What did they open, search, download or export? | **Audit search** (Directors and the Administrator), filtered by the user and the dates (AUD-4). Downloads, exports and denied attempts are all there. |
 | Who looked at a particular case or person? | **Access report** in the History panel of the case, person or inquiry (Directors; AUD-9). |
@@ -202,7 +202,42 @@ SELECT count(*), max(id), (SELECT encode(hash, 'hex') FROM audit.access_log
 
 Each entry's hash covers the one before it, so the last hash covers every earlier entry. Any
 difference means entries from before the break-in were changed, removed or added in production;
-the test system's entries are the ones to trust for that period. On Compose, if the backup storage key
+the test system's entries are the ones to trust for that period.
+
+**If a destruction happened after the backup was taken**, the hashes differ anyway: destroying
+records (RET-3) replaces their entries' values with `{"destroyed": true}`, a cleared field with
+"(destroyed)", and a search's detail, then recomputes the chain from the first entry changed. Check:
+
+```sql
+SELECT approved_at, record_kind, action, records FROM mcm.destruction ORDER BY approved_at;
+```
+
+If production lists one later than the backup, compare instead what a destruction never changes.
+These must be identical on both systems:
+
+```sql
+SELECT count(*), md5(string_agg(concat_ws('|', id, at, txid, table_name, record_id, operation, user_id,
+                                          db_login, request_id), ',' ORDER BY id))
+  FROM audit.change_log WHERE at < '<time>';
+SELECT count(*), md5(string_agg(concat_ws('|', id, at, user_id, request_id, session_id, action, record_type,
+                                          record_ids, case_id), ',' ORDER BY id))
+  FROM audit.access_log WHERE at < '<time>';
+```
+
+Then list, on both, the entries whose values differ from the backup's. On production, run
+`\copy (SELECT id, md5(concat(old_values, new_values)) FROM audit.change_log WHERE at < '<time>') TO 'prod-values.csv' CSV`
+(ids and hashes only, no client data), copy that file to the test system, and there:
+
+```sql
+CREATE TEMP TABLE prod (id bigint, h text);
+\copy prod FROM 'prod-values.csv' CSV
+SELECT c.id FROM audit.change_log c JOIN prod p ON p.id = c.id
+ WHERE p.h <> md5(concat(c.old_values, c.new_values));
+```
+
+Each id listed must, in production, hold `{"destroyed": true}` or "(destroyed)" where the backup
+had a value; anything else was changed in production. Delete the file from both systems afterwards.
+On Compose, if the backup storage key
 and passphrase were on the compromised host, the backups could have been changed too: the
 provider's access logs and object versions show whether they were.
 

@@ -229,8 +229,10 @@ public sealed class RetentionTests
         var caller = await TestData.CreatePersonAsync("Ivo", "Pennick");
         var volunteerUser = await TestData.CreateUserAsync("case_worker");
         var volunteer = await TestData.CreatePersonAsync("Tamsin", "Reed");
+        var interpreter = await TestData.CreatePersonAsync("Oriel", "Fenwick");
         await TestData.AssignAsync(reduce, volunteerUser);
-        Guid inquiry, ownFile, sharedFile, timeEntry;
+        await TestData.AssignAsync(kept, volunteerUser);
+        Guid inquiry, ownFile, sharedFile, timeEntry, otherEntry;
         await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
         {
             await s.Connection.ExecuteAsync(s.Command("""
@@ -241,10 +243,17 @@ public sealed class RetentionTests
                 -- An old number, deleted long before: its history goes with the person too.
                 WITH o AS (INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@only, 'phone', '555-0177') RETURNING id)
                 DELETE FROM mcm.contact_method WHERE id IN (SELECT id FROM o);
-                INSERT INTO mcm.activity (case_id, type_id, occurred_at, narrative)
+                INSERT INTO mcm.activity (case_id, type_id, occurred_at, narrative, interpreter_used, interpreter_person_id)
                 SELECT @reduce, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
-                       now() - interval '25 years 2 months', 'Synthetic narrative that must be destroyed.';
-                """, new { volunteer, volunteerUser, reduce, kept, only, shared }));
+                       now() - interval '25 years 2 months', 'Synthetic narrative that must be destroyed.', true, @interpreter;
+                -- The interpreter also worked on an inquiry that is kept (no case): they stay.
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request'),
+                i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, description)
+                      SELECT @otherNumber, now() - interval '1 month', t.id, t.id, 'Synthetic other call.' FROM t RETURNING id)
+                INSERT INTO mcm.activity (inquiry_id, type_id, occurred_at, narrative, interpreter_used, interpreter_person_id)
+                SELECT i.id, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
+                       now() - interval '1 month', 'Synthetic kept narrative.', true, @interpreter FROM i;
+                """, new { volunteer, volunteerUser, reduce, kept, only, shared, interpreter, otherNumber = "RO-" + Guid.NewGuid().ToString("N")[..10] }));
             inquiry = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
                 WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = 'help_request'),
                 i AS (INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, caller_person_id, description, status, closed_at)
@@ -270,6 +279,14 @@ public sealed class RetentionTests
                        @reduce, 'Synthetic note about the family.', @volunteerUser
                 RETURNING id
                 """, new { volunteer, reduce, volunteerUser }));
+            // Hours on the destroyed case's activity, charged to the kept case: they keep that case.
+            otherEntry = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                UPDATE mcm.activity SET recorded_by = @volunteerUser WHERE case_id = @reduce;
+                INSERT INTO mcm.time_entry (person_id, worked_on, hours, time_type_id, case_id, activity_id, entered_by)
+                SELECT @volunteer, (now() - interval '25 years 1 month')::date, 2, (SELECT id FROM mcm.time_type WHERE name = 'Case work'),
+                       @kept, (SELECT id FROM mcm.activity WHERE case_id = @reduce LIMIT 1), @volunteerUser
+                RETURNING id
+                """, new { volunteer, reduce, kept, volunteerUser }));
             await s.CommitAsync();
         }
         // A case lookup by name that found it (CASE-27).
@@ -313,6 +330,16 @@ public sealed class RetentionTests
             UPDATE mcm.legal_hold SET released_at = now(), released_by = @director, release_reason = 'Done.' WHERE record_id = @inquiry
             """, new { inquiry, director });
 
+        // The purge can't sweep up a change made earlier in the same transaction.
+        await using (var s = await TestDatabase.SessionsFor(director).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@shared, 'phone', '555-0142')", new { shared }));
+            var ex = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+                await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.reduce_cases(@ids)", new { ids = new[] { reduce } })));
+            Assert.AreEqual("MM001", ex.SqlState);
+            StringAssert.Contains(ex.MessageText, "transaction of its own");
+        }
+
         var result = await command.PortalExecuteAsync(new[] { reduce });
         Assert.AreEqual(1, result.Reduced);
 
@@ -328,6 +355,8 @@ public sealed class RetentionTests
         Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @shared)", new { shared }));
         Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.document_link WHERE document_id = @sharedFile AND case_id = @kept)", new { sharedFile, kept }));
         Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @timeEntry AND case_id IS NULL AND note IS NULL AND hours = 3)", new { timeEntry }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.time_entry WHERE id = @otherEntry AND case_id = @kept AND activity_id IS NULL)", new { otherEntry, kept }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @interpreter)", new { interpreter }));
 
         // RET-3, AUD-7: the change log keeps what kind of record went, when and by whom, not its content.
         Assert.IsFalse(await ExistsAsync("""

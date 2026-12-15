@@ -2,9 +2,10 @@
 -- retention period to statistics. In one transaction, mcm.reduce_cases checks each case again
 -- (closed, due, not held, visible to the Director), writes its statistics record, destroys the
 -- case and everything that is only its (inquiries, people, files), and purges the change log's
--- copies of what was destroyed. The application login can't delete most of these rows, nor write
--- the audit schema: the procedures run with their owners' rights, and only through
--- mcm.reduce_cases.
+-- copies of what was destroyed. The application login can't write the audit schema or
+-- mcm.destruction: the purge runs with its owner's rights, only through mcm.reduce_cases, and only
+-- in a transaction that changed nothing before recording the destruction, so it can't be used to
+-- purge anything else.
 
 -- What was destroyed, when and by whom: no content, and no id of what was destroyed.
 CREATE TABLE mcm.destruction (
@@ -66,7 +67,7 @@ AS $$
         OR EXISTS (SELECT 1 FROM mcm.inquiry WHERE caller_person_id = p_person AND id NOT IN (SELECT id FROM gone))
         OR EXISTS (SELECT 1 FROM mcm.inquiry_help_request WHERE subject_person_id = p_person AND inquiry_id NOT IN (SELECT id FROM gone))
         OR EXISTS (SELECT 1 FROM mcm.activity WHERE (agency_person_id = p_person OR interpreter_person_id = p_person)
-                      AND case_id IS DISTINCT FROM p_case AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
+                      AND (p_case IS NULL OR case_id IS DISTINCT FROM p_case) AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
         OR EXISTS (SELECT 1 FROM mcm.task WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.person_affiliation WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.person_skill WHERE person_id = p_person)
@@ -82,7 +83,7 @@ AS $$
         OR EXISTS (SELECT 1 FROM mcm.person_organization WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.professional_note WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.referral WHERE contact_person_id = p_person
-                      AND case_id IS DISTINCT FROM p_case AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
+                      AND (p_case IS NULL OR case_id IS DISTINCT FROM p_case) AND (inquiry_id IS NULL OR inquiry_id NOT IN (SELECT id FROM gone)))
         OR EXISTS (SELECT 1 FROM mcm.pep WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.pep_request WHERE person_id = p_person)
         OR EXISTS (SELECT 1 FROM mcm.pep_link WHERE person_id = p_person)
@@ -126,7 +127,11 @@ AS $$
     owned AS (SELECT id FROM mcm.consent WHERE case_id = p_case
               UNION SELECT id FROM mcm.publicity WHERE case_id = p_case
               UNION SELECT id FROM mcm.background_finding WHERE case_id = p_case),
-    gone_people AS (SELECT x AS id FROM mcm.case_people(p_case) x WHERE NOT mcm.person_is_kept(x, p_case)),
+    -- As mcm.destroy_unlinked_people: the case's people and duplicates merged into them.
+    gone_people AS (SELECT y.x AS id FROM (SELECT x FROM mcm.case_people(p_case) x
+                                           UNION SELECT p.id FROM mcm.person p
+                                            WHERE p.merged_into IN (SELECT mcm.case_people(p_case))) y
+                     WHERE NOT mcm.person_is_kept(y.x, p_case)),
     gone_links AS (
         SELECT l.id, l.document_id FROM mcm.document_link l
          WHERE l.case_id = p_case OR l.inquiry_id IN (SELECT id FROM inq)
@@ -220,9 +225,9 @@ BEGIN
 
     DELETE FROM mcm.task WHERE case_id = p_case OR inquiry_id = ANY(v_inq);
     -- Volunteer hours stay with the team member (VOL), without the case or its notes.
-    UPDATE mcm.time_entry SET case_id = NULL, activity_id = NULL, note = NULL
-     WHERE case_id = p_case
-        OR activity_id IN (SELECT id FROM mcm.activity WHERE case_id = p_case OR inquiry_id = ANY(v_inq));
+    UPDATE mcm.time_entry SET activity_id = NULL, note = NULL
+     WHERE activity_id IN (SELECT id FROM mcm.activity WHERE case_id = p_case OR inquiry_id = ANY(v_inq));
+    UPDATE mcm.time_entry SET case_id = NULL, note = NULL WHERE case_id = p_case;
     DELETE FROM mcm.activity WHERE case_id = p_case OR inquiry_id = ANY(v_inq);
     DELETE FROM mcm.referral_status_history
      WHERE referral_id IN (SELECT id FROM mcm.referral WHERE case_id = p_case OR inquiry_id = ANY(v_inq));
@@ -296,11 +301,15 @@ DECLARE
     v_hash    bytea;
     v_ids     uuid[];
     v_more    uuid[];
+    v_earlier uuid[];
     r         record;
     e_c       record;
     e_a       record;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM audit.change_log WHERE txid = v_tx AND table_name = 'mcm.destruction' AND operation = 'insert') THEN
+    -- The first change in this transaction must be the recorded destruction: nothing changed
+    -- before it can be swept into the purge.
+    IF (SELECT table_name || ':' || operation FROM audit.change_log WHERE txid = v_tx ORDER BY id LIMIT 1)
+       IS DISTINCT FROM 'mcm.destruction:insert' THEN
         RAISE EXCEPTION 'The change log is purged only for a recorded destruction (RET-3).' USING ERRCODE = 'MM001';
     END IF;
     -- Lock order: change, then access.
@@ -316,12 +325,13 @@ BEGIN
     -- deep: their whole history goes.
     v_ids := ARRAY(SELECT DISTINCT record_id FROM audit.change_log
                     WHERE txid = v_tx AND operation = 'delete' AND record_id IS NOT NULL);
+    -- Candidates: rows deleted before this transaction (one pass over the log).
+    v_earlier := ARRAY(SELECT DISTINCT record_id FROM audit.change_log
+                        WHERE operation = 'delete' AND txid <> v_tx AND record_id IS NOT NULL);
     FOR i IN 1..5 LOOP
         v_more := ARRAY(
             SELECT DISTINCT c.record_id FROM audit.change_log c
-             WHERE c.record_id IS NOT NULL AND NOT (c.record_id = ANY(v_ids))
-               AND EXISTS (SELECT 1 FROM audit.change_log d
-                            WHERE d.table_name = c.table_name AND d.record_id = c.record_id AND d.operation = 'delete')
+             WHERE c.record_id = ANY(v_earlier) AND NOT (c.record_id = ANY(v_ids))
                AND EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(c.old_values, '{}') || coalesce(c.new_values, '{}')) e
                             WHERE e.value = ANY(v_ids::text[])));
         EXIT WHEN cardinality(v_more) = 0;
@@ -520,6 +530,9 @@ BEGIN
     END IF;
     IF cardinality(v_cases) = 0 THEN
         RAISE EXCEPTION 'Choose the cases to reduce to statistics.' USING ERRCODE = 'MM001';
+    END IF;
+    IF EXISTS (SELECT 1 FROM audit.change_log WHERE txid = txid_current()) THEN
+        RAISE EXCEPTION 'A destruction runs in a transaction of its own.' USING ERRCODE = 'MM001';
     END IF;
     INSERT INTO mcm.destruction (record_kind, action, records, approved_by)
     VALUES ('case', 'statistics', cardinality(v_cases), v_user);
