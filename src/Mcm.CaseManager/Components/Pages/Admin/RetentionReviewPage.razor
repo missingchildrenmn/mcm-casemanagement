@@ -4,7 +4,8 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<RetentionReview> ReviewPortal
 @inject IDataPortal<LegalHoldCommand> HoldPortal
-@inject IDataPortal<CaseReductionCommand> ReducePortal
+@inject IDataPortal<RetentionApplyCommand> ApplyPortal
+@inject IConfiguration Configuration
 
 @* RET-2, RET-4: records past their retention period, for a Director to approve, and legal holds. *@
 
@@ -48,7 +49,7 @@ else
                 {
                     <tr>
                         <td>
-                            @if (d.CanReduce)
+                            @if (d.CanApply)
                             {
                                 <input type="checkbox" class="form-check-input retention-pick" aria-label="@($"Choose {d.Label}")"
                                        checked="@chosen.Contains(d.RecordId)" @onchange="e => Choose(d.RecordId, e.Value is true)" />
@@ -85,11 +86,11 @@ else
                 }
             </tbody>
         </table>
-        @if (review.Due.Any(d => d.CanReduce))
+        @if (review.Due.Any(d => d.CanApply))
         {
             <div class="mb-3">
                 <button type="button" class="btn btn-outline-danger btn-sm retention-reduce" disabled="@(busy || chosen.Count == 0)"
-                        @onclick="() => confirmReduce = true">Reduce chosen cases to statistics…</button>
+                        @onclick="() => confirmReduce = true">Apply the policy to the chosen records…</button>
             </div>
         }
     }
@@ -103,13 +104,20 @@ else
     {
         <form class="card card-body mb-3 border-danger retention-reduce-form" @onsubmit="ReduceAsync">
             <p class="mb-2">
-                Reduce @chosen.Count @(chosen.Count == 1 ? "case" : "cases") to statistics? Only a statistics record stays: months, categories,
-                tags, age group and counts. The case, its inquiries, notes, files and the people no other record links to are destroyed,
-                and their copies are purged from the change log. <strong>This can't be undone.</strong> Copies in backups remain until
-                the backups age out (RET-6).
+                Apply the policy to @Count(chosen.Count, "record", "records")?
+                @if (ChosenWith(RetentionKinds.Statistics) is > 0 and var reduce)
+                {
+                    <span>@Count(reduce, "record is", "records are") reduced to statistics: only months, list values and counts stay.</span>
+                }
+                @if (ChosenWith(RetentionKinds.Destroy) is > 0 and var destroy)
+                {
+                    <span>@Count(destroy, "record is", "records are") destroyed outright.</span>
+                }
+                Their notes, files and the people no other record links to go with them, and their copies are purged from the
+                change log. <strong>This can't be undone.</strong> Copies in backups remain until the backups age out, @(Configuration.GetValue("Backups:RetentionDays", 90)) days from now (RET-6).
             </p>
             <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Reduce and destroy</button>
+                <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Apply and destroy</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => confirmReduce = false">Cancel</button>
             </div>
         </form>
@@ -184,6 +192,10 @@ else
     private string? reducedMessage;
     private Guid? releaseFor;
 
+    private static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
+
+    private int ChosenWith(string action) => review?.Due.Count(d => chosen.Contains(d.RecordId) && d.Action == action) ?? 0;
+
     private void Choose(Guid recordId, bool on)
     {
         if (on)
@@ -202,8 +214,8 @@ else
         error = null;
         try
         {
-            var result = await ReducePortal.PortalExecuteAsync(chosen.ToArray());
-            reducedMessage = $"{result.Reduced} {(result.Reduced == 1 ? "case was" : "cases were")} reduced to statistics.";
+            var result = await ApplyPortal.PortalExecuteAsync(chosen.ToArray());
+            reducedMessage = $"The policy was applied to {Count(result.Applied, "record", "records")}.";
             chosen.Clear();
             confirmReduce = false;
             await LoadAsync();
@@ -237,7 +249,7 @@ else
         {
             review = await ReviewPortal.PortalFetchAsync();
             // A case held, or no longer due, since it was ticked can't stay chosen.
-            var reducible = review.Due.Where(d => d.CanReduce).Select(d => d.RecordId).ToHashSet();
+            var reducible = review.Due.Where(d => d.CanApply).Select(d => d.RecordId).ToHashSet();
             chosen.IntersectWith(reducible);
             if (chosen.Count == 0)
                 confirmReduce = false;

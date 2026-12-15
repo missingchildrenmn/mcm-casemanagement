@@ -111,7 +111,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                    r.automatic_hold AS "AutomaticHold", r.legal_hold_id AS "LegalHoldId", r.legal_hold_reason AS "LegalHoldReason",
                    {string.Format(VisibleSql, "r.record_kind", "r.record_id")} AS "Visible",
                    -- RET-5: a case's files that a record not going with the case also links.
-                   CASE WHEN r.record_kind = 'case' THEN mcm.case_files_kept(r.record_id) ELSE 0 END AS "FilesKept"
+                   mcm.retention_files_kept(r.record_kind, r.record_id) AS "FilesKept"
               FROM mcm.retention_record r
              WHERE r.is_due
              ORDER BY r.due_on, r.record_kind, r.record_id
@@ -184,15 +184,15 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         await s.CommitAsync(ct);
     }
 
-    public async Task<int> ReduceCasesAsync(IReadOnlyList<Guid> caseIds, CancellationToken ct = default)
+    public async Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         int reduced;
         try
         {
-            // mcm.reduce_cases checks everything again and refuses the lot if any case may not go.
+            // mcm.apply_retention checks everything again and refuses the lot if any record may not go.
             reduced = await s.Connection.ExecuteScalarAsync<int>(s.Command(
-                "SELECT mcm.reduce_cases(@ids)", new { ids = caseIds.ToArray() }, ct));
+                "SELECT mcm.apply_retention(@ids)", new { ids = recordIds.ToArray() }, ct));
         }
         catch (Npgsql.PostgresException ex) when (ex.SqlState is "MM001" or Npgsql.PostgresErrorCodes.CheckViolation)
         {

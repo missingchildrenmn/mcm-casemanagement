@@ -96,7 +96,8 @@ backup:
     encryption: AES256
     # gzip, bzip2, lz4, snappy, xz or zstd.
     compression: gzip
-  # REL-4: keep what is needed to restore to any moment of the last 90 days.
+  # REL-4: keep what is needed to restore to any moment of the last 90 days. In days ("Nd"): the
+  # app shows it as how long destroyed records remain in backups (RET-6).
   retentionPolicy: 90d
   # Base backups (six-field cron, UTC): daily at 03:00. WAL is archived continuously, at least
   # every 5 minutes while anything changes (REL-1).

@@ -298,13 +298,13 @@ public sealed class RetentionTests
 
         var year = DateTime.Today.Year - 25;
         await using var host = HostFor(await SignInAsync(director));
-        var command = host.GetDataPortal<CaseReductionCommand>();
+        var command = host.GetDataPortal<RetentionApplyCommand>();
         var reportBefore = await host.GetDataPortal<StatisticsReport>().PortalFetchAsync(
             new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), true, false);
 
         await using (var workerHost = HostFor(await SignInAsync(worker)))
             await Assert.ThrowsExactlyAsync<Csla.Security.SecurityException>(async () =>
-                await workerHost.GetDataPortal<CaseReductionCommand>().PortalExecuteAsync(new[] { reduce }));
+                await workerHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { reduce }));
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { kept }), "RET-7: an open case.");
         var recent = await ClosedCaseAsync(1);
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce, recent }),
@@ -314,7 +314,7 @@ public sealed class RetentionTests
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: held.");
         var review = await host.GetDataPortal<RetentionReview>().PortalFetchAsync();
         var row = review.Due.Single(d => d.RecordId == reduce);
-        Assert.IsFalse(row.CanReduce);
+        Assert.IsFalse(row.CanApply);
         Assert.AreEqual(1, row.FilesKept, "RET-5: the shared file stays, and the review says so.");
         _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(row.LegalHoldId!.Value, "Settled.", true);
 
@@ -324,7 +324,7 @@ public sealed class RetentionTests
             """, new { inquiry, director });
         row = (await host.GetDataPortal<RetentionReview>().PortalFetchAsync()).Due.Single(d => d.RecordId == reduce);
         Assert.IsNotNull(row.AutomaticHold);
-        Assert.IsFalse(row.CanReduce);
+        Assert.IsFalse(row.CanApply);
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: its inquiry is held.");
         await ExecAsync("""
             UPDATE mcm.legal_hold SET released_at = now(), released_by = @director, release_reason = 'Done.' WHERE record_id = @inquiry
@@ -335,13 +335,13 @@ public sealed class RetentionTests
         {
             await s.Connection.ExecuteAsync(s.Command("INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@shared, 'phone', '555-0142')", new { shared }));
             var ex = await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
-                await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.reduce_cases(@ids)", new { ids = new[] { reduce } })));
+                await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT mcm.apply_retention(@ids)", new { ids = new[] { reduce } })));
             Assert.AreEqual("MM001", ex.SqlState);
             StringAssert.Contains(ex.MessageText, "transaction of its own");
         }
 
         var result = await command.PortalExecuteAsync(new[] { reduce });
-        Assert.AreEqual(1, result.Reduced);
+        Assert.AreEqual(1, result.Applied);
 
         // Destroyed: the case, its inquiry, its notes, the file only its, the people only on it.
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.case_file WHERE id = @reduce)", new { reduce }));
@@ -430,5 +430,133 @@ public sealed class RetentionTests
         Assert.IsFalse(own.Due.Any(d => d.PersonId == former));
         Assert.IsFalse(own.Holds.Any(h => h.RecordId == record));
         Assert.IsTrue(own.Hidden >= 1 && own.HiddenHolds >= 1, "Counted, not listed.");
+    }
+
+    [TestMethod]
+    public async Task ADirectorAppliesThePolicyToInquiriesTipsAndTeamRecords()
+    {
+        var admin = await TestData.CreateUserAsync("administrator");
+        var director = await TestData.CreateUserAsync("director");
+        await SetPeriodsAsync(admin, p =>
+        {
+            Kind(p, RetentionKinds.Inquiry).Years = 5;
+            Kind(p, RetentionKinds.Inquiry).Action = RetentionKinds.Destroy;
+            Kind(p, RetentionKinds.Tip).Years = 5;
+            Kind(p, RetentionKinds.Tip).Action = RetentionKinds.Statistics;
+            Kind(p, RetentionKinds.Training).Years = 7;
+            Kind(p, RetentionKinds.Training).Action = RetentionKinds.Destroy;
+        });
+
+        // Team records have nothing the reports count: destroy is their only action.
+        await using (var adminHost = HostFor(await SignInAsync(admin)))
+        {
+            var policy = await adminHost.GetDataPortal<RetentionPolicyEdit>().PortalFetchAsync();
+            Assert.IsFalse(Kind(policy, RetentionKinds.Training).CanChooseAction);
+            Assert.IsTrue(Kind(policy, RetentionKinds.Tip).CanChooseAction);
+            Kind(policy, RetentionKinds.Training).Action = RetentionKinds.Statistics;
+            Assert.IsFalse(policy.IsSavable);
+        }
+        await Assert.ThrowsExactlyAsync<Npgsql.PostgresException>(async () =>
+            await ExecAsync("UPDATE mcm.retention_policy SET action = 'statistics' WHERE record_kind = 'training'", new { }));
+
+        // An inquiry closed 8 years ago, with a caller only on it and a file only its; a tip closed
+        // 8 years ago; a former volunteer's training with a certificate file.
+        var caller = await TestData.CreatePersonAsync("Perrin", "Wexley");
+        var tipCaller = await TestData.CreatePersonAsync("Lark", "Ostrander");
+        var former = await TestData.CreatePersonAsync("Hollis", "Brandvold");
+        Guid inquiry, tip, training, file, certificate;
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            const string NewInquiry = """
+                WITH t AS (SELECT id FROM mcm.inquiry_type WHERE code = @code)
+                INSERT INTO mcm.inquiry (number, received_at, type_id, first_type_id, caller_person_id, description, status, closed_at)
+                SELECT @number, now() - interval '8 years 1 month', t.id, t.id, @caller, @description, 'closed', now() - interval '8 years' FROM t
+                RETURNING id
+                """;
+            inquiry = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(NewInquiry,
+                new { code = "help_request", number = "RA-" + Guid.NewGuid().ToString("N")[..10], caller, description = "Kestrelmoor inquiry text to destroy." }));
+            tip = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(NewInquiry,
+                new { code = "tip", number = "RA-" + Guid.NewGuid().ToString("N")[..10], caller = tipCaller, description = "Kestrelmoor tip text to reduce." }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.activity (inquiry_id, type_id, occurred_at, narrative)
+                SELECT @inquiry, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
+                       now() - interval '8 years 1 month', 'Kestrelmoor inquiry narrative.';
+                INSERT INTO mcm.person_affiliation (person_id, affiliation_type_id, started_on, ended_on)
+                SELECT @former, t.id, DATE '2005-01-01', DATE '2012-06-30' FROM mcm.affiliation_type t WHERE t.name = 'Volunteer';
+                """, new { inquiry, former }));
+            training = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+                INSERT INTO mcm.person_training (person_id, training_type_id, completed_on, notes)
+                SELECT @former, t.id, DATE '2006-03-01', 'Kestrelmoor training notes.' FROM mcm.training_type t WHERE t.name = 'Volunteer orientation'
+                RETURNING id
+                """, new { former }));
+            file = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.document (file_name, content_type, size_bytes) VALUES ('synthetic-inquiry.txt', 'text/plain', 5) RETURNING id", new { }));
+            certificate = await s.Connection.ExecuteScalarAsync<Guid>(s.Command(
+                "INSERT INTO mcm.document (file_name, content_type, size_bytes) VALUES ('synthetic-certificate.txt', 'text/plain', 5) RETURNING id", new { }));
+            await s.Connection.ExecuteAsync(s.Command("""
+                INSERT INTO mcm.document_chunk (document_id, seq, data) VALUES (@file, 0, '\x68656c6c6f'::bytea), (@certificate, 0, '\x68656c6c6f'::bytea);
+                INSERT INTO mcm.document_link (document_id, inquiry_id) VALUES (@file, @inquiry);
+                INSERT INTO mcm.document_link (document_id, team_kind, team_record_id) VALUES (@certificate, 'training', @training);
+                """, new { file, certificate, inquiry, training }));
+            await s.CommitAsync();
+        }
+
+        var year = DateTime.Today.Year - 8;
+        await using var host = HostFor(await SignInAsync(director));
+        var report = host.GetDataPortal<StatisticsReport>();
+        var before = await report.PortalFetchAsync(new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), true, false);
+
+        var review = await host.GetDataPortal<RetentionReview>().PortalFetchAsync();
+        var due = review.Due.Where(d => d.RecordId == inquiry || d.RecordId == tip || d.RecordId == training).ToDictionary(d => d.RecordId);
+        Assert.AreEqual(3, due.Count);
+        Assert.IsTrue(due.Values.All(d => d.CanApply));
+        Assert.AreEqual(RetentionKinds.Destroy, due[inquiry].Action);
+        Assert.AreEqual(RetentionKinds.Statistics, due[tip].Action);
+
+        // All or none: a held record refuses the lot.
+        var command = host.GetDataPortal<RetentionApplyCommand>();
+        _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(training, "Synthetic: an employment claim.");
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { inquiry, tip, training }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id = @inquiry)", new { inquiry }));
+        var hold = (await host.GetDataPortal<RetentionReview>().PortalFetchAsync()).Holds.Single(h => h.RecordId == training);
+        _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(hold.Id, "Settled.", true);
+
+        // The former volunteer, now a Director, can't apply it to their own records.
+        var formerDirector = await TestData.CreateUserAsync("director");
+        await ExecAsync("UPDATE mcm.app_user SET person_id = @former WHERE id = @formerDirector", new { former, formerDirector });
+        await using (var ownHost = HostFor(await SignInAsync(formerDirector)))
+            await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+                await ownHost.GetDataPortal<RetentionApplyCommand>().PortalExecuteAsync(new[] { training }));
+
+        var result = await command.PortalExecuteAsync(new[] { inquiry, tip, training });
+        Assert.AreEqual(3, result.Applied);
+
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id IN (@inquiry, @tip))", new { inquiry, tip }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id IN (@caller, @tipCaller))", new { caller, tipCaller }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.document WHERE id IN (@file, @certificate))", new { file, certificate }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person_training WHERE id = @training)", new { training }));
+        Assert.IsTrue(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id = @former)", new { former }), "The team member stays.");
+        Assert.IsFalse(await ExistsAsync("""
+            SELECT EXISTS (SELECT 1 FROM audit.change_log
+                            WHERE concat(old_values, new_values) LIKE '%Kestrelmoor%'
+                               OR concat(old_values, new_values) LIKE '%Wexley%' OR concat(old_values, new_values) LIKE '%Ostrander%'
+                              )
+            """, new { }));
+        Assert.IsTrue(await ExistsAsync("""
+            SELECT (SELECT count(*) FROM mcm.destruction WHERE approved_by = @director) = 3
+               AND EXISTS (SELECT 1 FROM mcm.destruction WHERE approved_by = @director AND record_kind = 'tip' AND action = 'statistics' AND records = 1)
+            """, new { director }));
+        Assert.IsTrue(await ExistsAsync("""
+            SELECT (SELECT first_broken_id IS NULL FROM audit.verify_chain('change')) AND (SELECT first_broken_id IS NULL FROM audit.verify_chain('access'))
+            """, new { }), "AUD-3: both chains still verify.");
+
+        // RET-9: the tip still counts, as a count with no record behind it.
+        var after = await report.PortalFetchAsync(new DateTime(year - 1, 1, 1), new DateTime(year + 1, 12, 31), true, false);
+        static string TipRow(StatisticsReport r) => r.Tables.Single(t => t.Key == ReportTables.InquiriesByType).Rows.Single(x => x.Label.StartsWith("Tip", StringComparison.Ordinal)).Value;
+        Assert.AreEqual(TipRow(before), TipRow(after));
+        Assert.IsTrue(await ExistsAsync("""
+            SELECT EXISTS (SELECT 1 FROM mcm.case_statistic_count n JOIN mcm.inquiry_type t ON t.id::text = n.key AND t.code = 'tip'
+                            WHERE n.kind = 'inquiry_type' AND n.statistic_id IS NULL AND n.n = 1)
+            """, new { }));
     }
 }

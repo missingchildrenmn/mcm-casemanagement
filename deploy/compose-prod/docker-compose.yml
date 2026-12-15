@@ -75,6 +75,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__App: Host=db;Database=mcm;Username=mcm_app;Password=${MCM_APP_PASSWORD:?set MCM_APP_PASSWORD in .env}
       ConnectionStrings__Migrations: Host=db;Database=mcm;Username=mcm_owner;Password=${MCM_OWNER_PASSWORD:?set MCM_OWNER_PASSWORD in .env}
+      # RET-6: the screens state how long destroyed records stay in backups.
+      Backups__RetentionDays: ${MCM_BACKUP_RETENTION_DAYS:-90}
       # Sign-in providers (deploy/runbooks/sign-in-providers.md); empty turns one off.
       Authentication__Microsoft__ClientId: ${MCM_MICROSOFT_CLIENT_ID:-}
       Authentication__Microsoft__ClientSecret: ${MCM_MICROSOFT_CLIENT_SECRET:-}

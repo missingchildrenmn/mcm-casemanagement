@@ -55,6 +55,9 @@ spec:
               value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_app" "passwordVar" "MCM_APP_PASSWORD") | quote }}
             - name: ConnectionStrings__Migrations
               value: {{ include "mcm.connectionString" (dict "root" . "user" "mcm_owner" "passwordVar" "MCM_OWNER_PASSWORD") | quote }}
+            # RET-6: the screens state how long destroyed records stay in backups (days; "90d" → 90).
+            - name: Backups__RetentionDays
+              value: {{ .Values.backup.retentionPolicy | trimSuffix "d" | quote }}
             {{- if .Values.malwareScanner.enabled }}
             # DOC-5: uploads are refused while the scanner doesn't answer.
             - name: Malware__Host

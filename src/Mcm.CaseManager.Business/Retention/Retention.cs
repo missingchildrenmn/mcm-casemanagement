@@ -63,8 +63,11 @@ public partial class RetentionPeriodEdit : BusinessBase<RetentionPeriodEdit>
     [Display(Name = "Then")]
     public partial string Action { get; set; }
 
-    /// <summary>Whether the action can be chosen: not for closed cases (RET-8).</summary>
-    public bool CanChooseAction => RecordKind != RetentionKinds.Case;
+    /// <summary>
+    /// Whether the action can be chosen: only for inquiries and tips. Closed cases are always
+    /// reduced to statistics (RET-8); team records have nothing the reports count, so they are destroyed.
+    /// </summary>
+    public bool CanChooseAction => RecordKind is RetentionKinds.Inquiry or RetentionKinds.Tip;
 
     /// <summary>A closing category's own period, which takes the place of the period for all closed cases.</summary>
     public bool IsCategory => ClosingCategoryId is not null;
@@ -73,7 +76,7 @@ public partial class RetentionPeriodEdit : BusinessBase<RetentionPeriodEdit>
     {
         base.AddBusinessRules();
         BusinessRules.AddRule(new YearsRule(YearsProperty));
-        BusinessRules.AddRule(new ActionRule(ActionProperty));
+        BusinessRules.AddRule(new ActionRule(ActionProperty, RecordKindProperty));
     }
 
     [FetchChild]
@@ -108,14 +111,25 @@ public partial class RetentionPeriodEdit : BusinessBase<RetentionPeriodEdit>
 
     private sealed class ActionRule : BusinessRule
     {
-        public ActionRule(Csla.Core.IPropertyInfo primary)
-            : base(primary) => InputProperties.Add(primary);
+        private readonly Csla.Core.IPropertyInfo _kind;
+
+        public ActionRule(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo kind)
+            : base(primary)
+        {
+            _kind = kind;
+            InputProperties.Add(primary);
+            InputProperties.Add(kind);
+        }
 
         protected override void Execute(IRuleContext context)
         {
-            if (context.InputPropertyValues.TryGetValue(PrimaryProperty!, out var v)
-                && v is not (RetentionKinds.Destroy or RetentionKinds.Statistics))
+            context.InputPropertyValues.TryGetValue(PrimaryProperty!, out var v);
+            context.InputPropertyValues.TryGetValue(_kind, out var k);
+            if (v is not (RetentionKinds.Destroy or RetentionKinds.Statistics))
                 context.AddErrorResult("Choose destroy or reduce to statistics.");
+            else if (k is RetentionKinds.Screening or RetentionKinds.Reference or RetentionKinds.Incident or RetentionKinds.Training
+                     && v is not RetentionKinds.Destroy)
+                context.AddErrorResult("A team member's records have nothing the reports count, so they are destroyed.");
         }
     }
 }
@@ -202,13 +216,13 @@ public partial class RetentionDueInfo : ReadOnlyBase<RetentionDueInfo>
     public partial Guid? LegalHoldId { get; private set; }
     public partial string? LegalHoldReason { get; private set; }
 
-    /// <summary>For a case: its files that stay because a kept record also links them (RET-5).</summary>
+    /// <summary>Its files that stay because a kept record also links them (RET-5).</summary>
     public partial int FilesKept { get; private set; }
 
     public bool IsHeld => AutomaticHold is not null || LegalHoldId is not null;
 
-    /// <summary>A Director can approve it now: a case, not held (destroying other kinds comes later).</summary>
-    public bool CanReduce => RecordKind == RetentionKinds.Case && !IsHeld;
+    /// <summary>A Director can approve applying the policy to it now: it isn't held (RET-4).</summary>
+    public bool CanApply => !IsHeld;
 
     /// <summary>Where the record opens, or null when it has no page of its own.</summary>
     public string? Link => RetentionText.Link(RecordKind, RecordId, PersonId);
@@ -318,26 +332,27 @@ public partial class LegalHoldCommand : CommandBase<LegalHoldCommand>
 }
 
 /// <summary>
-/// A Director reduces closed cases past their retention period to statistics (RET-2, RET-8):
-/// permanent, checked again case by case in the database, all or none.
+/// A Director applies the retention policy to records past their period (RET-2, RET-3, RET-8):
+/// closed cases reduced to statistics, inquiries and tips destroyed or reduced, team records
+/// destroyed. Permanent, checked again record by record in the database, all or none.
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
-public partial class CaseReductionCommand : CommandBase<CaseReductionCommand>
+public partial class RetentionApplyCommand : CommandBase<RetentionApplyCommand>
 {
-    public partial int Reduced { get; private set; }
+    public partial int Applied { get; private set; }
 
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
-        => BusinessRules.AddRule(typeof(CaseReductionCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
+        => BusinessRules.AddRule(typeof(RetentionApplyCommand), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director));
 
     [Execute]
-    private async Task Execute(Guid[] caseIds, [Inject] IRetentionDal dal)
+    private async Task Execute(Guid[] recordIds, [Inject] IRetentionDal dal)
     {
-        ArgumentNullException.ThrowIfNull(caseIds);
-        if (caseIds.Length == 0)
-            throw new ChangeRefusedException("Choose the cases to reduce to statistics.");
-        LoadProperty(ReducedProperty, await dal.ReduceCasesAsync(caseIds));
+        ArgumentNullException.ThrowIfNull(recordIds);
+        if (recordIds.Length == 0)
+            throw new ChangeRefusedException("Choose the records to apply the policy to.");
+        LoadProperty(AppliedProperty, await dal.ApplyAsync(recordIds));
     }
 }
 

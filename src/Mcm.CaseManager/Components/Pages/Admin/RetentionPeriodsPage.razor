@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<RetentionPolicyEdit> PolicyPortal
 @inject ApplicationContext ApplicationContext
+@inject IConfiguration Configuration
 
 @* RET-1: the retention periods, set by the Administrator as MCM's policy says; Directors read them. *@
 
@@ -16,6 +17,10 @@
     the retention review for a Director to approve (RET-2). Open cases are never destroyed (RET-7),
     and closed cases are always reduced to statistics rather than destroyed (RET-8). MCM's default
     for closed cases is 20 years.
+</p>
+<p class="text-muted retention-backups">
+    Backups are kept for @BackupDays days (REL-4), so a destroyed record is gone from them @BackupDays
+    days after it is destroyed (RET-6). Copies already downloaded to someone's device can't be recalled.
 </p>
 
 @if (loadError is not null)
@@ -103,6 +108,9 @@ else
 }
 
 @code {
+    // RET-6: how long backups are kept (REL-4), as the deployment sets it.
+    private int BackupDays => Configuration.GetValue("Backups:RetentionDays", 90);
+
     private RetentionPolicyEdit? policy;
     private string? loadError;
     private string? saveError;
