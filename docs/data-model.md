@@ -1157,6 +1157,12 @@ between tables are kept consistent: a closing category hidden in "cases closed" 
 opening-and-closing table (whose columns add up to it). Only tables whose total means something show
 one (not task timeliness), and only those are checked against their total. Every run is logged as a report and every CSV as an export.
 
+HIST-3 (migration `0044_back_entered_reports.sql`): both reports count records entered from the paper
+files unless "Include records entered from paper" is unticked. Then back-entered cases and inquiries
+are left out, and so is what belongs to them: intakes, activities (and interpreters), referrals and
+tasks, through `mcm.is_back_entered(case, inquiry)`. The page title, the CSV's file name and the
+access-log entry say when they were left out.
+
 ## Mapping from MCM's planning document
 
 | MCM document | This model |

@@ -28,27 +28,28 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
               LEFT JOIN mcm.case_participant cp ON cp.case_id = c.id AND cp.role = 'subject'
               LEFT JOIN LATERAL (SELECT mcm.subject_age_group(c.id, cp.person_id) AS grp) a ON cp.id IS NOT NULL
              -- Only cases opened or closed in the period are counted by age.
-             WHERE (c.opened_at {Local} OR (c.closed_at {Local}
+             WHERE ((c.opened_at {Local} OR (c.closed_at {Local}) AND (@withPaper OR NOT c.back_entered)
              GROUP BY c.id
         )
         SELECT 'inquiries_type' AS "Table", t.name AS "Row", NULL AS "Column", t.sort_order AS "Sort", count(i.id)::int AS "Count"
           FROM mcm.inquiry_type t
-          LEFT JOIN mcm.inquiry i ON i.type_id = t.id AND (i.received_at {Local}
+          LEFT JOIN mcm.inquiry i ON i.type_id = t.id AND (i.received_at {Local} AND (@withPaper OR NOT i.back_entered)
          GROUP BY t.id HAVING NOT t.retired OR count(i.id) > 0
         UNION ALL
         SELECT 'inquiries_channel', coalesce(i.channel, 'not_recorded'), NULL,
                coalesce(array_position(ARRAY['phone', 'email', 'web', 'in_person', 'other'], i.channel), 6), count(*)::int
-          FROM mcm.inquiry i WHERE (i.received_at {Local}
+          FROM mcm.inquiry i WHERE (i.received_at {Local} AND (@withPaper OR NOT i.back_entered)
          GROUP BY i.channel
         UNION ALL
         SELECT 'intake_decisions', d.decision, NULL, d.ord, count(x.id)::int
           FROM (VALUES ('accept', 1), ('decline', 2), ('refer', 3)) d (decision, ord)
           LEFT JOIN mcm.intake x ON x.decision = d.decision AND (x.assessed_at {Local}
+                AND (@withPaper OR NOT mcm.is_back_entered(x.case_id, x.inquiry_id))
          GROUP BY d.decision, d.ord
         UNION ALL
         SELECT 'cases_opened_category', k.name, NULL, k.sort_order, count(c.id)::int
           FROM mcm.case_category k
-          LEFT JOIN mcm.case_file c ON c.opening_category_id = k.id AND (c.opened_at {Local}
+          LEFT JOIN mcm.case_file c ON c.opening_category_id = k.id AND (c.opened_at {Local} AND (@withPaper OR NOT c.back_entered)
          GROUP BY k.id HAVING NOT k.retired OR count(c.id) > 0
         UNION ALL
         SELECT 'cases_opened_age', a.age, NULL, 0, count(*)::int
@@ -59,6 +60,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         SELECT 'cases_closed_category', k.name, NULL, k.sort_order, count(c.id)::int
           FROM mcm.case_category k
           LEFT JOIN mcm.case_file c ON c.closing_category_id = k.id AND c.status = 'closed' AND (c.closed_at {Local}
+                AND (@withPaper OR NOT c.back_entered)
          GROUP BY k.id HAVING NOT k.retired OR count(c.id) > 0
         UNION ALL
         SELECT 'cases_closed_age', a.age, NULL, 0, count(*)::int
@@ -70,22 +72,24 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
           FROM mcm.case_file c
           JOIN mcm.case_category o ON o.id = c.opening_category_id
           JOIN mcm.case_category z ON z.id = c.closing_category_id
-         WHERE c.status = 'closed' AND (c.closed_at {Local}
+         WHERE c.status = 'closed' AND (c.closed_at {Local} AND (@withPaper OR NOT c.back_entered)
          GROUP BY o.name, o.sort_order, z.name, z.sort_order
         UNION ALL
         SELECT 'activities_type', t.name, NULL, t.sort_order, count(a.id)::int
           FROM mcm.activity_type t
           LEFT JOIN mcm.activity a ON a.type_id = t.id AND (a.occurred_at {Local}
+                AND (@withPaper OR NOT mcm.is_back_entered(a.case_id, a.inquiry_id))
          GROUP BY t.id HAVING NOT t.retired OR count(a.id) > 0
         UNION ALL
         SELECT 'referrals_agency', g.name, NULL, 0, count(*)::int
           FROM mcm.referral r JOIN mcm.organization g ON g.id = r.organization_id
-         WHERE r.referred_on BETWEEN @from::date AND @to::date
+         WHERE r.referred_on BETWEEN @from::date AND @to::date AND (@withPaper OR NOT mcm.is_back_entered(r.case_id, r.inquiry_id))
          GROUP BY g.id, g.name
         UNION ALL
         SELECT 'referrals_status', s.status, NULL, s.ord, count(r.id)::int
           FROM (VALUES ('sent', 1), ('accepted', 2), ('declined', 3), ('completed', 4)) s (status, ord)
           LEFT JOIN mcm.referral r ON r.status = s.status AND r.referred_on BETWEEN @from::date AND @to::date
+                AND (@withPaper OR NOT mcm.is_back_entered(r.case_id, r.inquiry_id))
          GROUP BY s.status, s.ord
         UNION ALL
         -- Tips (RPT-1) aren't a table of their own: received tips are the tip row of inquiries_type,
@@ -93,13 +97,13 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
         -- table would show a count the first table withholds (RPT-5).
         SELECT 'interpreters_language', l.name, NULL, l.sort_order, count(*)::int
           FROM mcm.activity a JOIN mcm.language l ON l.id = a.interpreter_language_id
-         WHERE (a.occurred_at {Local}
+         WHERE (a.occurred_at {Local} AND (@withPaper OR NOT mcm.is_back_entered(a.case_id, a.inquiry_id))
          GROUP BY l.id, l.name, l.sort_order
         UNION ALL
         -- RPT-2: tasks with a due date done in the period, on time or late; and those overdue now.
         SELECT 'task_timeliness', w.label, NULL, w.ord, count(t.id)::int
           FROM (VALUES ('on_time', 1), ('late', 2), ('overdue', 3)) w (label, ord)
-          LEFT JOIN mcm.task t ON t.due_on IS NOT NULL AND CASE w.label
+          LEFT JOIN mcm.task t ON t.due_on IS NOT NULL AND (@withPaper OR NOT mcm.is_back_entered(t.case_id, t.inquiry_id)) AND CASE w.label
                    WHEN 'on_time' THEN t.status = 'done' AND (t.completed_at {Local} AND (t.completed_at AT TIME ZONE 'America/Chicago')::date <= t.due_on
                    WHEN 'late' THEN t.status = 'done' AND (t.completed_at {Local} AND (t.completed_at AT TIME ZONE 'America/Chicago')::date > t.due_on
                    ELSE t.status = 'open' AND t.due_on < (now() AT TIME ZONE 'America/Chicago')::date END
@@ -117,14 +121,14 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
             -- At closure: cases closed in the period, with the tags they still had when they closed.
             SELECT ct.case_id, ct.tag_id
               FROM mcm.case_tag ct JOIN mcm.case_file c ON c.id = ct.case_id
-             WHERE @mode = 'closure' AND c.status = 'closed'
+             WHERE @mode = 'closure' AND c.status = 'closed' AND (@withPaper OR NOT c.back_entered)
                AND (c.closed_at AT TIME ZONE 'America/Chicago')::date BETWEEN @from::date AND @to::date
                AND ct.added_at <= c.closed_at AND (ct.removed_at IS NULL OR ct.removed_at > c.closed_at)
             UNION
             -- Any time: cases open at some time in the period, with every tag applied during the case.
             SELECT ct.case_id, ct.tag_id
               FROM mcm.case_tag ct JOIN mcm.case_file c ON c.id = ct.case_id
-             WHERE @mode = 'any'
+             WHERE @mode = 'any' AND (@withPaper OR NOT c.back_entered)
                AND (c.opened_at AT TIME ZONE 'America/Chicago')::date <= @to::date
                AND (c.closed_at IS NULL OR (c.closed_at AT TIME ZONE 'America/Chicago')::date >= @from::date)
         ),
@@ -141,7 +145,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
          ORDER BY mcm.tag_path(t.id)
         """;
 
-    public async Task<StatisticsData?> GetStatisticsAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    public async Task<StatisticsData?> GetStatisticsAsync(DateOnly from, DateOnly to, bool includeBackEntered = true, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         var min = await MinCountAsync(s, ct);
@@ -150,12 +154,13 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
             await s.CommitAsync(ct);
             return null;
         }
-        var rows = await s.Connection.QueryAsync<StatRow>(s.Command(StatisticsSql, Period(from, to), ct));
+        var rows = await s.Connection.QueryAsync<StatRow>(s.Command(StatisticsSql,
+            new { from = Date(from), to = Date(to), withPaper = includeBackEntered }, ct));
         await s.CommitAsync(ct);
         return new StatisticsData(min.Value, [.. rows.Select(r => new StatCount(r.Table, r.Row, r.Column, r.Sort ?? 0, r.Count))]);
     }
 
-    public async Task<TagCountsData?> GetTagCountsAsync(DateOnly from, DateOnly to, string mode, CancellationToken ct = default)
+    public async Task<TagCountsData?> GetTagCountsAsync(DateOnly from, DateOnly to, string mode, bool includeBackEntered = true, CancellationToken ct = default)
     {
         if (mode is not (TagReportModes.AtClosure or TagReportModes.AnyTime))
             throw new ArgumentOutOfRangeException(nameof(mode));
@@ -167,7 +172,7 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
             return null;
         }
         var rows = await s.Connection.QueryAsync<TagRow>(s.Command(TagSql,
-            new { from = Date(from), to = Date(to), mode }, ct));
+            new { from = Date(from), to = Date(to), mode, withPaper = includeBackEntered }, ct));
         await s.CommitAsync(ct);
         return new TagCountsData(min.Value, [.. rows.Select(r => new TagCountData(r.TagId, r.ParentId, r.Path, r.Depth, r.Count))]);
     }
@@ -182,8 +187,6 @@ public sealed class ReportDal(DbSessionFactory sessions) : IReportDal
             return null;
         return SettingsDal.ReportMinCount(row.Value);
     }
-
-    private static object Period(DateOnly from, DateOnly to) => new { from = Date(from), to = Date(to) };
 
     private static string Date(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 

@@ -132,24 +132,28 @@ public partial class StatisticsReport : ReadOnlyBase<StatisticsReport>
     public partial int MinCount { get; private set; }
     public partial StatTableList Tables { get; private set; }
 
+    /// <summary>HIST-3: whether records entered from the paper files are counted.</summary>
+    public partial bool IncludesBackEntered { get; private set; }
+
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
         => BusinessRules.AddRule(typeof(StatisticsReport), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.Reporter));
 
     [Fetch]
-    private async Task Fetch(DateTime from, DateTime to, bool forExport, [Inject] IReportDal dal, [Inject] IAuditDal audit,
+    private async Task Fetch(DateTime from, DateTime to, bool includeBackEntered, bool forExport, [Inject] IReportDal dal, [Inject] IAuditDal audit,
         [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<StatTableList> tablesPortal)
     {
         var (start, end) = ReportPeriod.Check(from, to);
         await using var session = await sessions.BeginAsync();
-        var data = await dal.GetStatisticsAsync(start, end)
+        var data = await dal.GetStatisticsAsync(start, end, includeBackEntered)
             ?? throw new Csla.Security.SecurityException("Reports are for Directors and Reporters.");
         LoadProperty(FromProperty, from.Date);
         LoadProperty(ToProperty, to.Date);
         LoadProperty(MinCountProperty, data.MinCount);
+        LoadProperty(IncludesBackEnteredProperty, includeBackEntered);
         LoadProperty(TablesProperty, await tablesPortal.FetchChildAsync(data.Counts, data.MinCount));
         await audit.WriteAccessAsync(new AccessLogEntry(forExport ? AccessAction.Export : AccessAction.Report, RecordType: "statistics",
-            Detail: $"statistics report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}"));
+            Detail: $"statistics report {start:yyyy-MM-dd} to {end:yyyy-MM-dd}{(includeBackEntered ? "" : ", without paper records")}"));
         await session.CommitAsync();
     }
 
@@ -199,14 +203,14 @@ public partial class TagReport : ReadOnlyListBase<TagReport, TagCountInfo>
         => BusinessRules.AddRule(typeof(TagReport), new IsInRole(AuthorizationActions.GetObject, McmRoles.Director, McmRoles.Reporter));
 
     [Fetch]
-    private async Task Fetch(DateTime from, DateTime to, string mode, bool forExport, [Inject] IReportDal dal, [Inject] IAuditDal audit,
-        [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<TagCountInfo> childPortal)
+    private async Task Fetch(DateTime from, DateTime to, string mode, bool includeBackEntered, bool forExport, [Inject] IReportDal dal,
+        [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions, [Inject] IChildDataPortal<TagCountInfo> childPortal)
     {
         var (start, end) = ReportPeriod.Check(from, to);
         if (mode is not (TagReportModes.AtClosure or TagReportModes.AnyTime))
             throw new ArgumentException("Choose tags at closure or any time.", nameof(mode));
         await using var session = await sessions.BeginAsync();
-        var data = await dal.GetTagCountsAsync(start, end, mode)
+        var data = await dal.GetTagCountsAsync(start, end, mode, includeBackEntered)
             ?? throw new Csla.Security.SecurityException("Reports are for Directors and Reporters.");
         var hidden = TagSuppression.Suppress(data.Tags, data.MinCount);
         using (LoadListMode)
@@ -216,7 +220,7 @@ public partial class TagReport : ReadOnlyListBase<TagReport, TagCountInfo>
         }
         IsReadOnly = true;
         await audit.WriteAccessAsync(new AccessLogEntry(forExport ? AccessAction.Export : AccessAction.Report, RecordType: "statistics",
-            Detail: $"tag report ({mode}) {start:yyyy-MM-dd} to {end:yyyy-MM-dd}"));
+            Detail: $"tag report ({mode}) {start:yyyy-MM-dd} to {end:yyyy-MM-dd}{(includeBackEntered ? "" : ", without paper records")}"));
         await session.CommitAsync();
     }
 
