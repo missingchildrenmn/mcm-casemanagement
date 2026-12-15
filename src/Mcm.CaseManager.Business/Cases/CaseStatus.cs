@@ -264,7 +264,10 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
     /// <summary>After saving: whether the case is closed (or waiting for a Director).</summary>
     public partial bool Closed { get; private set; }
 
-    /// <summary>HIST-1: a case entered from the paper files closes at once, on the day its file gives.</summary>
+    /// <summary>
+    /// HIST-1: a case entered from the paper files, closing for the first time, closes at once on
+    /// the day its file gives. Reopened in the app, it closes like any other case.
+    /// </summary>
     public partial bool BackEntered { get; private set; }
 
     [Display(Name = "Closed on (from the paper file)")]
@@ -333,7 +336,8 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         }
         if (c.Status != "open")
             throw new ChangeRefusedException("The case is already closed.");
-        var closesNow = c.BackEntered || !status.ClosureNeedsApproval || status.CanDecide;
+        var paperClosure = c.BackEntered && !c.StatusHistory.Any(h => h.ToStatus == "closed");
+        var closesNow = paperClosure || !status.ClosureNeedsApproval || status.CanDecide;
         if (!closesNow && status.ClosureRequests.Any(r => r.Decision is null))
             throw new ChangeRefusedException("A closure request is already waiting for a Director.");
         LoadProperty(CaseIdProperty, caseId);
@@ -342,7 +346,7 @@ public partial class CaseClosureEdit : BusinessBase<CaseClosureEdit>
         LoadProperty(RemoveTagIdsProperty, string.Empty);
         LoadProperty(TagsProperty, await tagsPortal.FetchChildAsync(status.Tags.Where(t => t.RemovedAt is null).ToList()));
         LoadProperty(ClosesNowProperty, closesNow);
-        LoadProperty(BackEnteredProperty, c.BackEntered);
+        LoadProperty(BackEnteredProperty, paperClosure);
         LoadProperty(ClosedOnProperty, null);
         LoadProperty(CurrentCategoryIdProperty, c.CurrentCategoryId);
         LoadProperty(CurrentCategoryProperty, c.CurrentCategory);

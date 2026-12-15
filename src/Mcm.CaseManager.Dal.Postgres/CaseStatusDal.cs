@@ -123,9 +123,13 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
         // The closing category may be retired since the case opened only if it is the current one.
         if (request.ClosingCategoryId != c.CurrentCategoryId)
             await EnsureCategoryAsync(s, request.ClosingCategoryId, ct);
-        // HIST-1: a back-entered case records a closure that already happened, on its paper date.
-        var paper = await s.Connection.QuerySingleAsync<(bool BackEntered, DateTime OpenedAt)>(s.Command(
-            "SELECT back_entered, opened_at FROM mcm.case_file WHERE id = @CaseId", request, ct));
+        // HIST-1: a back-entered case's first closure is the one on its paper file, on its paper date;
+        // once reopened in the app, it closes like any other case.
+        var paper = await s.Connection.QuerySingleAsync<(bool BackEntered, DateTime OpenedAt)>(s.Command("""
+            SELECT c.back_entered AND NOT EXISTS (SELECT 1 FROM mcm.case_status_history h WHERE h.case_id = c.id AND h.to_status = 'closed'),
+                   c.opened_at
+              FROM mcm.case_file c WHERE c.id = @CaseId
+            """, request, ct));
         DateTimeOffset? closedAt = null;
         if (paper.BackEntered)
         {
@@ -134,10 +138,10 @@ public sealed class CaseStatusDal(DbSessionFactory sessions) : ICaseStatusDal
                 throw new ChangeRefusedException("The day the case closed can't be in the future.");
             if (closedOn < McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(paper.OpenedAt, DateTimeKind.Utc))))
                 throw new ChangeRefusedException("The day the case closed can't be before the day it opened.");
-            closedAt = McmTime.StartOfDay(closedOn).AddHours(12);
+            closedAt = BackEntryDal.PaperTime(closedOn);
         }
         else if (request.ClosedOn is not null)
-            throw new ChangeRefusedException("Only a case entered from the paper files closes on an earlier day.");
+            throw new ChangeRefusedException("Only a case entered from the paper files, closing for the first time, closes on an earlier day.");
         var closeNow = paper.BackEntered || await s.Connection.ExecuteScalarAsync<bool>(s.Command($"""
             SELECT NOT coalesce((SELECT lower(btrim(value)) <> 'false' FROM mcm.setting WHERE name = 'closure_needs_approval'), true)
                 OR ({ManagesSql})

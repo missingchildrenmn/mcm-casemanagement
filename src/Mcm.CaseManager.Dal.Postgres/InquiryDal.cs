@@ -152,8 +152,11 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                    about_name = @AboutName, about_age = @AboutAge, police_agency = @PoliceAgency,
                    police_case_number = @PoliceCaseNumber, description = @Description,
                    description_source = @DescriptionSource, status = @Status,
+                   -- HIST-1: a back-entered inquiry saved closed closed when received; correcting the
+                   -- date received moves that with it. Closed later in the app, it closes then.
                    closed_at = CASE WHEN @Status = 'closed'
-                                    THEN coalesce(closed_at, CASE WHEN back_entered THEN @ReceivedAt ELSE now() END) END,
+                                    THEN CASE WHEN back_entered AND closed_at = received_at THEN @ReceivedAt
+                                              ELSE coalesce(closed_at, now()) END END,
                    related_inquiry_id = @RelatedInquiryId
               FROM (SELECT mcm.can_see_tip_source(@userId, @Id) AS visible) src
              WHERE id = @Id AND xmin::text::bigint = @Version
@@ -167,8 +170,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         if (before != inquiry.Status)
             await s.Connection.ExecuteAsync(s.Command("""
                 INSERT INTO mcm.inquiry_status_history (inquiry_id, from_status, to_status, reason, changed_at, changed_by)
-                SELECT @Id, @before, @Status, @reason, CASE WHEN i.back_entered AND @Status = 'closed' THEN i.closed_at ELSE now() END, @userId
-                  FROM mcm.inquiry i WHERE i.id = @Id
+                SELECT @Id, @before, @Status, @reason, now(), @userId
                 """, new { inquiry.Id, before, inquiry.Status, reason = statusChangeReason, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return version;

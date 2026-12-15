@@ -58,6 +58,12 @@ public sealed class BackEntryTests
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await entry.SaveAsync(), "Not in the YY-MMDD-NN form.");
         entry.Number = "99-1340-01";
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await entry.SaveAsync(), "No such date.");
+        entry.Number = "49-0101-01";
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await entry.SaveAsync(), "A day still to come.");
+        entry.Number = number;
+        entry.MissingSince = day.AddDays(3).ToDateTime(TimeOnly.MinValue);
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await entry.SaveAsync(), "Missing after it opened.");
+        entry.MissingSince = day.AddDays(-2).ToDateTime(TimeOnly.MinValue);
 
         entry.Number = $" {number} ";
         entry = await entry.SaveAsync();
@@ -70,9 +76,9 @@ public sealed class BackEntryTests
         Assert.AreEqual(director, await ScalarAsync<Guid>("SELECT created_by FROM mcm.case_file WHERE id = @id", new { id = entry.Id }),
             "Who entered it and when are the row's own.");
 
-        // The same number again is refused; with none, the next number for that day is given.
+        // The same number again, however written, is refused; with none, the next number for that day is given.
         var again = await portal.PortalCreateAsync();
-        again.Number = number;
+        again.Number = number[..8] + "0" + number[8..];
         again.OpenedOn = day.ToDateTime(TimeOnly.MinValue);
         again.OpeningCategoryId = category;
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await again.SaveAsync());
@@ -118,6 +124,16 @@ public sealed class BackEntryTests
         Assert.AreEqual(day.AddDays(40), McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(c.StatusHistory[^1].ChangedAt, DateTimeKind.Utc))));
         Assert.AreEqual(0L, await ScalarAsync<long>("SELECT count(*) FROM mcm.task WHERE case_id = @id", new { id = entry.Id }),
             "No take-down or closing tasks for a closure long past.");
+
+        // Reopened in the app, it closes like any other case: today, with no paper date.
+        await host.GetDataPortal<ReopenCaseCommand>().PortalExecuteAsync(entry.Id, "New information.");
+        var again = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(entry.Id);
+        Assert.IsFalse(again.BackEntered);
+        again.Reason = "Located safe.";
+        Assert.IsTrue(again.IsSavable, again.BrokenRulesCollection.ToString());
+        again = await again.SaveAsync();
+        c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(entry.Id);
+        Assert.AreEqual(McmTime.LocalDate(DateTimeOffset.UtcNow), McmTime.LocalDate(new DateTimeOffset(DateTime.SpecifyKind(c.ClosedAt!.Value, DateTimeKind.Utc))));
     }
 
     [TestMethod]
@@ -149,6 +165,11 @@ public sealed class BackEntryTests
         Assert.AreEqual(received.UtcDateTime, await ScalarAsync<DateTime>("SELECT closed_at FROM mcm.inquiry WHERE id = @id", new { id = inquiry.Id }));
         Assert.AreEqual(received.UtcDateTime, await ScalarAsync<DateTime>(
             "SELECT changed_at FROM mcm.inquiry_status_history WHERE inquiry_id = @id", new { id = inquiry.Id }));
+
+        // Correcting the date received moves the closure with it.
+        saved.ReceivedAt = received.AddDays(1);
+        saved = await saved.SaveAsync();
+        Assert.AreEqual(received.AddDays(1).UtcDateTime, await ScalarAsync<DateTime>("SELECT closed_at FROM mcm.inquiry WHERE id = @id", new { id = inquiry.Id }));
 
         // An everyday inquiry isn't marked, and closes when it is closed.
         var today = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();

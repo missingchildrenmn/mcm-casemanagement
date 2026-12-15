@@ -12,7 +12,7 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// </summary>
 internal static partial class CaseNumbers
 {
-    [GeneratedRegex(@"^(\d{2})-(\d{4})-\d{2,}$")]
+    [GeneratedRegex(@"^([0-9]{2})-([0-9]{4})-([0-9]{1,3})$")]
     private static partial Regex PaperNumber();
 
     /// <summary>Takes the numbering lock for the rest of the transaction.</summary>
@@ -31,15 +31,17 @@ internal static partial class CaseNumbers
     }
 
     /// <summary>
-    /// A paper case number in the YY-MMDD-NN form, with a real date; null when it isn't one.
-    /// Spaces are trimmed.
+    /// A paper case number in the YY-MMDD-NN form with a real date, written the way the app writes
+    /// numbers (two digits at least for the day's sequence, so 24-0315-1 and 24-0315-001 are both
+    /// 24-0315-01), and the day it gives; null when it isn't one. Spaces are trimmed.
     /// </summary>
-    public static string? CheckPaperNumber(string number)
+    public static (string Number, DateOnly Day)? CheckPaperNumber(string number)
     {
-        var n = number.Trim();
-        var match = PaperNumber().Match(n);
-        return match.Success && DateOnly.TryParseExact(match.Groups[1].Value + match.Groups[2].Value, "yyMMdd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
-            ? n : null;
+        var match = PaperNumber().Match(number.Trim());
+        if (!match.Success || !DateOnly.TryParseExact(match.Groups[1].Value + match.Groups[2].Value, "yyMMdd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            return null;
+        var sequence = int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture);
+        return sequence == 0 ? null : ($"{match.Groups[1].Value}-{match.Groups[2].Value}-{sequence:00}", day);
     }
 }

@@ -55,17 +55,20 @@ erDiagram
   row is inserted and never changed (trigger `keep_back_entered`, migration `0043_back_entry.sql`);
   who entered it and when are the row's `created_by` and `created_at`. Built in `0043`:
   - A **case** is back-entered by a Director (`/cases/back-entry`, `BackEntryDal`): its paper
-    number, checked for the YY-MMDD-NN form with a real date and for duplicates (numbered from the
-    day it opened when the file had none), the day it opened (stored as noon in MCM's time zone),
-    its category, missing-since and reported dates. It opens with nobody assigned and a status
+    number, checked for the YY-MMDD-NN form with a real date not still to come, written as the app
+    writes numbers (24-0315-1 is 24-0315-01) and checked for duplicates (numbered from the day it
+    opened when the file had none), the day it opened (stored as noon in MCM's time zone, or now if
+    that is later), its category, missing-since (not after it opened) and reported dates. It opens with nobody assigned and a status
     history entry dated the day it opened. People, files (HIST-2: scans of the paper file are added
-    as documents) and the rest go on the case as usual. Closing it asks for the day the paper file
+    as documents) and the rest go on the case as usual. Closing it the first time asks for the day the paper file
     says it closed (not before it opened, not in the future); it closes then at once, with no
     approval, take-down tasks (CASE-30) or closing tasks (CASE-10), and the status history entry
-    carries that day. Reopening is as for any case.
-  - An **inquiry** is back-entered by ticking the box when it is first saved: it is numbered from
-    its date received, as every inquiry is, and saved (or later set) as closed it closed when it was
-    received, in `closed_at` and in its status history.
+    carries that day. Reopened in the app, it closes like any other case from then on.
+  - An **inquiry** is back-entered by ticking the box when it is first saved (anyone who records
+    inquiries: the intake team enters paper inquiries as it does new ones). It is numbered from its
+    date received, as every inquiry is; saved as closed, it closed when it was received, in
+    `closed_at` (which follows a corrected date received) and in its status history. Closed later in
+    the app, it closes then.
 - **Optimistic concurrency**: every editable row carries a version (PostgreSQL `xmin`); saving
   a stale copy is refused, not silently overwritten.
 - **Status history**: inquiries, intakes, cases and referrals keep a `status_history`
