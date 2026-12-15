@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<RetentionPolicyEdit> PolicyPortal
 @inject ApplicationContext ApplicationContext
+@inject IConfiguration Configuration
 
 @* RET-1: the retention periods, set by the Administrator as MCM's policy says; Directors read them. *@
 
@@ -16,6 +17,19 @@
     the retention review for a Director to approve (RET-2). Open cases are never destroyed (RET-7),
     and closed cases are always reduced to statistics rather than destroyed (RET-8). MCM's default
     for closed cases is 20 years.
+</p>
+<p class="text-muted retention-backups">
+    @if (BackupDays > 0)
+    {
+        <span>Backups are kept for @BackupDays days (REL-4), so a destroyed record stays in them until they are
+        deleted: about @BackupDays days after it is destroyed, up to a week longer for the oldest full backup
+        still needed (RET-6).</span>
+    }
+    else
+    {
+        <span>This installation keeps no backups, so a destroyed record is gone once it is destroyed (RET-6).</span>
+    }
+    Copies already downloaded to someone's device can't be recalled.
 </p>
 
 @if (loadError is not null)
@@ -73,7 +87,7 @@ else
                             }
                             else
                             {
-                                <span>@RetentionText.ActionName(RetentionKinds.Statistics)</span>
+                                <span>@RetentionText.ActionName(p.RecordKind == RetentionKinds.Case ? RetentionKinds.Statistics : RetentionKinds.Destroy)</span>
                             }
                         </td>
                         <td class="small text-muted">@(p.IsCategory ? "Instead of the period for all closed cases" : RetentionText.ClockStarts(p.RecordKind))</td>
@@ -103,6 +117,9 @@ else
 }
 
 @code {
+    // RET-6: how long backups are kept (REL-4), as the deployment sets it; 0 when it keeps none.
+    private int BackupDays => int.TryParse(Configuration["Backups:RetentionDays"], out var days) && days >= 0 ? days : 90;
+
     private RetentionPolicyEdit? policy;
     private string? loadError;
     private string? saveError;

@@ -75,8 +75,14 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                 throw new ChangeRefusedException("Only closed cases have a period for each closing category.");
             if (p.Years is < 1 or > RetentionKinds.MaxYears)
                 throw new ChangeRefusedException($"A period is from 1 to {RetentionKinds.MaxYears} years.");
-            // RET-8: closed cases are always reduced to statistics.
-            var action = p.RecordKind == RetentionKinds.Case ? RetentionKinds.Statistics : p.Action;
+            // RET-8: closed cases are always reduced to statistics; team records have nothing the
+            // reports count, so they are destroyed.
+            var action = p.RecordKind switch
+            {
+                RetentionKinds.Case => RetentionKinds.Statistics,
+                RetentionKinds.Inquiry or RetentionKinds.Tip => p.Action,
+                _ => RetentionKinds.Destroy,
+            };
             if (action is not (RetentionKinds.Destroy or RetentionKinds.Statistics))
                 throw new ChangeRefusedException("Choose destroy or reduce to statistics.");
             if (p.Years is null && p.ClosingCategoryId is not null)
@@ -111,7 +117,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                    r.automatic_hold AS "AutomaticHold", r.legal_hold_id AS "LegalHoldId", r.legal_hold_reason AS "LegalHoldReason",
                    {string.Format(VisibleSql, "r.record_kind", "r.record_id")} AS "Visible",
                    -- RET-5: a case's files that a record not going with the case also links.
-                   CASE WHEN r.record_kind = 'case' THEN mcm.case_files_kept(r.record_id) ELSE 0 END AS "FilesKept"
+                   mcm.retention_files_kept(r.record_kind, r.record_id) AS "FilesKept"
               FROM mcm.retention_record r
              WHERE r.is_due
              ORDER BY r.due_on, r.record_kind, r.record_id
@@ -184,19 +190,25 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
         await s.CommitAsync(ct);
     }
 
-    public async Task<int> ReduceCasesAsync(IReadOnlyList<Guid> caseIds, CancellationToken ct = default)
+    public async Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, IReadOnlyList<string> actions, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
         int reduced;
         try
         {
-            // mcm.reduce_cases checks everything again and refuses the lot if any case may not go.
+            // mcm.apply_retention checks everything again and refuses the lot if any record may not go.
             reduced = await s.Connection.ExecuteScalarAsync<int>(s.Command(
-                "SELECT mcm.reduce_cases(@ids)", new { ids = caseIds.ToArray() }, ct));
+                "SELECT mcm.apply_retention(@ids, @actions)", new { ids = recordIds.ToArray(), actions = actions.ToArray() }, ct));
         }
         catch (Npgsql.PostgresException ex) when (ex.SqlState is "MM001" or Npgsql.PostgresErrorCodes.CheckViolation)
         {
             throw new ChangeRefusedException(ex.MessageText);
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState is Npgsql.PostgresErrorCodes.ForeignKeyViolation
+                                                       or Npgsql.PostgresErrorCodes.RestrictViolation)
+        {
+            // Someone linked a record to what was being destroyed meanwhile; nothing was changed.
+            throw new ChangeRefusedException("A record changed while the policy was being applied, so nothing was changed. Open the review again and retry.");
         }
         await s.CommitAsync(ct);
         return reduced;

@@ -29,12 +29,15 @@ public interface IRetentionDal
     Task ReleaseHoldAsync(Guid holdId, string? reason, CancellationToken ct = default);
 
     /// <summary>
-    /// Reduces closed cases past their period to statistics (RET-8): a Director's approval
-    /// (RET-2). Each case is checked again in the database (closed, due, not held, visible), its
-    /// statistics record written, the case and what is only its destroyed (RET-3, RET-5) and the
-    /// change log purged, all in one transaction. Returns how many were reduced.
+    /// Applies the retention policy to records past their period: a Director's approval (RET-2).
+    /// Each record is checked again in the database (due, not held, visible); a closed case is
+    /// reduced to statistics, an inquiry or tip destroyed or reduced as its policy says, a team
+    /// record destroyed, with what is only theirs (RET-3, RET-5, RET-8), and the change log purged,
+    /// all in one transaction. Returns how many records the policy was applied to.
     /// </summary>
-    Task<int> ReduceCasesAsync(IReadOnlyList<Guid> caseIds, CancellationToken ct = default);
+    /// <param name="recordIds">The records chosen.</param>
+    /// <param name="actions">For each record, the action the Director confirmed; a policy changed since is refused.</param>
+    Task<int> ApplyAsync(IReadOnlyList<Guid> recordIds, IReadOnlyList<string> actions, CancellationToken ct = default);
 }
 
 /// <summary>The kinds of record a retention period is set for (RET-1).</summary>

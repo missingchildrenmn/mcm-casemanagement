@@ -996,6 +996,20 @@ duplicates and files. Kept, with the link to the case removed: team members' tim
 notes cleared) and incidents, tips or inquiries also linked to another case. Then the change log is
 purged. Any refusal undoes the whole batch.
 
+Applying the policy to every kind of record (RET-1, RET-2, RET-3, RET-5, RET-8, RET-9; migration
+`0048_apply_retention.sql`): `mcm.apply_retention(ids)` replaces `mcm.reduce_cases` as the one way
+in for the application login. The review lets a Director choose any due record that isn't held, of
+any kind. Each is checked again (due, not held, visible; a Director's own team records are another
+Director's), one `mcm.destruction` is recorded per kind and action before anything changes, and then:
+a closed case is reduced to statistics as above; an inquiry or tip that never became a case is
+destroyed by `mcm.destroy_inquiry_records` (intakes, activities, referrals, tasks, help request, tip
+details, history, links, released holds, files only its, people no kept record links to), after
+`mcm.inquiry_statistic_build` has written its counts when its policy says statistics; a team
+member's screening, reference letter, incident or training record is destroyed with the files only
+its, and the team member stays. Team records have nothing the reports count, so their only action is
+destroy (a check on `retention_policy`). The review's "files stay" count comes from
+`mcm.retention_files_kept` for every kind.
+
 **case_statistic** and **case_statistic_count** (RET-8, RET-9; migration `0046_case_statistics.sql`):
 what remains of a closed case after it is reduced to statistics. `case_statistic` keeps the month it
 opened and the month it closed, days open, opening and closing category (the closing category is
@@ -1139,9 +1153,9 @@ recomputed from the first entry changed, so `audit.verify_chain` still passes. `
 records what kind of record was destroyed, how many, when and by whom, with no id or content.
 
 The one exception to "the application can't change the audit schema": the application login may
-call `mcm.reduce_cases`, a `SECURITY DEFINER` procedure owned by `mcm_owner`, which checks that
-the caller is a Director, that each case is closed, past its period and not held, records the
-destruction and only then calls `audit.purge_destroyed()`. The application has no other route to
+call `mcm.apply_retention`, a `SECURITY DEFINER` procedure owned by `mcm_owner`, which checks that
+the caller is a Director, that each record is past its period, not held and one they may review,
+records the destruction and only then calls `audit.purge_destroyed()`. The application has no other route to
 `audit.purge_destroyed()` and no rights on the audit tables themselves.
 
 ### Reminder emails
