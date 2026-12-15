@@ -961,12 +961,28 @@ skips it). The setting `second_factor_skip_mcm_tenant` (on by default) is SEC-1'
 **data_protection_key**: ASP.NET Core data-protection keys, kept in the database so the app
 can move between hosts or restart without signing everyone out (MNT-4).
 
-**retention_policy** and **legal_hold**: added when MCM adopts a retention policy (RET-1 to
-RET-4). `retention_policy` has a row per kind of record (period, action: destroy or reduce to
-statistics) and, for closed cases, a row per closing category (default 20 years, always reduce to
-statistics). Automatic holds (PEP link, open related case) are computed by the retention review,
-not stored. The destruction procedure checks `case.status` itself and refuses an open case (RET-7),
-so no policy setting can override it.
+**retention_policy** and **legal_hold** (RET-1, RET-2, RET-4, RET-7; migration `0045_retention.sql`):
+`retention_policy` has a row per kind of record (`case`, `inquiry`, `tip`, `screening`, `reference`,
+`incident`, `training`: years from 1 to 100, action destroy or reduce to statistics) and, for closed
+cases, an optional row per closing category that takes the place of the period for all closed
+cases. Closed cases are always reduced to statistics (a check constraint). No rows are seeded: until
+the Administrator sets a period at `/admin/retention`, a kind of record is kept indefinitely (MCM's
+default for closed cases, 20 years, is suggested on the page). `legal_hold` (record kind and id,
+reason, placed and released by a Director, one active hold per record) stops destruction.
+
+The view `mcm.retention_record` lists every record with a period set: when its clock started, when
+it is due, the action, and what holds it. A closed case counts from the day it last closed, so
+reopening stops the clock and closing again starts it over; an open case is never listed. An
+inquiry or tip counts from the day it closed, and only while it never became a case and isn't
+attached to one (those go with the case). A team member's screening, reference, incident or
+training record counts from the later of its own date and the end of the person's last team
+position, and is never due while they hold one. Automatic holds are computed, not stored: a case is
+held while someone on it is a PEP or a related case (LINK-4) is open; an inquiry while its caller,
+the person it is about, or a person linked to it is a PEP. The retention review at `/retention`
+(Directors) lists the records past their period, with their holds, and the legal holds in place; a
+record the Director can't see (TEAM-11) is counted, not listed. Opening it writes a report entry to
+the access log per kind of record, naming the records listed. The destruction procedure checks
+`case.status` itself and refuses an open case (RET-7), so no policy setting can override it.
 
 **case_statistic** (RET-8, RET-9): what remains of a closed case after it is reduced to statistics: year and month
 opened and closed, opening and closing category, tags, adult or minor, age band, closure reason,

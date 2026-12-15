@@ -23,6 +23,7 @@
         <NavLink class="app-nav-link" href="admin/access-codes">Access codes</NavLink>
         <NavLink class="app-nav-link" href="admin/lists">Lists</NavLink>
         <NavLink class="app-nav-link" href="admin/settings">Settings</NavLink>
+        <NavLink class="app-nav-link" href="admin/retention">Retention periods</NavLink>
     </AuthorizeView>
     <AuthorizeView Roles="@McmRoles.Director">
         <NavLink class="app-nav-link" href="connections">Possible connections</NavLink>
@@ -34,6 +35,7 @@
         <NavLink class="app-nav-link" href="reports/professionals">Professional contacts</NavLink>
         <NavLink class="app-nav-link" href="admin/export">Full export</NavLink>
         <NavLink class="app-nav-link" href="cases/back-entry">Enter from paper</NavLink>
+        <NavLink class="app-nav-link" href="retention">Retention review</NavLink>
     </AuthorizeView>
     <AuthorizeView Roles="@($"{McmRoles.Director},{McmRoles.Reporter}")">
         <NavLink class="app-nav-link" href="reports/statistics">Statistics</NavLink>
