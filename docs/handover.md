@@ -142,7 +142,7 @@ Nothing secret is in this repository: the passwords in `deploy/compose/` and
 | Google sign-in | OAuth client ID and secret | `MCM_GOOGLE_CLIENT_ID`, `MCM_GOOGLE_CLIENT_SECRET` | As Microsoft | `google-client-id`, `google-client-secret` |
 | Apple sign-in | Services ID, team ID, key ID and the `.p8` private key | `MCM_APPLE_CLIENT_ID`, `MCM_APPLE_TEAM_ID`, `MCM_APPLE_KEY_ID`, `MCM_APPLE_PRIVATE_KEY` | As Microsoft | Not in `containerapp.yaml` yet: add secrets in the same way when Apple sign-in is used |
 | Mail | SMTP OAuth app (Microsoft 365) or SMTP password | `MCM_MAIL_OAUTH_*`, or `MCM_MAIL_USERNAME` and `MCM_MAIL_PASSWORD` | As Microsoft | `mail-oauth-tenant-id`, `mail-oauth-client-id`, `mail-oauth-client-secret`, `mail-from` |
-| Data-protection keys | Sign-in cookies and authenticator-app secrets | In the database (`mcm.data_protection_key`), made by the app; nothing to configure | Same | Same |
+| Data-protection keys | Sign-in cookies and authenticator-app secrets | In the database (`mcm.data_protection_key`), made by the app; nothing to configure. Anyone with a copy of the database or a backup has them: after such a leak, make new ones ([breach-response.md](../deploy/runbooks/breach-response.md#new-sign-in-keys)) | Same | Same |
 | TLS certificate | HTTPS | Made by Caddy (Let's Encrypt); `MCM_ACME_EMAIL` gets its notices | cert-manager or the ingress | Azure managed certificate |
 | Hosting accounts | The cloud or host account, DNS, the domain registrar, the GitHub organization, the Apple Developer account | The password manager, with each person's own sign-in; MCM owns the accounts (MNT-6) | Same | Same |
 
