@@ -53,28 +53,75 @@ Pick what fits; several may.
 | **A backup storage key may have leaked** | Rotate the key ("Rotate secrets" in the host's runbook). On **Kubernetes** the backups are encrypted only by the storage provider, so the key alone was enough to read them. On **Compose** the key also needed the backup passphrase (`MCM_BACKUP_CIPHER_PASS`); if that leaked too, change it as well (a new backup folder, [compose.md](compose.md#rotate-secrets)). Look at the storage provider's access logs for the bucket: if the backups could have been read and you can't rule it out, treat it as **a copy of the database**, below. The app's own audit reports can't show this. |
 | **Someone may have a copy of the database or a backup** (from any of the rows above, or a host compromise) | Everything in it is exposed: carry that into step 5. It also holds the keys that sign people's sessions and protect their authenticator apps, so make new ones, as in [New sign-in keys](#new-sign-in-keys) below, after rotating the database passwords. |
 | **The host itself may be compromised** (unknown processes, changed files, a provider's warning) | Don't wipe it yet: take a snapshot of its disks if the provider allows it, so it can be examined later. Stop the app (`docker compose stop app`, `kubectl -n mcm scale deploy/mcm --replicas=0`, or deactivate the Azure revision). Build a new host as in [Rebuild on a new host](#rebuild-on-a-new-host) below. Treat it as **a copy of the database** too. |
-| **The host itself may be compromised** (unknown processes, changed files, a provider's warning) | Don't wipe it yet: take a snapshot of its disks if the provider allows it, so it can be examined later. Stop the app (`docker compose stop app`, `kubectl -n mcm scale deploy/mcm --replicas=0`, or deactivate the Azure revision). Build a **new host** from the latest backup taken before the suspected break-in ("Move to another host" and "Restore" in the host's runbook), with **every secret rotated**: database passwords, storage keys, provider and mail secrets. Never reuse a secret the old host held. |
 
 To lock people out, untick **Can sign in**. Making new sign-in keys (below) is only for when the
 old ones may have been copied: it also stops every authenticator app from working.
 
 ### Rebuild on a new host
 
-The old backups are still the way back, so the old backup secrets are used once, to read them,
-and replaced straight after:
+The old backups are the way back to a clean copy, so the old backup secrets are used once, to
+read them, and replaced straight after. Restore to a moment **before** the suspected break-in,
+and keep the app off until every step is done. Steps for each host:
 
-1. Make the new host and restore onto it with the host's runbook ("Move to another host" in
-   [compose.md](compose.md) and [azure.md](azure.md), "Move to another cluster" in
-   [kubernetes.md](kubernetes.md)), using the **old** backup storage key and, on Compose, the old
-   backup passphrase. Restore to a moment **before** the suspected break-in. Don't start the app
-   for users yet.
-2. The restored database still has the old passwords. Rotate every database password (the
-   superuser or admin, `mcm_owner`, `mcm_app`) as in "Rotate secrets", and change them where the
-   new host reads them.
-3. Give the backups a new storage key, and on Compose a new passphrase and folder ("Rotate
-   secrets"), so nothing the old host held can read or write the new backups.
-4. Rotate the sign-in provider and mail secrets.
-5. Make [new sign-in keys](#new-sign-in-keys), then start the app.
+**Docker Compose**
+
+1. Set up the new host as in [compose.md](compose.md) "Deploy" steps 1-3, with the old `.env`
+   (its backup storage key and passphrase read the old backups). Don't point the DNS record at it
+   yet, so it can't be reached by users.
+2. `./restore.sh --time "<a moment before the break-in, with its UTC offset>"`. It starts
+   everything when it finishes; stop the app, proxy and backup service at once:
+   `docker compose stop proxy app backup`.
+3. The restored database has the old passwords. Make new ones and set them, then put them in
+   `.env`:
+
+   ```sh
+   docker compose exec db psql -U postgres -c "ALTER ROLE postgres PASSWORD '<new>'"
+   docker compose exec db psql -U postgres -c "ALTER ROLE mcm_owner PASSWORD '<new>'"
+   docker compose exec db psql -U postgres -c "ALTER ROLE mcm_app PASSWORD '<new>'"
+   ```
+
+4. New backup secrets: a new storage key, a new `MCM_BACKUP_CIPHER_PASS` and a new
+   `MCM_BACKUP_PATH` folder in `.env`, as in [compose.md](compose.md#rotate-secrets). Delete the
+   old key at the provider once the new backups are checked.
+5. New sign-in provider and mail secrets in `.env`.
+6. [New sign-in keys](#new-sign-in-keys) (the database is running, the app isn't).
+7. `docker compose up -d`, point the DNS record at the new host, and check as in compose.md
+   "Restore" step 3.
+
+**Kubernetes**
+
+1. On the new cluster, create `mcm-db-owner` and `mcm-db-app` with **new** passwords, and
+   `mcm-backup-s3` with the **old** key (it reads the old backups), as in
+   [kubernetes.md](kubernetes.md) "Deploy" step 1. The superuser is made and kept by
+   CloudNativePG; there is nothing to rotate.
+2. Install in restore mode as in kubernetes.md "Restore" step 3, with
+   `--set restore.targetTime="<a moment before the break-in>"` and `--set app.replicas=0`, so the
+   app doesn't start.
+3. Set `mcm_owner`'s password to the new secret's value (kubernetes.md "Rotate secrets"); the
+   operator sets `mcm_app`'s from `mcm-db-app`.
+4. Replace `mcm-backup-s3` with a new key ("Rotate secrets"); the restored cluster already
+   archives into a new folder.
+5. New sign-in provider and mail secrets in the secrets that `app.extraEnv` in the Helm values
+   refers to.
+6. [New sign-in keys](#new-sign-in-keys), then `kubectl -n mcm scale deploy/mcm --replicas=1`
+   and check as in kubernetes.md "Restore".
+
+**Azure**
+
+Azure's backups need no storage key: restore inside MCM's Azure account. If the Azure account
+itself may have been used by someone else, first change the passwords and second steps of every
+account that can sign in to it, and remove any role assignments nobody recognises
+(**Access control (IAM)** on the subscription).
+
+1. Deactivate the app's revision, as in [azure.md](azure.md) "Upgrade".
+2. Restore to a new server at a moment before the break-in, as in azure.md "Restore", "To a
+   moment in the last 35 days" (or "From a weekly backup"), but don't restart the app yet.
+3. Rotate the new server's admin password and the `mcm_owner` and `mcm_app` passwords, and set
+   `conn-owner` and `conn-app` to the new server with the new passwords (azure.md "Rotate
+   secrets" and "Restore").
+4. New sign-in provider and mail secrets (azure.md "Rotate secrets").
+5. [New sign-in keys](#new-sign-in-keys) on the new server, then activate and restart the
+   revision, and finish azure.md "Restore" (the vault, `PG=$NEW`, the old server kept stopped).
 
 ### New sign-in keys
 
@@ -87,8 +134,17 @@ keep working (only their public half is stored).
 1. Note who signs in with an authenticator app: on **Users**, each user's page shows their second
    step. Make sure the Administrator can still get in: with a passkey, with an MCM Microsoft 365
    account (when MCM's accounts skip the second step), or with step 4.
-2. Stop the app.
-3. Connect to the database as in the host's runbook ("Rotate secrets") and run:
+2. Stop the app (`docker compose stop app`; `kubectl -n mcm scale deploy/mcm --replicas=0`; on
+   Azure, deactivate the revision).
+3. Connect to the `mcm` database:
+
+   | Host | Command |
+   |---|---|
+   | Docker Compose | `docker compose exec db psql -U postgres -d mcm` |
+   | Kubernetes | `kubectl -n mcm exec -it mcm-db-1 -c postgres -- psql -d mcm` |
+   | Azure | `psql "host=$PG.postgres.database.azure.com dbname=mcm user=mcmadmin sslmode=require"` |
+
+   and run:
 
    ```sql
    SET ROLE mcm_owner;
@@ -104,7 +160,8 @@ keep working (only their public half is stored).
    ```
 
    They then sign in straight away and set up a new authenticator app or passkey.
-5. Start the app. It makes a new key the first time it needs one.
+5. Start the app. It makes a new key the first time it needs one; every earlier session is
+   refused and goes back to the sign-in page.
 6. The Administrator signs in and uses **Reset second step…** for every other user who had an
    authenticator app, and tells them to set it up again at their next sign-in. Each reset alerts
    the Directors, as it should.
@@ -131,15 +188,21 @@ not assigned to: 2026-011, -014, -019; downloaded 2 files"), not their contents.
 When the database owner or superuser password, or the host, may have been in someone else's
 hands, restore a backup from **before** the suspected break-in onto a test system, exactly as in
 "Test a restore" in the host's runbook (which also says how to delete it afterwards). Run on both
-the test system and production, with the break-in time:
+the test system and production, in the `mcm` database (connected as in
+[New sign-in keys](#new-sign-in-keys) step 3), with the break-in time:
 
 ```sql
-SELECT count(*), max(id) FROM audit.change_log WHERE at < '<time>';
-SELECT count(*), max(id) FROM audit.access_log WHERE at < '<time>';
+SELECT count(*), max(id), (SELECT encode(hash, 'hex') FROM audit.change_log
+    WHERE at < '<time>' ORDER BY id DESC LIMIT 1) AS last_hash
+  FROM audit.change_log WHERE at < '<time>';
+SELECT count(*), max(id), (SELECT encode(hash, 'hex') FROM audit.access_log
+    WHERE at < '<time>' ORDER BY id DESC LIMIT 1) AS last_hash
+  FROM audit.access_log WHERE at < '<time>';
 ```
 
-Different results mean entries from before the break-in were removed or added in production; the
-test system's entries are the ones to trust for that period. On Compose, if the backup storage key
+Each entry's hash covers the one before it, so the last hash covers every earlier entry. Any
+difference means entries from before the break-in were changed, removed or added in production;
+the test system's entries are the ones to trust for that period. On Compose, if the backup storage key
 and passphrase were on the compromised host, the backups could have been changed too: the
 provider's access logs and object versions show whether they were.
 
