@@ -97,6 +97,11 @@ public sealed class DocumentTests
         document.AttachFile(Guid.NewGuid(), "photo.jpg", 10);
         Assert.IsTrue(string.IsNullOrEmpty(document.Description), "Choosing another file takes the text away.");
         document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
+        document.Description += ". Sent by the father.";
+        document.AttachFile(Guid.NewGuid(), "photo.jpg", 10);
+        Assert.AreEqual("Sent by the father.", document.Description, "What was typed after it stays.");
+        document.Description = null;
+        document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
         document.Source = "From the family";
         Uploads.Register(token, intake, new MemoryStream(export), export.Length);
         var saved = await document.SaveAsync();

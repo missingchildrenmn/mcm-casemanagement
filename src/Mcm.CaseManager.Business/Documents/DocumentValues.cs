@@ -89,15 +89,14 @@ public static class DocumentValues
     /// <summary>
     /// A family's KidsIdKit export (DOC-6): the app saves it as KidsIdKitExport.xml (a phone or
     /// browser may add a number when saving it twice). Its content is encrypted with the family's
-    /// PIN, so it is kept as a file; the app never reads it.
+    /// PIN, so it is kept as a file; the app never decrypts or interprets it.
     /// </summary>
     public static bool IsKidsIdKitExport(string fileName)
         => Path.GetExtension(fileName).Equals(".xml", StringComparison.OrdinalIgnoreCase)
            && Path.GetFileName(fileName).StartsWith("KidsIdKitExport", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The description a KidsIdKit export gets when none is typed.</summary>
-    public const string KidsIdKitExportDescription =
-        "KidsIdKit export from the family. It is encrypted with the family's PIN: kept as received, and only the KidsIdKit app can open it with that PIN.";
+    /// <summary>The description a KidsIdKit export gets when none is typed (short: timelines show it).</summary>
+    public const string KidsIdKitExportDescription = "KidsIdKit export (encrypted with the family's PIN)";
 
     /// <summary>A file name safe to store and to put in a header: no path, no control characters.</summary>
     public static string CleanFileName(string fileName)

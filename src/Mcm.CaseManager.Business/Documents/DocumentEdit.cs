@@ -92,12 +92,13 @@ public partial class DocumentEdit : BusinessBase<DocumentEdit>
         // Through SetProperty, so the rules on the file run and the object is dirty.
         SetProperty(UploadTokenProperty, uploadToken);
         // DOC-6: say what a KidsIdKit export is, since nobody can open it here.
-        // Choosing another file instead takes that text away again.
+        // Choosing another file instead takes that text away again, keeping anything typed after it.
         var description = ReadProperty(DescriptionProperty);
         if (DocumentValues.IsKidsIdKitExport(name) && string.IsNullOrWhiteSpace(description))
             SetProperty(DescriptionProperty, DocumentValues.KidsIdKitExportDescription);
-        else if (!DocumentValues.IsKidsIdKitExport(name) && description == DocumentValues.KidsIdKitExportDescription)
-            SetProperty(DescriptionProperty, null);
+        else if (!DocumentValues.IsKidsIdKitExport(name)
+                 && description?.StartsWith(DocumentValues.KidsIdKitExportDescription, StringComparison.Ordinal) == true)
+            SetProperty(DescriptionProperty, HelpRequestEdit.Clean(description[DocumentValues.KidsIdKitExportDescription.Length..].TrimStart('.', ' ')));
     }
 
     protected override void AddBusinessRules()
