@@ -283,7 +283,9 @@ revision (`az containerapp update` with a new image, settings or `--yaml`) leave
 running beside it. Before such a change, deactivate the running revision as below; after any
 change, `az containerapp revision list -g $RG -n $APP -o table` must list one revision, and if
 it lists two, deactivate the older one with `az containerapp revision deactivate --revision
-<its name>`. The commands below that pick "the active revision" stop if there are two.
+<its name>`. Traffic is pinned to a revision by name (below), so after any change that makes
+a new revision, also run the `NEW=...` and `traffic set` lines from the upgrade steps. The
+commands below that pick "the active revision" stop if there are two.
 
 Then, for every upgrade:
 
@@ -303,9 +305,18 @@ help instead. Otherwise:
 
 ```sh
 az containerapp update -g $RG -n $APP --container-name app --image $ACR.azurecr.io/mcm-casemanager:$VERSION
+NEW=$(az containerapp show -g $RG -n $APP --query properties.latestRevisionName -o tsv)
+echo $NEW                                                    # the revision the update just made
+az containerapp ingress traffic set -g $RG -n $APP --revision-weight $NEW=100
 az containerapp revision list -g $RG -n $APP --all -o table  # only the new one Active, with 100 traffic
 curl -s https://$DOMAIN/readyz
 ```
+
+Sending the traffic to the new revision **by name** matters: right after the update, Azure can
+still count the revision you just stopped as the "latest ready" one, and a `latest=100` traffic
+rule then sends every request to it, so every page answers "404 Not Found" although the new
+revision is running and healthy (seen on the demo, December 2026). Check that `$NEW` is the
+revision with the new image in the list before going on.
 
 If the list shows the old revision active again, deactivate it at once and check the mode
 (`az containerapp show -g $RG -n $APP --query properties.configuration.activeRevisionsMode`
