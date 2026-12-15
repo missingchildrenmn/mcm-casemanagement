@@ -1,0 +1,217 @@
+@page "/retention"
+@attribute [Authorize(Roles = McmRoles.Director)]
+@using Mcm.CaseManager.Business.Retention
+@using Mcm.CaseManager.Dal
+@inject IDataPortal<RetentionReview> ReviewPortal
+@inject IDataPortal<LegalHoldCommand> HoldPortal
+
+@* RET-2, RET-4: records past their retention period, for a Director to approve, and legal holds. *@
+
+<PageTitle>Retention review · MCM Case Manager</PageTitle>
+
+<h1>Retention review</h1>
+<p class="text-muted">
+    Records past their <a href="admin/retention">retention period</a>. Nothing is destroyed
+    automatically. A record on legal hold, or held automatically while someone on it is a PEP or a
+    related case is open, is kept until the hold ends (RET-4).
+</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+@if (review is null)
+{
+    @if (error is null)
+    {
+        <p>Loading…</p>
+    }
+}
+else
+{
+    <h2 class="h5 retention-due-summary">
+        @(review.Due.Count == 0 ? "No records are past their period." : $"{review.Due.Count} {(review.Due.Count == 1 ? "record is past its period" : "records are past their period")}")
+    </h2>
+    @if (review.Hidden > 0)
+    {
+        <p class="text-muted retention-hidden">@review.Hidden more @(review.Hidden == 1 ? "is" : "are") about records you can't see (your own team records, or cases kept from you); another Director reviews @(review.Hidden == 1 ? "it" : "them").</p>
+    }
+    @if (review.Due.Count > 0)
+    {
+        <table class="table table-sm align-middle retention-due">
+            <thead>
+                <tr><th>Record</th><th>Counted from</th><th>Due</th><th>Then</th><th>Held</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var d in review.Due)
+                {
+                    <tr>
+                        <td>@if (d.Link is { } link) { <a href="@link">@d.Label</a> } else { @d.Label }</td>
+                        <td>@d.ClockOn.ToString("yyyy-MM-dd")</td>
+                        <td>@d.DueOn.ToString("yyyy-MM-dd")</td>
+                        <td>@RetentionText.ActionName(d.Action)</td>
+                        <td class="small">
+                            @if (d.AutomaticHold is { } auto)
+                            {
+                                <div class="retention-auto-hold">@auto</div>
+                            }
+                            @if (d.LegalHoldReason is { } why)
+                            {
+                                <div class="retention-legal-hold">Legal hold: @why</div>
+                            }
+                        </td>
+                        <td class="text-end">
+                            @if (d.LegalHoldId is null)
+                            {
+                                <button type="button" class="btn btn-outline-secondary btn-sm retention-hold" disabled="@busy"
+                                        @onclick="() => StartHold(d.RecordId, d.Label)">Place a legal hold</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (holdFor is not null)
+    {
+        <form class="card card-body mb-3 retention-hold-form" @onsubmit="PlaceHoldAsync">
+            <label class="form-label" for="hold-reason">Why is @holdLabel held?</label>
+            <textarea id="hold-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="holdReason" @bind:event="oninput"></textarea>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(holdReason))">Place the hold</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => holdFor = null">Cancel</button>
+            </div>
+        </form>
+    }
+
+    <h2 class="h5 mt-4">Legal holds</h2>
+    @if (review.Holds.Count == 0)
+    {
+        <p class="text-muted retention-no-holds">@(review.HiddenHolds == 0 ? "No record is on legal hold." : "No record you can see is on legal hold.")</p>
+    }
+    @if (review.HiddenHolds > 0)
+    {
+        <p class="text-muted retention-hidden-holds">@review.HiddenHolds @(review.HiddenHolds == 1 ? "hold is" : "holds are") on records you can't see.</p>
+    }
+    @if (review.Holds.Count > 0)
+    {
+        <table class="table table-sm align-middle retention-holds">
+            <thead>
+                <tr><th>Record</th><th>Why</th><th>Placed</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var h in review.Holds)
+                {
+                    <tr>
+                        <td>@if (h.Link is { } link) { <a href="@link">@h.Label</a> } else { @h.Label }</td>
+                        <td>@h.Reason</td>
+                        <td class="small">@McmTime.ToLocal(h.PlacedAt).ToString("yyyy-MM-dd") by @h.PlacedBy</td>
+                        <td class="text-end">
+                            <button type="button" class="btn btn-outline-danger btn-sm retention-release" disabled="@busy"
+                                    @onclick="() => StartRelease(h.Id, h.Label)">Release</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    @if (releaseFor is not null)
+    {
+        <form class="card card-body mb-3 retention-release-form" @onsubmit="ReleaseAsync">
+            <p class="mb-2">Release the legal hold on @releaseLabel? A released hold can't be put back; place a new one if needed.</p>
+            <label class="form-label" for="release-reason">Why (optional)</label>
+            <textarea id="release-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="releaseReason" @bind:event="oninput"></textarea>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger btn-sm" disabled="@busy">Release the hold</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => releaseFor = null">Cancel</button>
+            </div>
+        </form>
+    }
+}
+
+@code {
+    private RetentionReview? review;
+    private string? error;
+    private bool busy;
+    private Guid? holdFor;
+    private string holdLabel = "";
+    private string? holdReason;
+    private Guid? releaseFor;
+    private string releaseLabel = "";
+    private string? releaseReason;
+
+    private void StartRelease(Guid holdId, string label)
+    {
+        releaseFor = holdId;
+        releaseLabel = label;
+        releaseReason = null;
+        error = null;
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            review = await ReviewPortal.PortalFetchAsync();
+        }
+        catch (DataPortalException ex)
+        {
+            error = UiMessages.For(ex) ?? UiMessages.OpenFailed;
+        }
+    }
+
+    private void StartHold(Guid recordId, string label)
+    {
+        holdFor = recordId;
+        holdLabel = label;
+        holdReason = null;
+        error = null;
+    }
+
+    private async Task PlaceHoldAsync()
+    {
+        if (holdFor is not { } id || busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            await HoldPortal.PortalExecuteAsync(id, holdReason ?? "");
+            holdFor = null;
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ReleaseAsync()
+    {
+        if (releaseFor is not { } holdId || busy)
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            await HoldPortal.PortalExecuteAsync(holdId, releaseReason, true);
+            releaseFor = null;
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException)
+        {
+            error = UiMessages.For(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
