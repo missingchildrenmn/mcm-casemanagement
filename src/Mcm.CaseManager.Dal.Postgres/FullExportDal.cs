@@ -7,8 +7,8 @@ namespace Mcm.CaseManager.Dal.Postgres;
 /// <summary>
 /// The full export (ADM-3), for Directors with the Export permission. It holds everything, so it
 /// can include records the app otherwise hides from the Director making it: their own person
-/// record, a case they take part in, their own team or PEP file (TEAM-11, PEP-10). That is
-/// allowed (decided 2026-12-14); <see cref="CheckAsync"/> says when it
+/// record, a case they take part in, their own team records (TEAM-11). That is allowed (decided
+/// 2026-12-14), but not a PEP file about them (PEP-10): that Director is refused; <see cref="CheckAsync"/> says when it
 /// happens, so the page can say so and the access log records it. The check asks the same
 /// visibility functions the app uses. The snapshot is one long transaction for the
 /// whole download (it holds a connection, and holds back vacuum, until the last byte is sent). Tables go out with PostgreSQL's COPY as
@@ -20,11 +20,30 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         SELECT CASE
                  WHEN NOT mcm.user_has_role(@userId, 'director') THEN 'A full export is for Directors.'
                  WHEN NOT mcm.user_has_role(@userId, 'export') THEN 'A full export needs the Export permission. Ask the Administrator.'
+                 -- PEP-10 has no exception: a designation (or a request for one, current or
+                 -- past) is never shown to its person, and leaving rows out wouldn't do: the
+                 -- change log holds copies. Every PEP row has an insert entry there, so the
+                 -- change log alone finds them all. The message doesn't say why, as that would
+                 -- tell them.
+                 WHEN EXISTS (SELECT 1 FROM audit.change_log c
+                               WHERE c.table_name IN ('mcm.pep', 'mcm.pep_request', 'mcm.pep_link', 'mcm.pep_record',
+                                                      'mcm.pep_note', 'mcm.pep_summary', 'mcm.pep_highlight')
+                                 -- Every person the account is or ever was linked to, so
+                                 -- unlinking it first doesn't get round this.
+                                 AND coalesce(c.new_values, c.old_values) ->> 'person_id' IN (
+                                     SELECT u.person_id::text FROM mcm.app_user u WHERE u.id = @userId AND u.person_id IS NOT NULL
+                                     UNION
+                                     SELECT h.new_values ->> 'person_id' FROM audit.change_log h
+                                      WHERE h.table_name = 'mcm.app_user' AND h.record_id = @userId
+                                        AND h.new_values ->> 'person_id' IS NOT NULL))
+                   THEN 'This account can''t make a full export. Ask another Director with the Export permission; if there is none, the Administrator can give the permission to one.'
                END
         """;
 
     // Records an exporting Director can't see anywhere else in the app (all of them about the
-    // Director: TEAM-11, PEP-10). False for anyone else, who may not export at all.
+    // Director: TEAM-11). False for anyone else, who may not export at all. (The PEP clause can't
+    // be true for an allowed export, since a Director with a PEP file about them is refused; it
+    // stays so the check covers every kind of hidden record.)
     private const string HiddenSql = """
         SELECT mcm.user_has_role(@userId, 'director') AND mcm.user_has_role(@userId, 'export')
            AND (EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))

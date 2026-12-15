@@ -144,7 +144,7 @@ public sealed class TrainingTests
         var lapsed = await TestData.CreatePersonAsync("Evelina", family);
         await HoldAsync(good, position);
         await HoldAsync(lapsed, position);
-        var today = DateTime.UtcNow.Date;
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
         await AddTrainingAsync(good, "Volunteer orientation", today.AddDays(-100));
         await AddTrainingAsync(good, "Mandated reporter", today.AddDays(-700), today.AddDays(10));
         await AddTrainingAsync(lapsed, "Mandated reporter", today.AddDays(-800), today.AddDays(-5));
@@ -233,7 +233,8 @@ public sealed class TrainingTests
                 """, new { people = new[] { current, lapsed } }));
             await s.CommitAsync();
         }
-        var today = DateTime.UtcNow.Date;
+        // MCM's date (America/Chicago), as the app decides what has expired: UTC is a day ahead in the evening.
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
         await AddTrainingAsync(current, "CPR and first aid", today.AddDays(-30));
         await AddTrainingAsync(lapsed, "CPR and first aid", today.AddDays(-900), today.AddDays(-1));
 
@@ -260,7 +261,7 @@ public sealed class TrainingTests
                 new { person }));
             await s.CommitAsync();
         }
-        var today = DateTime.UtcNow.Date;
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
         await AddTrainingAsync(person, "CPR and first aid", today.AddDays(-600), today.AddDays(45));
 
         var admin = await TestData.CreateUserAsync("administrator");
@@ -315,7 +316,7 @@ public sealed class TrainingTests
         var family = Unique("Renewer");
         var person = await TestData.CreatePersonAsync("Kestrel", family);
         await HoldAsync(person, position);
-        var today = DateTime.UtcNow.Date;
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
         await AddTrainingAsync(person, "Volunteer orientation", today.AddDays(-10));
         // An old record entered without an expiry, then a renewal that has lapsed.
         await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
@@ -415,7 +416,7 @@ public sealed class TrainingTests
                 """, new { person }));
             await s.CommitAsync();
         }
-        var today = DateTime.UtcNow.Date;
+        var today = McmTime.LocalDate(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
         await AddTrainingAsync(person, "CPR and first aid", today.AddDays(-800), today.AddDays(-30));
         var reporter = await TestData.CreateUserAsync("reporter");
         await using var host = HostFor(await SignInAsync(reporter));
