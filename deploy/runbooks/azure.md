@@ -1,0 +1,361 @@
+# Runbook: Azure (Container Apps and Azure Database for PostgreSQL)
+
+For a volunteer who has never seen the system. Requirements covered: MNT-3, MNT-4, REL-1,
+REL-2, REL-4, SEC-3, SEC-4.
+
+> **Status:** written from the synthetic-data demo that runs on Azure (December 2026). The
+> malware scanner, the custom domain, the upgrade steps and long-term backups below haven't
+> been through a full run yet; the first deployment that follows this page end to end is the
+> MNT-4 test. Note anything that didn't match and fix this page.
+
+What runs:
+
+| Azure resource | What it does |
+|---|---|
+| Azure Database for PostgreSQL flexible server (PostgreSQL 18) | The database: every record, file and setting. Azure backs it up, with a copy in a second region (point-in-time restore, 35 days). |
+| Azure Backup vault | Keeps weekly database backups for 90 days (REL-4). |
+| Container registry | Holds the app's container image. |
+| Container Apps environment and the container app `mcm` | Runs the app (one replica, always on) and, next to it in the same app, the ClamAV malware scanner. Azure gives it HTTPS and a certificate. |
+
+Everything the app keeps is in the database, so the database's backups are the system's
+backups. MCM owns the Azure subscription (MNT-6).
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Deploy](#deploy)
+- [Upgrade](#upgrade)
+- [Check the backups](#check-the-backups)
+- [Restore](#restore)
+- [Test a restore (every quarter)](#test-a-restore-every-quarter)
+- [Rotate secrets](#rotate-secrets)
+- [Certificates](#certificates)
+- [Move to another host](#move-to-another-host)
+
+## Before you start
+
+- An Azure subscription MCM owns, and an account with Owner (or Contributor plus User Access
+  Administrator) on it.
+- Azure Cloud Shell (bash) in the portal: it has the Azure CLI, `psql`, `envsubst` and `git`.
+  Run `az extension add --name containerapp --upgrade` once.
+- A checkout of this repository in Cloud Shell (`git clone`), and `cd` into it.
+- MCM's password manager open: every secret made below goes there at once.
+- The domain name the app will use (for example `cases.example.org`) and access to its DNS.
+- The sign-in provider registrations ([sign-in providers](sign-in-providers.md)) and the mail
+  settings ([mail](mail.md)), with the domain's addresses.
+
+**Secrets never go on a command line**, where Cloud Shell's history file (kept in a storage
+account) would keep them: always `read -rs NAME` (type or paste the value, then Enter; nothing
+shows), then use `"$NAME"`. A secret containing `"` or `\` won't work in the app's definition:
+make a new one without.
+
+Names used below; change them if MCM prefers others, and keep them for every later command
+(set them again in a new Cloud Shell session):
+
+```sh
+RG=mcm-rg                 # resource group
+LOC=centralus             # Azure region (one with a paired region, for geo-redundant backups)
+PG=mcm-pg-<something>     # database server name (unique across Azure)
+ACR=mcmacr<something>     # registry name (unique across Azure, letters and digits only)
+ENV=mcm-env               # Container Apps environment
+APP=mcm                   # container app
+DOMAIN=cases.example.org  # the app's address
+```
+
+## Deploy
+
+### 1. Resource group and database server
+
+```sh
+az group create -n $RG -l $LOC
+
+# Make the admin password with `openssl rand -base64 32` and store it now.
+read -rs PG_ADMIN_PASSWORD
+az postgres flexible-server create -g $RG -n $PG -l $LOC \
+  --version 18 --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
+  --admin-user mcmadmin --admin-password "$PG_ADMIN_PASSWORD" \
+  --backup-retention 35 --geo-redundant-backup Enabled --public-access None
+
+# The two extensions the first migration creates.
+az postgres flexible-server parameter set -g $RG -s $PG -n azure.extensions --value PG_TRGM,UNACCENT
+```
+
+Burstable B1ms (1 vCPU, 2 GiB) is enough for 1–10 users. `--backup-retention 35` is the most
+Azure keeps for point-in-time restore; the vault (step 8) covers the rest of the 90 days.
+**`--geo-redundant-backup` can only be chosen now**, when the server is made: it keeps the
+backups in a second region too, so losing a region doesn't lose them (REL-1).
+
+**Network access.** The simplest setup lets services running in Azure reach the server, with
+TLS required and strong passwords:
+
+```sh
+az postgres flexible-server firewall-rule create -g $RG -n $PG -r allow-azure \
+  --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
+```
+
+That rule admits any Azure-hosted address, not only MCM's (anyone else would still need the
+passwords). The stricter setup puts the Container Apps environment and the database in one
+virtual network with private access only; it needs a virtual network made first and more
+steps. Decide with MCM which one to use before real data goes in.
+
+For the bootstrap below, also allow Cloud Shell's address for a few minutes:
+
+```sh
+MYIP=$(curl -s https://api.ipify.org)
+az postgres flexible-server firewall-rule create -g $RG -n $PG -r bootstrap \
+  --start-ip-address $MYIP --end-ip-address $MYIP
+```
+
+### 2. Database roles and database
+
+Make two more passwords (`openssl rand -base64 32`), for `mcm_owner` (migrations) and `mcm_app`
+(the app), and store them. Then:
+
+```sh
+read -rs OWNER_PASSWORD
+read -rs APP_PASSWORD
+PGPASSWORD="$PG_ADMIN_PASSWORD" psql "host=$PG.postgres.database.azure.com dbname=postgres user=mcmadmin sslmode=require" \
+  -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" -v environment=production \
+  -f deploy/db/bootstrap-managed.sql
+az postgres flexible-server firewall-rule delete -g $RG -n $PG -r bootstrap --yes
+```
+
+`environment` is `production` only for the real system; anything else (`pilot`, `test`) shows
+the "synthetic data" banner. It can't be changed later.
+
+### 3. Registry, image and pull identity
+
+```sh
+az acr create -g $RG -n $ACR --sku Basic
+VERSION=$(git describe --tags --always)        # the version being deployed
+az acr build -r $ACR -t mcm-casemanager:$VERSION .
+
+# An identity the app pulls its image with, allowed to pull before the app exists.
+az identity create -g $RG -n mcm-pull
+PULL_IDENTITY_ID=$(az identity show -g $RG -n mcm-pull --query id -o tsv)
+az role assignment create --role AcrPull \
+  --assignee-object-id $(az identity show -g $RG -n mcm-pull --query principalId -o tsv) \
+  --assignee-principal-type ServicePrincipal --scope $(az acr show -n $ACR --query id -o tsv)
+```
+
+### 4. Create the app
+
+```sh
+az containerapp env create -g $RG -n $ENV -l $LOC
+ENV_ID=$(az containerapp env show -g $RG -n $ENV --query id -o tsv)
+
+HOST=$PG.postgres.database.azure.com
+CONN_APP="Host=$HOST;Database=mcm;Username=mcm_app;Password=$APP_PASSWORD;SSL Mode=VerifyFull"
+CONN_OWNER="Host=$HOST;Database=mcm;Username=mcm_owner;Password=$OWNER_PASSWORD;SSL Mode=VerifyFull"
+
+# Sign-in providers and mail, one `read -rs` each (see the provider and mail runbooks).
+read -rs MICROSOFT_CLIENT_ID;  read -rs MICROSOFT_CLIENT_SECRET;  read -rs MICROSOFT_MCM_TENANT_ID
+read -rs GOOGLE_CLIENT_ID;     read -rs GOOGLE_CLIENT_SECRET
+read -rs MAIL_OAUTH_TENANT_ID; read -rs MAIL_OAUTH_CLIENT_ID;     read -rs MAIL_OAUTH_CLIENT_SECRET
+read -rs MAIL_FROM
+
+export LOC ENV_ID ACR VERSION DOMAIN PULL_IDENTITY_ID CONN_APP CONN_OWNER \
+  MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET MICROSOFT_MCM_TENANT_ID GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
+  MAIL_OAUTH_TENANT_ID MAIL_OAUTH_CLIENT_ID MAIL_OAUTH_CLIENT_SECRET MAIL_FROM
+```
+
+If MCM doesn't use a provider (or Microsoft 365 mail), first delete its secrets and its `env`
+entries from `deploy/azure/containerapp.yaml` (a reference to a secret that isn't there fails).
+Apple sign-in needs four more settings, `Authentication__Apple__*`, added the same way.
+
+Create the app from the definition, filled in on the fly (the filled-in copy is never saved):
+
+```sh
+az containerapp create -g $RG -n $APP --yaml <(envsubst < deploy/azure/containerapp.yaml)
+```
+
+### 5. Check it
+
+```sh
+FQDN=$(az containerapp show -g $RG -n $APP --query properties.configuration.ingress.fqdn -o tsv)
+curl -s https://$FQDN/healthz          # Healthy
+curl -s https://$FQDN/readyz           # Healthy once the scanner has its signatures (a few minutes)
+az containerapp logs show -g $RG -n $APP --container clamav --tail 20   # "socket found, clamd started"
+```
+
+The app applies the database migrations when it starts. **Don't sign in on this address**:
+passkeys and the sign-in providers belong to the domain, set up next.
+
+### 6. Domain and certificate
+
+```sh
+az containerapp hostname add -g $RG -n $APP --hostname $DOMAIN
+# Shows the TXT and CNAME records to create at the DNS provider; create them, then:
+az containerapp hostname bind -g $RG -n $APP --hostname $DOMAIN \
+  --environment $ENV --validation-method CNAME
+curl -s https://$DOMAIN/healthz
+```
+
+Azure issues and renews the certificate itself (a managed certificate).
+
+### 7. First Administrator
+
+```sh
+az containerapp exec -g $RG -n $APP --container app \
+  --command "dotnet Mcm.CaseManager.dll first-administrator-code Your Name"
+```
+
+(The rest of the line is the name; no quotes needed.) Sign in at `https://$DOMAIN/` and enter
+the code it printed: it works once, for one day, and only while there is no Administrator.
+Then check the malware scanner as [malware scanning](malware-scanning.md) says (on a test
+deployment, never production).
+
+### 8. Backups for 90 days (REL-4)
+
+The server keeps 35 days of point-in-time restore by itself, with at most a few minutes of
+changes at risk (REL-1). For 90 days, add an Azure Backup vault with long-term retention:
+
+1. Portal: **Backup vaults** > Create, in `$RG`, with **geo-redundant** storage.
+2. In the vault: **Backup** > datasource type *Azure Database for PostgreSQL flexible servers*,
+   pick `$PG`, and a policy: **weekly, retained 13 weeks**. Not longer: backups older than the
+   retention period must be gone (REL-4), so records destroyed under a retention policy don't
+   live on in them.
+3. Give the vault's identity the roles the portal asks for on the server (*PostgreSQL Flexible
+   Server Long Term Retention Backup*) and Reader on the resource group, then finish.
+
+Check the first backup appears under the vault's **Backup instances** the next week.
+
+## Upgrade
+
+Migrations run when the app starts, so the old and the new version must never run side by
+side. Stop the old revision first, then start the new one (users lose their open pages for a
+few minutes: upgrade outside working hours):
+
+```sh
+VERSION=<new version>
+az acr build -r $ACR -t mcm-casemanager:$VERSION .
+OLD=$(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
+az containerapp revision deactivate -g $RG -n $APP --revision $OLD
+az containerapp update -g $RG -n $APP --container-name app --image $ACR.azurecr.io/mcm-casemanager:$VERSION
+az containerapp revision list -g $RG -n $APP -o table        # the new one active and healthy
+curl -s https://$DOMAIN/readyz
+```
+
+## Check the backups
+
+- Portal > the server > **Backup and restore**: the earliest restore point should be about 35
+  days ago, and the newest a few minutes ago.
+- Portal > the backup vault > **Backup instances** > the server: the newest weekly recovery
+  point is under a week old.
+
+## Restore
+
+### To a moment in the last 35 days
+
+Point-in-time restore always makes a **new** server; the old one stays as it was.
+
+```sh
+NEW=$PG-r1
+az postgres flexible-server restore -g $RG -n $NEW --source-server $PG \
+  --restore-time "2026-12-14T15:30:00-06:00" --geo-redundant-backup Enabled
+az postgres flexible-server firewall-rule create -g $RG -n $NEW -r allow-azure \
+  --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0     # or the private network setup
+```
+
+Point the app at it, one secret at a time read with `read -rs` as in step 4:
+
+```sh
+HOST=$NEW.postgres.database.azure.com
+read -rs APP_PASSWORD; read -rs OWNER_PASSWORD
+az containerapp secret set -g $RG -n $APP --secrets \
+  conn-app="Host=$HOST;Database=mcm;Username=mcm_app;Password=$APP_PASSWORD;SSL Mode=VerifyFull" \
+  conn-owner="Host=$HOST;Database=mcm;Username=mcm_owner;Password=$OWNER_PASSWORD;SSL Mode=VerifyFull"
+az containerapp revision restart -g $RG -n $APP \
+  --revision $(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
+```
+
+Then:
+
+1. Sign in as a Director or the Administrator and run **Audit check**: the audit chains must
+   still check out.
+2. Add the new server to the backup vault (step 8, with its role assignments): the vault
+   doesn't follow the app.
+3. From now on the server is `$NEW`: use `PG=$NEW` in every later command.
+4. Keep the old server stopped (`az postgres flexible-server stop`) until the new one has run
+   for a week and its backups are checked, then delete it.
+
+### From a weekly backup (older than 35 days)
+
+The vault restores a database dump (custom format) to a storage account. Build a new server
+and load it:
+
+1. Restore the recovery point: vault > **Backup instances** > the server > **Restore** >
+   *Restore as files*, to a storage container. Download the dump file to Cloud Shell
+   (`az storage blob download ...`).
+2. Make a new server and its firewall rules as in steps 1 and 1's network access (with the
+   `azure.extensions` parameter), as `NEW`.
+3. Make the roles and an empty `mcm` database, **without** the rest of the bootstrap (the dump
+   holds the schema, the environment table and the data):
+
+   ```sh
+   PGPASSWORD="$PG_ADMIN_PASSWORD" psql "host=$NEW.postgres.database.azure.com dbname=postgres user=mcmadmin sslmode=require" \
+     -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" <<'SQL'
+   CREATE ROLE mcm_audit NOLOGIN;
+   CREATE ROLE mcm_owner LOGIN PASSWORD :'owner_password';
+   CREATE ROLE mcm_app LOGIN PASSWORD :'app_password';
+   GRANT mcm_audit TO mcm_owner;
+   GRANT mcm_owner TO CURRENT_USER;
+   CREATE DATABASE mcm OWNER mcm_owner;
+   REVOKE ALL ON DATABASE mcm FROM PUBLIC;
+   GRANT CONNECT, TEMPORARY ON DATABASE mcm TO mcm_app;
+   ALTER DATABASE mcm SET timezone = 'UTC';
+   \connect mcm
+   REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+   GRANT CREATE ON SCHEMA public TO mcm_owner;
+   SQL
+   ```
+
+   (Check these lines against `deploy/db/bootstrap-managed.sql`, which is the source: copy any
+   role or grant it has that this list lacks, but not its environment table.)
+4. Load the dump as `mcm_owner`, so everything is owned as before:
+
+   ```sh
+   PGPASSWORD="$OWNER_PASSWORD" pg_restore --no-owner --role=mcm_owner --exit-on-error \
+     -d "host=$NEW.postgres.database.azure.com dbname=mcm user=mcm_owner sslmode=require" <dump file>
+   ```
+
+5. Point the app at it and finish as for a point-in-time restore above.
+
+Practise this once on a test deployment before it is needed: it is the slow path (REL-2 allows
+a day).
+
+## Test a restore (every quarter)
+
+Restore to a new server (`NEW=$PG-test`) as above, and point a second, temporary container
+app at it (never the real one): create it as in step 4 with `APP=mcm-test` and the new
+connection strings. Sign in on its own address, open a few records, run **Audit check**, then
+delete both (`az containerapp delete`, `az postgres flexible-server delete`). Note the date and
+result.
+
+## Rotate secrets
+
+Read every new value with `read -rs`, as in step 4.
+
+- **Database passwords:** connect with `psql` as `mcmadmin` and run `\password mcm_app` (it
+  asks for the new one without showing or saving it), then set the matching `conn-app`
+  secret (as in "Restore") and restart the app. Then the same for `mcm_owner` and `conn-owner`.
+- **Database admin password:** `read -rs PG_ADMIN_PASSWORD` then
+  `az postgres flexible-server update -g $RG -n $PG --admin-password "$PG_ADMIN_PASSWORD"`.
+- **Sign-in provider and mail secrets:** make the new one at the provider,
+  `read -rs VALUE; az containerapp secret set -g $RG -n $APP --secrets google-client-secret="$VALUE"`
+  (the secret's name from `deploy/azure/containerapp.yaml`), restart, then delete the old one
+  at the provider.
+
+Every new secret goes into MCM's password manager first.
+
+## Certificates
+
+Nothing to do: Azure renews the managed certificate for the domain, and the database server's
+certificate. If the domain's DNS records change, Azure can't renew: keep the CNAME.
+
+## Move to another host
+
+Take the full export (ADM-3) or a database dump (`pg_dump -Fc` as `mcm_owner`), and follow the
+target's runbook ([Compose](compose.md), [Kubernetes](kubernetes.md)) with a restore from it.
+Data-protection keys are in the database, so nothing else moves. Delete the Azure resource
+group only after the new host has run for a while and its backups are checked.

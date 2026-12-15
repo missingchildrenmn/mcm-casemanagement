@@ -18,9 +18,12 @@ var builder = WebApplication.CreateBuilder(args);
 // One-off command for a new deployment: prints the code for its first Administrator
 // (deploy/runbooks: "First Administrator"), then exits.
 //   dotnet Mcm.CaseManager.dll first-administrator-code "Their name"
-if (args is ["first-administrator-code", ..])
+if (args is ["first-administrator-code", .. var nameParts])
 {
-    if (args is not ["first-administrator-code", var firstAdministratorName] || string.IsNullOrWhiteSpace(firstAdministratorName))
+    // The rest of the arguments make the name, so it works unquoted too (Azure's
+    // `az containerapp exec` splits the command on spaces: no shell in the image to keep quotes).
+    var firstAdministratorName = string.Join(' ', nameParts);
+    if (string.IsNullOrWhiteSpace(firstAdministratorName))
     {
         await Console.Error.WriteLineAsync("Usage: dotnet Mcm.CaseManager.dll first-administrator-code \"Their name\"");
         return 2;

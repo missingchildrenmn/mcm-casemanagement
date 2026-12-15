@@ -1,0 +1,144 @@
+# MCM Case Manager on Azure Container Apps: the app and its malware scanner (DOC-5) as one
+# container app. Runbook: deploy/runbooks/azure.md ("Create the app").
+#
+# Used once, to create the app, with every ${...} filled in from shell variables, so the
+# secrets never touch a disk:
+#   az containerapp create -g $RG -n $APP --yaml <(envsubst < deploy/azure/containerapp.yaml)
+# Later changes (a new image, a rotated secret) are made with `az containerapp update` and
+# `az containerapp secret set`, not by applying this file again.
+#
+# Delete the sign-in providers MCM doesn't use: their secrets and their env entries.
+location: ${LOC}
+properties:
+  managedEnvironmentId: ${ENV_ID}
+  configuration:
+    # One revision at a time; upgrades stop the old one first (the runbook's "Upgrade"), as
+    # migrations run at startup and the old and new versions must never run side by side.
+    activeRevisionsMode: Single
+    ingress:
+      external: true
+      targetPort: 8080
+      transport: auto
+      allowInsecure: false
+    registries:
+      # A user-assigned identity given AcrPull before the app exists, so the first revision can pull.
+      - server: ${ACR}.azurecr.io
+        identity: ${PULL_IDENTITY_ID}
+    secrets:
+      - name: conn-app
+        value: "${CONN_APP}"
+      - name: conn-owner
+        value: "${CONN_OWNER}"
+      - name: microsoft-client-id
+        value: "${MICROSOFT_CLIENT_ID}"
+      - name: microsoft-client-secret
+        value: "${MICROSOFT_CLIENT_SECRET}"
+      - name: microsoft-mcm-tenant-id
+        value: "${MICROSOFT_MCM_TENANT_ID}"
+      - name: google-client-id
+        value: "${GOOGLE_CLIENT_ID}"
+      - name: google-client-secret
+        value: "${GOOGLE_CLIENT_SECRET}"
+      - name: mail-oauth-tenant-id
+        value: "${MAIL_OAUTH_TENANT_ID}"
+      - name: mail-oauth-client-id
+        value: "${MAIL_OAUTH_CLIENT_ID}"
+      - name: mail-oauth-client-secret
+        value: "${MAIL_OAUTH_CLIENT_SECRET}"
+      - name: mail-from
+        value: "${MAIL_FROM}"
+  template:
+    # One replica, always running: Blazor Server keeps each user's session in the replica's
+    # memory, so scaling to zero or to two would drop or split sessions.
+    scale:
+      minReplicas: 1
+      maxReplicas: 1
+    containers:
+      - name: app
+        image: ${ACR}.azurecr.io/mcm-casemanager:${VERSION}
+        # Containers of one app share these limits; this pair and the scanner's add up to
+        # 1.5 vCPU / 3 GiB, one of the Consumption plan's allowed totals.
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+        env:
+          - name: ASPNETCORE_ENVIRONMENT
+            value: Production
+          - name: ConnectionStrings__App
+            secretRef: conn-app
+          - name: ConnectionStrings__Migrations
+            secretRef: conn-owner
+          # The scanner runs in this app, next to the app (containers of one app share localhost).
+          - name: Malware__Host
+            value: localhost
+          # Sign-in providers (deploy/runbooks/sign-in-providers.md).
+          - name: Authentication__Microsoft__ClientId
+            secretRef: microsoft-client-id
+          - name: Authentication__Microsoft__ClientSecret
+            secretRef: microsoft-client-secret
+          - name: Authentication__Microsoft__McmTenantId
+            secretRef: microsoft-mcm-tenant-id
+          - name: Authentication__Google__ClientId
+            secretRef: google-client-id
+          - name: Authentication__Google__ClientSecret
+            secretRef: google-client-secret
+          # Reminder emails (deploy/runbooks/mail.md).
+          - name: Mail__Host
+            value: smtp.office365.com
+          - name: Mail__Port
+            value: "587"
+          - name: Mail__Security
+            value: StartTls
+          - name: Mail__OAuthTenantId
+            secretRef: mail-oauth-tenant-id
+          - name: Mail__OAuthClientId
+            secretRef: mail-oauth-client-id
+          - name: Mail__OAuthClientSecret
+            secretRef: mail-oauth-client-secret
+          - name: Mail__From
+            secretRef: mail-from
+          - name: Mail__AppUrl
+            value: https://${DOMAIN}/
+        probes:
+          - type: Startup
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 60
+          - type: Liveness
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+          - type: Readiness
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 3
+      - name: clamav
+        image: clamav/clamav:1.5
+        resources:
+          cpu: 1.0
+          memory: 2Gi
+        # Same settings as deploy/compose-prod: limits just above the 100 MB upload limit;
+        # anything clamd can't check completely is refused as unchecked; one signature set in
+        # memory during a reload; new signatures once a day (the only outbound traffic).
+        env:
+          - name: CLAMD_CONF_StreamMaxLength
+            value: 105M
+          - name: CLAMD_CONF_MaxFileSize
+            value: 105M
+          - name: CLAMD_CONF_MaxScanSize
+            value: 400M
+          - name: CLAMD_CONF_AlertExceedsMax
+            value: "yes"
+          - name: CLAMD_CONF_ConcurrentDatabaseReload
+            value: "no"
+          - name: FRESHCLAM_CHECKS
+            value: "1"
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ${PULL_IDENTITY_ID}: {}
