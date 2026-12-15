@@ -1084,8 +1084,10 @@ one repeatable-read snapshot (`DbSessionFactory.BeginSnapshotAsync`). Left out o
 export instead of leaving a hole. Only a Director with the Export permission may make one,
 checked in SQL (`FullExportDal`). It may include records the app otherwise hides from that
 Director (their own person record, a case they take part in, their own team records: TEAM-11);
-that is allowed (decided 2026-12-14). A Director with a PEP file about them is refused (PEP-10:
-leaving the rows out wouldn't do, as the audit logs hold copies). The app's own visibility functions over every
+that is allowed (decided 2026-12-14). A Director with a PEP file or PEP request about them, now
+or ever (found in the change log), is refused with a message that doesn't say why (PEP-10:
+leaving the rows out wouldn't do, as the change log holds copies); another Director with the
+Export permission can make the export. The app's own visibility functions over every
 case, inquiry, document, team record and PEP file and every person's client data tell when it
 happens: the page says so and the access-log entry for the export records it. The snapshot is one transaction
 for the whole download, so it holds a connection (and holds back vacuum) until the last byte is

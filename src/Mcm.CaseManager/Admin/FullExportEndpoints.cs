@@ -59,7 +59,7 @@ public static class FullExportEndpoints
         {
             // Logged before anything leaves (a download cut short has still taken data with it),
             // from the exported snapshot: when it holds records hidden from the user elsewhere
-            // (TEAM-11, PEP-10), the entry says so.
+            // (TEAM-11), the entry says so.
             var manifest = await dal.ExportAsync(path => zip.CreateEntry(path, CompressionLevel.Fastest).Open(),
                 hidden => audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Export, RecordType: "full_export",
                     Detail: hidden ? ExportDetailWithOwnRecords : "full export")),

@@ -106,9 +106,24 @@ public sealed class FullExportTests
                 "INSERT INTO mcm.pep (person_id, reason, designated_by) VALUES (@self, 'Synthetic', @involved)", new { self, involved }));
             await s.CommitAsync();
         }
-        StringAssert.Contains(await DalFor(pepDirector).RefusalAsync(), "one of them is about you");
+        var pepRefusal = await DalFor(pepDirector).RefusalAsync();
+        StringAssert.Contains(pepRefusal, "can't make a full export");
+        Assert.IsFalse(pepRefusal!.Contains("PEP", StringComparison.OrdinalIgnoreCase), "The refusal doesn't say why.");
         Assert.IsFalse((await DalFor(pepDirector).CheckAsync()).IncludesHidden);
         await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await DalFor(pepDirector).ExportAsync(_ => Stream.Null));
+        // A request to designate them is kept from them too, though no PEP file exists.
+        var proposed = await TestData.CreateUserAsync("director", "export");
+        var proposedPerson = await TestData.CreatePersonAsync("Ilse", "Proposed" + Guid.NewGuid().ToString("N")[..6]);
+        var requestCase = await TestData.CreateCaseAsync();
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.app_user SET person_id = @proposedPerson WHERE id = @proposed", new { proposedPerson, proposed }));
+            await s.Connection.ExecuteAsync(s.Command(
+                "INSERT INTO mcm.pep_request (person_id, case_id, note, requested_by) VALUES (@proposedPerson, @requestCase, 'Synthetic', @involved)",
+                new { proposedPerson, requestCase, involved }));
+            await s.CommitAsync();
+        }
+        StringAssert.Contains(await DalFor(proposed).RefusalAsync(), "can't make a full export");
 
         // Linked to their own person record and nothing else: hidden from them elsewhere (TEAM-11), included here.
         var linked = await TestData.CreateUserAsync("director", "export");

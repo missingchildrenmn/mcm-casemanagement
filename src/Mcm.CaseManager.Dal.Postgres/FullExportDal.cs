@@ -20,15 +20,24 @@ public sealed class FullExportDal(DbSessionFactory sessions, IDocumentStore stor
         SELECT CASE
                  WHEN NOT mcm.user_has_role(@userId, 'director') THEN 'A full export is for Directors.'
                  WHEN NOT mcm.user_has_role(@userId, 'export') THEN 'A full export needs the Export permission. Ask the Administrator.'
-                 -- PEP-10 has no exception: a designation is never shown to its person, and
-                 -- leaving rows out wouldn't do (the audit logs hold copies of them).
-                 WHEN EXISTS (SELECT 1 FROM mcm.pep x JOIN mcm.app_user u ON u.person_id = x.person_id WHERE u.id = @userId)
-                   THEN 'A full export holds every PEP file, and one of them is about you, which is never shown to you. Ask another Director with the Export permission.'
+                 -- PEP-10 has no exception: a designation (or a request for one, current or
+                 -- past) is never shown to its person, and leaving rows out wouldn't do: the
+                 -- change log holds copies. Every PEP row has an insert entry there, so the
+                 -- change log alone finds them all. The message doesn't say why, as that would
+                 -- tell them.
+                 WHEN EXISTS (SELECT 1 FROM audit.change_log c
+                               WHERE c.table_name IN ('mcm.pep', 'mcm.pep_request', 'mcm.pep_link', 'mcm.pep_record',
+                                                      'mcm.pep_note', 'mcm.pep_summary', 'mcm.pep_highlight')
+                                 AND coalesce(c.new_values, c.old_values) ->> 'person_id'
+                                     = (SELECT u.person_id::text FROM mcm.app_user u WHERE u.id = @userId))
+                   THEN 'This account can''t make a full export. Ask another Director with the Export permission; if there is none, the Administrator can give the permission to one.'
                END
         """;
 
     // Records an exporting Director can't see anywhere else in the app (all of them about the
-    // Director: TEAM-11, PEP-10). False for anyone else, who may not export at all.
+    // Director: TEAM-11). False for anyone else, who may not export at all. (The PEP clause can't
+    // be true for an allowed export, since a Director with a PEP file about them is refused; it
+    // stays so the check covers every kind of hidden record.)
     private const string HiddenSql = """
         SELECT mcm.user_has_role(@userId, 'director') AND mcm.user_has_role(@userId, 'export')
            AND (EXISTS (SELECT 1 FROM mcm.case_file c WHERE NOT mcm.can_see_case(@userId, c.id))
