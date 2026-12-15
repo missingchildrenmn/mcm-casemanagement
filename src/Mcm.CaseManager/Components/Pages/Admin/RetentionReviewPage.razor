@@ -30,7 +30,7 @@
 else
 {
     <h2 class="h5 retention-due-summary">
-        @(review.Due.Count == 0 ? "No records are past their period." : $"{review.Due.Count} {(review.Due.Count == 1 ? "record is" : "records are")} past their period")
+        @(review.Due.Count == 0 ? "No records are past their period." : $"{review.Due.Count} {(review.Due.Count == 1 ? "record is past its period" : "records are past their period")}")
     </h2>
     @if (review.Hidden > 0)
     {
