@@ -371,6 +371,7 @@ public static class AuditText
         ["mcm.person_milestone"] = "milestone",
         ["mcm.milestone_type"] = "milestone type (list entry)",
         ["mcm.time_type"] = "kind of volunteer time (list entry)",
+        ["mcm.case_task_template"] = "standard case task (list entry)",
         ["mcm.time_entry"] = "volunteer hours",
         ["mcm.setting"] = "setting",
     };
@@ -414,6 +415,9 @@ public static class AuditText
         ["certificate_number"] = "Certificate number",
         ["issuer"] = "Issued by",
         ["validity_months"] = "Standard validity (months)",
+        ["template_id"] = "Standard task",
+        ["event"] = "Made when the case",
+        ["due_days"] = "Due after (days)",
         ["screening_type_id"] = "Screening",
         ["provider"] = "Run by",
         ["requested_on"] = "Requested",

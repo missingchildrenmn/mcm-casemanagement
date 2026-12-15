@@ -441,6 +441,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             UNION ALL SELECT id, name FROM mcm.incident_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.milestone_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.time_type WHERE id = ANY(@ids)
+            UNION ALL SELECT id, name FROM mcm.case_task_template WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.consent_service WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.publicity_type WHERE id = ANY(@ids)
             UNION ALL SELECT id, name FROM mcm.organization WHERE id = ANY(@ids)

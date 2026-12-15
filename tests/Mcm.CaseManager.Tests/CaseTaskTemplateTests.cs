@@ -81,6 +81,20 @@ public sealed class CaseTaskTemplateTests
         await s.CommitAsync();
     }
 
+    /// <summary>
+    /// Templates apply to every case, so none made here outlives its test, even a failed one:
+    /// other tests count the tasks on cases they close.
+    /// </summary>
+    [TestCleanup]
+    public async Task RetireTestTemplatesAsync()
+    {
+        await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
+        await s.Connection.ExecuteAsync(s.Command(
+            "UPDATE mcm.case_task_template SET retired = true WHERE name LIKE 'Template %' AND NOT retired", null));
+        await s.CommitAsync();
+        await SetApprovalAsync(true);
+    }
+
     [TestMethod]
     public async Task OnlyTheAdministratorMaintainsTemplatesAndTheirTimingIsChecked()
     {
@@ -128,36 +142,28 @@ public sealed class CaseTaskTemplateTests
         var retired = await NewTemplateAsync(admin, "opened", 1, "normal");
         var closing = await NewTemplateAsync(admin, "closed", null, "low");
         await RetireAsync(admin, retired.Id);
-        try
-        {
-            var caseId = await TestData.CreateCaseAsync();
-            await SetOpenedAsync(caseId, 1);
-            await using var host = HostFor(await SignInAsync(director));
-            var assign = host.GetDataPortal<AssignCaseWorkerCommand>();
+        var caseId = await TestData.CreateCaseAsync();
+        await SetOpenedAsync(caseId, 1);
+        await using var host = HostFor(await SignInAsync(director));
+        var assign = host.GetDataPortal<AssignCaseWorkerCommand>();
 
-            await assign.PortalExecuteAsync(caseId, reader, CaseAccess.Read, false);
-            Assert.IsEmpty(await TasksAsync(caseId, template.Id), "A read-only assignment isn't the case worker.");
+        await assign.PortalExecuteAsync(caseId, reader, CaseAccess.Read, false);
+        Assert.IsEmpty(await TasksAsync(caseId, template.Id), "A read-only assignment isn't the case worker.");
 
-            await assign.PortalExecuteAsync(caseId, first, CaseAccess.Edit, false);
-            var task = (await TasksAsync(caseId, template.Id)).Single();
-            var (opened, _) = await DatesAsync(caseId);
-            Assert.AreEqual(template.Name, task.Title);
-            Assert.AreEqual("Synthetic instructions.", task.Notes);
-            Assert.AreEqual(first, task.Owner, "The lead contact gets it.");
-            Assert.AreEqual(opened.AddDays(3), task.DueOn, "Due counting from the day the case opened.");
-            Assert.AreEqual("high", task.Priority);
-            Assert.IsEmpty(await TasksAsync(caseId, retired.Id), "A retired template makes nothing.");
-            Assert.IsEmpty(await TasksAsync(caseId, closing.Id), "Closing tasks wait for the case to close.");
+        await assign.PortalExecuteAsync(caseId, first, CaseAccess.Edit, false);
+        var task = (await TasksAsync(caseId, template.Id)).Single();
+        var (opened, _) = await DatesAsync(caseId);
+        Assert.AreEqual(template.Name, task.Title);
+        Assert.AreEqual("Synthetic instructions.", task.Notes);
+        Assert.AreEqual(first, task.Owner, "The lead contact gets it.");
+        Assert.AreEqual(opened.AddDays(3), task.DueOn, "Due counting from the day the case opened.");
+        Assert.AreEqual("high", task.Priority);
+        Assert.IsEmpty(await TasksAsync(caseId, retired.Id), "A retired template makes nothing.");
+        Assert.IsEmpty(await TasksAsync(caseId, closing.Id), "Closing tasks wait for the case to close.");
 
-            // A later lead, or the case's second case worker, gets no second set.
-            await assign.PortalExecuteAsync(caseId, second, CaseAccess.Edit, true);
-            Assert.HasCount(1, await TasksAsync(caseId, template.Id));
-        }
-        finally
-        {
-            await RetireAsync(admin, template.Id);
-            await RetireAsync(admin, closing.Id);
-        }
+        // A later lead, or the case's second case worker, gets no second set.
+        await assign.PortalExecuteAsync(caseId, second, CaseAccess.Edit, true);
+        Assert.HasCount(1, await TasksAsync(caseId, template.Id));
     }
 
     [TestMethod]
@@ -168,27 +174,19 @@ public sealed class CaseTaskTemplateTests
         var worker = await TestData.CreateUserAsync("case_worker");
         var dated = await NewTemplateAsync(admin, "opened", 2, "normal");
         var undated = await NewTemplateAsync(admin, "opened", null, "normal");
-        try
-        {
-            var caseId = await TestData.CreateCaseAsync();
-            await SetOpenedAsync(caseId, 30);
-            await using var host = HostFor(await SignInAsync(director));
-            var assignmentId = (await host.GetDataPortal<AssignCaseWorkerCommand>()
-                .PortalExecuteAsync(caseId, worker, CaseAccess.Read, false)).AssignmentId;
-            Assert.IsEmpty(await TasksAsync(caseId, dated.Id));
+        var caseId = await TestData.CreateCaseAsync();
+        await SetOpenedAsync(caseId, 30);
+        await using var host = HostFor(await SignInAsync(director));
+        var assignmentId = (await host.GetDataPortal<AssignCaseWorkerCommand>()
+            .PortalExecuteAsync(caseId, worker, CaseAccess.Read, false)).AssignmentId;
+        Assert.IsEmpty(await TasksAsync(caseId, dated.Id));
 
-            await host.GetDataPortal<SetAssignmentAccessCommand>().PortalExecuteAsync(caseId, assignmentId, CaseAccess.Edit);
-            var (_, today) = await DatesAsync(caseId);
-            var task = (await TasksAsync(caseId, dated.Id)).Single();
-            Assert.AreEqual(worker, task.Owner);
-            Assert.AreEqual(today, task.DueOn, "Never due before the day it is made.");
-            Assert.IsNull((await TasksAsync(caseId, undated.Id)).Single().DueOn, "No due date stays none.");
-        }
-        finally
-        {
-            await RetireAsync(admin, dated.Id);
-            await RetireAsync(admin, undated.Id);
-        }
+        await host.GetDataPortal<SetAssignmentAccessCommand>().PortalExecuteAsync(caseId, assignmentId, CaseAccess.Edit);
+        var (_, today) = await DatesAsync(caseId);
+        var task = (await TasksAsync(caseId, dated.Id)).Single();
+        Assert.AreEqual(worker, task.Owner);
+        Assert.AreEqual(today, task.DueOn, "Never due before the day it is made.");
+        Assert.IsNull((await TasksAsync(caseId, undated.Id)).Single().DueOn, "No due date stays none.");
     }
 
     [TestMethod]
@@ -201,31 +199,22 @@ public sealed class CaseTaskTemplateTests
         var caseId = await TestData.CreateCaseAsync();
         await TestData.AssignAsync(caseId, lead, "edit", lead: true);
         await SetApprovalAsync(false);
-        try
-        {
-            await using var host = HostFor(await SignInAsync(lead));
-            var close = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(caseId);
-            close.Reason = "Located safe.";
-            close = await close.SaveAsync();
-            Assert.IsTrue(close.Closed);
-            var (_, today) = await DatesAsync(caseId);
-            var closed = (await TasksAsync(caseId, closing.Id)).Single();
-            Assert.AreEqual(lead, closed.Owner);
-            Assert.AreEqual(today.AddDays(7), closed.DueOn);
-            Assert.AreEqual("low", closed.Priority);
-            Assert.IsEmpty(await TasksAsync(caseId, reopening.Id));
+        await using var host = HostFor(await SignInAsync(lead));
+        var close = await host.GetDataPortal<CaseClosureEdit>().PortalCreateAsync(caseId);
+        close.Reason = "Located safe.";
+        close = await close.SaveAsync();
+        Assert.IsTrue(close.Closed);
+        var (_, today) = await DatesAsync(caseId);
+        var closed = (await TasksAsync(caseId, closing.Id)).Single();
+        Assert.AreEqual(lead, closed.Owner);
+        Assert.AreEqual(today.AddDays(7), closed.DueOn);
+        Assert.AreEqual("low", closed.Priority);
+        Assert.IsEmpty(await TasksAsync(caseId, reopening.Id));
 
-            await host.GetDataPortal<ReopenCaseCommand>().PortalExecuteAsync(caseId, "New sighting reported.");
-            var reopened = (await TasksAsync(caseId, reopening.Id)).Single();
-            Assert.AreEqual(lead, reopened.Owner);
-            Assert.AreEqual(today, reopened.DueOn);
-            Assert.HasCount(1, await TasksAsync(caseId, closing.Id));
-        }
-        finally
-        {
-            await SetApprovalAsync(true);
-            await RetireAsync(admin, closing.Id);
-            await RetireAsync(admin, reopening.Id);
-        }
+        await host.GetDataPortal<ReopenCaseCommand>().PortalExecuteAsync(caseId, "New sighting reported.");
+        var reopened = (await TasksAsync(caseId, reopening.Id)).Single();
+        Assert.AreEqual(lead, reopened.Owner);
+        Assert.AreEqual(today, reopened.DueOn);
+        Assert.HasCount(1, await TasksAsync(caseId, closing.Id));
     }
 }

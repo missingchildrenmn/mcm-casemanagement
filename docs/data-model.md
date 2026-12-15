@@ -611,7 +611,8 @@ with `task.template_id` naming the template. Closing and reopening tasks go to t
 (the user making the change when there is none), due counting from that day. Nobody is assigned
 when a case opens, so opening tasks are made when the case gets its first edit assignment (which
 is always the lead, CASE-26, whether assigned with edit access or given it later), for that case
-worker, due counting from the day the case opened but never before today; a
+worker, due counting from the day the case opened but never before today (an edit assignment made
+while the case is closed counts as the first, so that case gets none); a
 case gets each template's opening task once. The list starts with "48-hour check-in" (high
 priority, due 2 days after opening), which the Administrator can change or retire.
 
