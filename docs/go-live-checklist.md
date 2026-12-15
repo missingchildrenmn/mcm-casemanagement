@@ -20,6 +20,10 @@ storage.
 - [ ] **Retention.** Until MCM adopts a retention policy, records are kept indefinitely; backups
   are kept for 90 days (REL-4, RET-6). The privacy notice or policy MCM gives clients says so.
 - [ ] **Product name** confirmed (plan.md section 8).
+- [ ] **Malware scanning** on or off (DOC-5): it is off by default, because the scanner needs
+  about 2 GB of memory (roughly 80 USD a month on Azure; on a Docker Compose host, a larger
+  machine). Off, programs and scripts are still refused, and every file is marked "not checked
+  for malware".
 
 ## Accounts and secrets
 
@@ -44,9 +48,9 @@ storage.
 - [ ] A **new, empty database**: nothing copied from the demo, the pilot or any test system.
 - [ ] HTTPS with a valid certificate on MCM's own domain; certificate renewal notices go to a
   shared MCM mailbox.
-- [ ] `/healthz` and `/readyz` answer, and the malware scanner shows as ready
-  ([malware-scanning.md](../deploy/runbooks/malware-scanning.md)): an upload of the EICAR test
-  file is refused.
+- [ ] `/healthz` and `/readyz` answer. If malware scanning is on, the scanner is ready and an
+  upload of the EICAR test file is refused
+  ([malware-scanning.md](../deploy/runbooks/malware-scanning.md)).
 - [ ] Reminder emails arrive, and contain no client details ([mail.md](../deploy/runbooks/mail.md)).
 - [ ] Network: only the reverse proxy or ingress reaches the app, only the app reaches the
   database, and the app reaches out only to the sign-in providers, mail and backup storage

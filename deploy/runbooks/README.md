@@ -12,7 +12,7 @@ runs:
   Apple, the settings, and rotating their secrets.
 - [Reminder emails](mail.md): sending from MCM's Microsoft 365 (OAuth) or another provider, and
   what to check when emails don't arrive.
-- [Malware scanning](malware-scanning.md): the ClamAV scanner every upload goes through, what
+- [Malware scanning](malware-scanning.md): the optional ClamAV scanner (off by default), how to turn it on, what
   users see when it is down, and how to check it.
 - [Respond to a suspected breach](breach-response.md): who does what, containing a lost
   device, a misused account, a leaked secret or a compromised host, the audit reports that show

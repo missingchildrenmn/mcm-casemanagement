@@ -1,5 +1,6 @@
-# MCM Case Manager on Azure Container Apps: the app and its malware scanner (DOC-5) as one
-# container app. Runbook: deploy/runbooks/azure.md ("Create the app").
+# MCM Case Manager on Azure Container Apps. Runbook: deploy/runbooks/azure.md ("Create the app").
+# The malware scanner (DOC-5) is optional and off: to turn it on, remove the "# " from the lines
+# marked SCANNER below (deploy/runbooks/malware-scanning.md). It adds about 80 USD a month.
 #
 # Used once, to create the app, with every ${...} filled in from shell variables, so the
 # secrets never touch a disk:
@@ -12,14 +13,19 @@ location: ${LOC}
 properties:
   managedEnvironmentId: ${ENV_ID}
   configuration:
-    # One revision at a time; upgrades stop the old one first (the runbook's "Upgrade"), as
-    # migrations run at startup and the old and new versions must never run side by side.
-    activeRevisionsMode: Single
+    # Multiple, not Single: in Single mode Azure starts the old revision again while it brings
+    # up a new one, even after it was deactivated. Migrations run at startup, so the old and new
+    # versions must never run side by side: the runbook's "Upgrade" deactivates the old revision
+    # first, and in Multiple mode it stays off. All traffic goes to the newest revision.
+    activeRevisionsMode: Multiple
     ingress:
       external: true
       targetPort: 8080
       transport: auto
       allowInsecure: false
+      traffic:
+        - latestRevision: true
+          weight: 100
     registries:
       # A user-assigned identity given AcrPull before the app exists, so the first revision can pull.
       - server: ${ACR}.azurecr.io
@@ -56,8 +62,8 @@ properties:
     containers:
       - name: app
         image: ${ACR}.azurecr.io/mcm-casemanager:${VERSION}
-        # Containers of one app share these limits; this pair and the scanner's add up to
-        # 1.5 vCPU / 3 GiB, one of the Consumption plan's allowed totals.
+        # With the scanner, the two containers' limits add up to 1.5 vCPU / 3 GiB, one of the
+        # Consumption plan's allowed totals. (clamd doesn't start in 1.5 GiB: tested.)
         resources:
           cpu: 0.5
           memory: 1Gi
@@ -68,9 +74,9 @@ properties:
             secretRef: conn-app
           - name: ConnectionStrings__Migrations
             secretRef: conn-owner
-          # The scanner runs in this app, next to the app (containers of one app share localhost).
-          - name: Malware__Host
-            value: localhost
+          # SCANNER: it runs in this app, next to the app (containers of one app share localhost).
+          # - name: Malware__Host
+          #   value: localhost
           # Sign-in providers (deploy/runbooks/sign-in-providers.md).
           - name: Authentication__Microsoft__ClientId
             secretRef: microsoft-client-id
@@ -119,27 +125,27 @@ properties:
               port: 8080
             periodSeconds: 10
             timeoutSeconds: 3
-      - name: clamav
-        image: clamav/clamav:1.5
-        resources:
-          cpu: 1.0
-          memory: 2Gi
-        # Same settings as deploy/compose-prod: limits just above the 100 MB upload limit;
-        # anything clamd can't check completely is refused as unchecked; one signature set in
-        # memory during a reload; new signatures once a day (the only outbound traffic).
-        env:
-          - name: CLAMD_CONF_StreamMaxLength
-            value: 105M
-          - name: CLAMD_CONF_MaxFileSize
-            value: 105M
-          - name: CLAMD_CONF_MaxScanSize
-            value: 400M
-          - name: CLAMD_CONF_AlertExceedsMax
-            value: "yes"
-          - name: CLAMD_CONF_ConcurrentDatabaseReload
-            value: "no"
-          - name: FRESHCLAM_CHECKS
-            value: "1"
+      # SCANNER: same settings as deploy/compose-prod: limits just above the 100 MB upload limit;
+      # anything clamd can't check completely is refused as unchecked; one signature set in
+      # memory during a reload; new signatures once a day (the only outbound traffic).
+      # - name: clamav
+      #   image: clamav/clamav:1.5
+      #   resources:
+      #     cpu: 1.0
+      #     memory: 2Gi
+      #   env:
+      #     - name: CLAMD_CONF_StreamMaxLength
+      #       value: 105M
+      #     - name: CLAMD_CONF_MaxFileSize
+      #       value: 105M
+      #     - name: CLAMD_CONF_MaxScanSize
+      #       value: 400M
+      #     - name: CLAMD_CONF_AlertExceedsMax
+      #       value: "yes"
+      #     - name: CLAMD_CONF_ConcurrentDatabaseReload
+      #       value: "no"
+      #     - name: FRESHCLAM_CHECKS
+      #       value: "1"
 identity:
   type: UserAssigned
   userAssignedIdentities:

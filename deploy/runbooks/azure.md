@@ -3,10 +3,12 @@
 For a volunteer who has never seen the system. Requirements covered: MNT-3, MNT-4, REL-1,
 REL-2, REL-4, SEC-3, SEC-4.
 
-> **Status:** written from the synthetic-data demo that runs on Azure (December 2026). The
-> malware scanner, the custom domain, the upgrade steps and long-term backups below haven't
-> been through a full run yet; the first deployment that follows this page end to end is the
-> MNT-4 test. Note anything that didn't match and fix this page.
+> **Status:** run end to end on 15 December 2026 (the MNT-4 test, in a throwaway resource group
+> with synthetic data): deploy, first Administrator, upgrade, test a restore, point-in-time
+> restore, rotate the database passwords, the backup vault with a first backup, and turning
+> the malware scanner off and on. Not run: the custom domain (step 6), sign-in providers and
+> mail (none were set up), and a restore from the vault. Note anything that doesn't match and
+> fix this page.
 
 What runs:
 
@@ -15,7 +17,7 @@ What runs:
 | Azure Database for PostgreSQL flexible server (PostgreSQL 18) | The database: every record, file and setting. Azure backs it up, with a copy in a second region (point-in-time restore, 35 days). |
 | Azure Backup vault | Keeps weekly database backups for 90 days (REL-4). |
 | Container registry | Holds the app's container image. |
-| Container Apps environment and the container app `mcm` | Runs the app (one replica, always on) and, next to it in the same app, the ClamAV malware scanner. Azure gives it HTTPS and a certificate. |
+| Container Apps environment and the container app `mcm` | Runs the app (one replica, always on). Azure gives it HTTPS and a certificate. The ClamAV malware scanner can run next to it in the same app; it is optional and off ([malware scanning](malware-scanning.md)). |
 
 Everything the app keeps is in the database, so the database's backups are the system's
 backups. MCM owns the Azure subscription (MNT-6).
@@ -59,6 +61,7 @@ PG=mcm-pg-<something>     # database server name (unique across Azure)
 ACR=mcmacr<something>     # registry name (unique across Azure, letters and digits only)
 ENV=mcm-env               # Container Apps environment
 APP=mcm                   # container app
+VAULT=mcm-vault           # backup vault (step 8)
 DOMAIN=cases.example.org  # the app's address
 ```
 
@@ -74,7 +77,7 @@ read -rs PG_ADMIN_PASSWORD
 az postgres flexible-server create -g $RG -n $PG -l $LOC \
   --version 18 --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
   --admin-user mcmadmin --admin-password "$PG_ADMIN_PASSWORD" \
-  --backup-retention 35 --geo-redundant-backup Enabled --public-access None
+  --backup-retention 35 --geo-redundant-backup Enabled --public-access Enabled
 
 # The two extensions the first migration creates.
 az postgres flexible-server parameter set -g $RG -s $PG -n azure.extensions --value PG_TRGM,UNACCENT
@@ -93,7 +96,7 @@ cost). Note the decision in the go-live checklist.
 TLS required and strong passwords:
 
 ```sh
-az postgres flexible-server firewall-rule create -g $RG -n $PG -r allow-azure \
+az postgres flexible-server firewall-rule create -g $RG -s $PG -n allow-azure \
   --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
 ```
 
@@ -106,7 +109,7 @@ For the bootstrap below, also allow Cloud Shell's address for a few minutes:
 
 ```sh
 MYIP=$(curl -s https://api.ipify.org)
-az postgres flexible-server firewall-rule create -g $RG -n $PG -r bootstrap \
+az postgres flexible-server firewall-rule create -g $RG -s $PG -n bootstrap \
   --start-ip-address $MYIP --end-ip-address $MYIP
 ```
 
@@ -121,7 +124,7 @@ read -rs APP_PASSWORD
 PGPASSWORD="$PG_ADMIN_PASSWORD" psql "host=$PG.postgres.database.azure.com dbname=postgres user=mcmadmin sslmode=require" \
   -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" -v environment=production \
   -f deploy/db/bootstrap-managed.sql
-az postgres flexible-server firewall-rule delete -g $RG -n $PG -r bootstrap --yes
+az postgres flexible-server firewall-rule delete -g $RG -s $PG -n bootstrap --yes
 ```
 
 `environment` is `production` only for the real system; anything else (`pilot`, `test`) shows
@@ -178,8 +181,7 @@ az containerapp create -g $RG -n $APP --yaml <(envsubst < deploy/azure/container
 ```sh
 FQDN=$(az containerapp show -g $RG -n $APP --query properties.configuration.ingress.fqdn -o tsv)
 curl -s https://$FQDN/healthz          # Healthy
-curl -s https://$FQDN/readyz           # Healthy once the scanner has its signatures (a few minutes)
-az containerapp logs show -g $RG -n $APP --container clamav --tail 20   # "socket found, clamd started"
+curl -s https://$FQDN/readyz           # Healthy
 ```
 
 The app applies the database migrations when it starts. **Don't sign in on this address**:
@@ -204,9 +206,10 @@ az containerapp exec -g $RG -n $APP --container app \
   --command "dotnet Mcm.CaseManager.dll first-administrator-code Your Name"
 ```
 
-(The rest of the line is the name; no quotes needed.) Sign in at `https://$DOMAIN/` and enter
+(The rest of the line is the name; no quotes needed. A "Cannot load library libgssapi_krb5"
+line before the code is harmless.) Sign in at `https://$DOMAIN/` and enter
 the code it printed: it works once, for one day, and only while there is no Administrator.
-Then check the malware scanner as [malware scanning](malware-scanning.md) says (on a test
+If malware scanning is on, check it as [malware scanning](malware-scanning.md) says (on a test
 deployment, never production).
 
 ### 8. Backups for 90 days (REL-4)
@@ -214,22 +217,60 @@ deployment, never production).
 The server keeps 35 days of point-in-time restore by itself, with at most a few minutes of
 changes at risk (REL-1). For 90 days, add an Azure Backup vault with long-term retention:
 
-1. Portal: **Backup vaults** > Create, in `$RG`, with **geo-redundant** storage.
-2. In the vault: **Backup** > datasource type *Azure Database for PostgreSQL flexible servers*,
-   pick `$PG`, and a policy: **weekly, retained 90 days** (or 12 weeks, if the portal only
-   offers weeks). Not longer: backups older than the
-   retention period must be gone (REL-4), so records destroyed under a retention policy don't
-   live on in them.
-3. Give the vault's identity the roles the portal asks for on the server (*PostgreSQL Flexible
-   Server Long Term Retention Backup*) and Reader on the resource group, then finish.
+weekly backups kept **90 days**, not longer: backups older than the retention period must be
+gone (REL-4), so records destroyed under a retention policy don't live on in them.
 
-Check the first backup appears under the vault's **Backup instances** the next week.
+```sh
+az extension add --name dataprotection --upgrade
+# Azure requires "always-on" soft delete: a backup that is deleted (not one that expires) is
+# kept 14 more days, and the vault can't be deleted until those days have passed.
+az dataprotection backup-vault create -g $RG --vault-name $VAULT -l $LOC --type SystemAssigned \
+  --storage-settings datastore-type="VaultStore" type="GeoRedundant" \
+  --soft-delete-state AlwaysOn --retention-duration-in-days 14
+az dataprotection backup-policy get-default-policy-template \
+  --datasource-type AzureDatabaseForPostgreSQLFlexibleServer > policy.json
+sed -i 's/"P3M"/"P90D"/' policy.json      # the template keeps 3 months; REL-4 says 90 days
+az dataprotection backup-policy create -g $RG --vault-name $VAULT -n weekly-90-days --policy policy.json
+
+# The vault reads the server with its own identity.
+VAULT_PRINCIPAL=$(az dataprotection backup-vault show -g $RG --vault-name $VAULT --query identity.principalId -o tsv)
+PG_ID=$(az postgres flexible-server show -g $RG -n $PG --query id -o tsv)
+az role assignment create --assignee-object-id $VAULT_PRINCIPAL --assignee-principal-type ServicePrincipal \
+  --role "PostgreSQL Flexible Server Long Term Retention Backup Role" --scope $PG_ID
+az role assignment create --assignee-object-id $VAULT_PRINCIPAL --assignee-principal-type ServicePrincipal \
+  --role Reader --scope $(az group show -n $RG --query id -o tsv)
+```
+
+Wait a minute for the roles to apply, then protect the server and take a first backup:
+
+```sh
+POLICY_ID=$(az dataprotection backup-policy show -g $RG --vault-name $VAULT -n weekly-90-days --query id -o tsv)
+az dataprotection backup-instance initialize --datasource-type AzureDatabaseForPostgreSQLFlexibleServer \
+  -l $LOC --policy-id $POLICY_ID --datasource-id $PG_ID > instance.json
+az dataprotection backup-instance validate-for-backup -g $RG --vault-name $VAULT --backup-instance instance.json
+az dataprotection backup-instance create -g $RG --vault-name $VAULT --backup-instance instance.json
+BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT --query "[0].name" -o tsv)
+# A few minutes later, when the status is ProtectionConfigured:
+az dataprotection backup-instance show -g $RG --vault-name $VAULT -n $BI --query properties.protectionStatus.status -o tsv
+az dataprotection backup-instance adhoc-backup -g $RG --vault-name $VAULT -n $BI --rule-name BackupWeekly
+az dataprotection job list -g $RG --vault-name $VAULT -o table      # "Completed" after about 10 minutes
+rm policy.json instance.json
+```
 
 ## Upgrade
 
 Migrations run when the app starts, so the old and the new version must never run side by
 side. Stop the old revision first, then start the new one (users lose their open pages for a
-few minutes: upgrade outside working hours):
+few minutes: upgrade outside working hours). The app runs in **multiple-revision mode** for
+this: in single-revision mode Azure starts a deactivated revision again while it brings up the
+new one. An app made before December 2026 may still be in single mode; switch it once:
+
+```sh
+az containerapp revision set-mode -g $RG -n $APP --mode multiple
+az containerapp ingress traffic set -g $RG -n $APP --revision-weight latest=100
+```
+
+Then, for every upgrade:
 
 ```sh
 VERSION=<new version tag>
@@ -246,16 +287,25 @@ help instead. Otherwise:
 
 ```sh
 az containerapp update -g $RG -n $APP --container-name app --image $ACR.azurecr.io/mcm-casemanager:$VERSION
-az containerapp revision list -g $RG -n $APP -o table        # the new one active and healthy
+az containerapp revision list -g $RG -n $APP --all -o table  # only the new one Active, with 100 traffic
 curl -s https://$DOMAIN/readyz
 ```
+
+If the list shows the old revision active again, deactivate it at once and check the mode
+(`az containerapp show -g $RG -n $APP --query properties.configuration.activeRevisionsMode`
+must say `Multiple`).
 
 ## Check the backups
 
 - Portal > the server > **Backup and restore**: the earliest restore point should be about 35
   days ago, and the newest a few minutes ago.
-- Portal > the backup vault > **Backup instances** > the server: the newest weekly recovery
-  point is under a week old.
+- The newest weekly backup in the vault is under a week old:
+
+  ```sh
+  BI=$(az dataprotection backup-instance list -g $RG --vault-name $VAULT --query "[0].name" -o tsv)
+  az dataprotection recovery-point list -g $RG --vault-name $VAULT --backup-instance-name $BI \
+    --query "[].properties.recoveryPointTime" -o tsv
+  ```
 
 ## Restore
 
@@ -263,11 +313,13 @@ curl -s https://$DOMAIN/readyz
 
 Point-in-time restore always makes a **new** server; the old one stays as it was.
 
+The new server has no firewall rules of its own, so the second command adds the app's.
+
 ```sh
 NEW=$PG-r1
 az postgres flexible-server restore -g $RG -n $NEW --source-server $PG \
   --restore-time "2026-12-14T15:30:00-06:00" --geo-redundant-backup Enabled
-az postgres flexible-server firewall-rule create -g $RG -n $NEW -r allow-azure \
+az postgres flexible-server firewall-rule create -g $RG -s $NEW -n allow-azure \
   --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0     # or the private network setup
 ```
 
@@ -290,8 +342,11 @@ Then:
 2. Add the new server to the backup vault (step 8, with its role assignments): the vault
    doesn't follow the app.
 3. From now on the server is `$NEW`: use `PG=$NEW` in every later command.
-4. Keep the old server stopped (`az postgres flexible-server stop`) until the new one has run
-   for a week and its backups are checked, then delete it.
+4. Stop the old server (`az postgres flexible-server stop`). Azure starts a stopped server again
+   after 7 days: once the new one has run for a week and its backups are checked, delete the
+   old one (`az postgres flexible-server delete`). Remove it from the vault first: vault >
+   **Backup instances** > the old server > **Stop backup**, keeping the backups until they
+   expire.
 
 ### From a weekly backup (older than 35 days)
 
@@ -354,7 +409,8 @@ production: only the first command of [Restore](#to-a-moment-in-the-last-35-days
 new server) applies, not the steps after it.
 
 1. Restore to a new server: `NEW=$PG-test`, the `az postgres flexible-server restore` command.
-   Allow Cloud Shell's address on it as in step 1 (`bootstrap` rule).
+   A restored server has no firewall rules: add `allow-azure` on it (for the test app in step 3)
+   and Cloud Shell's address (`bootstrap`), both as in step 1 with `-s $NEW`.
 2. Check the data and the audit chains (with the `mcm_owner` password from the password manager):
 
    ```sh

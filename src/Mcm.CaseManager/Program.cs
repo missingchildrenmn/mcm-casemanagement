@@ -37,8 +37,9 @@ var appConnectionString = builder.Configuration.GetConnectionString("App")
     ?? throw new InvalidOperationException("ConnectionStrings:App is not set.");
 var migrationConnectionString = builder.Configuration.GetConnectionString("Migrations");
 
-// DOC-5: uploads are checked by ClamAV's clamd when "Malware:Host" is set; otherwise they are
-// stored as not scanned (a warning is logged outside development).
+// DOC-5: uploads are checked by ClamAV's clamd when "Malware:Host" is set. Scanning is optional
+// (off by default: the scanner's memory costs more than MCM may want to pay); without it uploads
+// are stored and marked not scanned. Programs and scripts are refused either way.
 var malwareOptions = builder.Configuration.GetSection(MalwareScanOptions.Section).Get<MalwareScanOptions>() ?? new MalwareScanOptions();
 if (!string.IsNullOrWhiteSpace(malwareOptions.Host))
 {
@@ -123,7 +124,7 @@ if (!string.IsNullOrWhiteSpace(migrationConnectionString))
 }
 await app.Services.GetRequiredService<McmEnvironment>().InitializeAsync();
 if (string.IsNullOrWhiteSpace(malwareOptions.Host) && !app.Environment.IsDevelopment())
-    app.Logger.LogWarning("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
+    app.Logger.LogInformation("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");
 
 if (!app.Environment.IsDevelopment())
 {
