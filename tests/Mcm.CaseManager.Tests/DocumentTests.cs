@@ -79,6 +79,47 @@ public sealed class DocumentTests
     }
 
     [TestMethod]
+    public async Task AFamilysKidsIdKitPdfAndExportAreKeptAsReceived()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var inquiryId = await NewInquiryAsync(host);
+
+        // The export's shape (version, PIN token, salt, encrypted data), with synthetic values.
+        var export = Encoding.UTF8.GetBytes(
+            "<data><version>1</version><a>c3ludGhldGljLXRva2Vu</a><b>c3ludGhldGljLXNhbHQ=</b><c>c3ludGhldGljLWNpcGhlcnRleHQ=</c></data>");
+        var document = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
+        document.AttachFile(Guid.NewGuid(), "notes.txt", 10);
+        Assert.IsTrue(string.IsNullOrEmpty(document.Description));
+        var token = Guid.NewGuid();
+        document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
+        Assert.AreEqual(DocumentValues.KidsIdKitExportDescription, document.Description, "Says what it is (DOC-6).");
+        document.AttachFile(Guid.NewGuid(), "photo.jpg", 10);
+        Assert.IsTrue(string.IsNullOrEmpty(document.Description), "Choosing another file takes the text away.");
+        document.AttachFile(token, "KidsIdKitExport (1).xml", export.Length);
+        document.Source = "From the family";
+        Uploads.Register(token, intake, new MemoryStream(export), export.Length);
+        var saved = await document.SaveAsync();
+        Assert.AreEqual("application/octet-stream", saved.ContentType, "Downloaded, never shown in the browser.");
+        Assert.AreEqual(DocumentValues.KidsIdKitExportDescription, saved.Description);
+
+        var dal = new DocumentDal(TestDatabase.SessionsFor(intake), new PostgresDocumentStore(TestDatabase.SessionsFor(intake)), new NoMalwareScanner());
+        using var copy = new MemoryStream();
+        Assert.IsTrue(await dal.CopyContentToAsync(saved.Id, copy));
+        CollectionAssert.AreEqual(export, copy.ToArray());
+
+        // A typed description stays; the PDF is an ordinary PDF, shown in the browser.
+        var typed = await host.GetDataPortal<DocumentEdit>().PortalCreateAsync(RecordRef.Inquiry, inquiryId);
+        typed.Description = "Export from the father's phone";
+        typed.AttachFile(Guid.NewGuid(), "KidsIdKitExport.xml", export.Length);
+        Assert.AreEqual("Export from the father's phone", typed.Description);
+        var pdf = await UploadAsync(host, intake, RecordRef.Inquiry, inquiryId, "Sample-Child.pdf", Encoding.ASCII.GetBytes("%PDF-1.7 synthetic"));
+        Assert.IsTrue(DocumentValues.IsShownInline(pdf.ContentType));
+        Assert.IsFalse(DocumentValues.IsKidsIdKitExport("export.xml"));
+        Assert.IsFalse(DocumentValues.IsKidsIdKitExport("KidsIdKitExport.pdf"));
+    }
+
+    [TestMethod]
     public async Task ProgramsAndOversizedFilesAreRefused()
     {
         var intake = await TestData.CreateUserAsync("intake");
