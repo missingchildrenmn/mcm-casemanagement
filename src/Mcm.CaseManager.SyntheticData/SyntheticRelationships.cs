@@ -42,8 +42,9 @@ internal static class SyntheticRelationships
                 continue;
             count += await Add(parent, subject, "parent", i % 3 == 0 ? "Synthetic: lives with the child most of the week." : null);
             // Every third subject is the sibling of the next case's subject.
-            if (i % 3 == 1 && i + 1 < pairs.Count && pairs[i + 1].Subject != subject)
-                count += await Add(subject, pairs[i + 1].Subject, "sibling", "Synthetic: half-siblings; they share the same mother.");
+            if (i % 3 == 1 && i + 1 < pairs.Count && pairs[i + 1].Subject != subject && pairs[i + 1].Subject != parent
+                && pairs[i + 1].Parent != subject)
+                count += await Add(subject, pairs[i + 1].Subject, "sibling", "Synthetic: half-siblings, raised in different homes.");
             if (i % 4 == 2 && others.Count > 0)
                 count += await Add(subject, others[random.Int(0, others.Count - 1)], "friend", "Synthetic: classmate the family mentioned.");
         }

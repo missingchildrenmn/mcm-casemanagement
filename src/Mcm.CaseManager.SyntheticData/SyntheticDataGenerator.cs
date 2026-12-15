@@ -18,7 +18,8 @@ public sealed class SyntheticDataGenerator(NpgsqlDataSource dataSource)
         int Relationships = 0, int DoNotDisclose = 0, int TimeEntries = 0, int Peps = 0)
     {
         /// <summary>Whether the run added nothing (every part was already there).</summary>
-        public bool AddedNothing => Users == 0 && People == 0 && Inquiries == 0 && Tasks == 0 && Tags == 0 && TeamMembers == 0
+        public bool AddedNothing => Users == 0 && Cases == 0 && Assignments == 0 && People == 0 && Inquiries == 0 && Activities == 0
+            && Tasks == 0 && Files == 0 && Tags == 0 && TeamMembers == 0
             && Trainings == 0 && Screenings == 0 && References == 0 && Incidents == 0 && Milestones == 0 && Participants == 0
             && CaseTags == 0 && Professionals == 0 && CaseActivities == 0 && Referrals == 0 && Relationships == 0
             && DoNotDisclose == 0 && TimeEntries == 0 && Peps == 0;

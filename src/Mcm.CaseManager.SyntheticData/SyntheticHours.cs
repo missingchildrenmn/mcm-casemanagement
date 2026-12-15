@@ -55,9 +55,11 @@ internal static class SyntheticHours
             if ((user ?? director) is not { } enteredBy)
                 continue;
             var cases = assigned[person].ToList();
+            // Case work only for members with a case of their own.
+            var choices = (cases.Count > 0 ? types : types.Where(t => t.Id != caseWork)).ToArray();
             for (var i = random.Int(4, 9); i > 0; i--)
             {
-                var type = random.ArrayElement(types.ToArray());
+                var type = random.ArrayElement(choices);
                 var onCase = type.Id == caseWork && cases.Count > 0;
                 count += await Insert(person, today.AddDays(-random.Int(1, 330)), null, random.Int(1, 12) / 2m, type.Id,
                     onCase ? cases[random.Int(0, cases.Count - 1)] : null, random.Bool(0.5f) ? random.ArrayElement(Notes) : null, enteredBy);

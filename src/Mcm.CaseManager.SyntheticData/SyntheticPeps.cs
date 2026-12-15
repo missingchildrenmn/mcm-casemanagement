@@ -40,7 +40,8 @@ internal static class SyntheticPeps
         // designation. (Synthetic people can repeat across cases when there are few of them.)
         var onCase = (await connection.QueryAsync<Guid>(new CommandDefinition(
             "SELECT DISTINCT case_id FROM mcm.case_participant WHERE person_id = @pep", new { pep }, tx, cancellationToken: ct))).ToHashSet();
-        var turnUp = cases.Skip(2).FirstOrDefault(c => !onCase.Contains(c.CaseId));
+        var later = cases.Skip(2).Where(c => !onCase.Contains(c.CaseId)).ToList();
+        var turnUp = later.FirstOrDefault(c => c.Opened > first.Opened.AddDays(9)) ?? later.FirstOrDefault();
         var closed = cases.FirstOrDefault(c => c.CaseId != first.CaseId && c.Subject != pep);
         if (first.Lead is { } lead)
         {
