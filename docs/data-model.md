@@ -1129,13 +1129,20 @@ Destruction (RET-3, AUD-7; migration `0047_reduce_cases.sql`): `audit.purge_dest
 by `mcm_audit` and callable only by `mcm_owner`'s procedures, runs at the end of a destruction
 transaction (one that inserted an `mcm.destruction` row). It first verifies both chains and refuses
 if either is broken, so a purge never hides tampering. Every entry of every row deleted in the
-transaction keeps its table, row id, operation, time, user and request, with its old and new values
-replaced by `{"destroyed": true}`; a field a kept row had cleared in the transaction (a time
-entry's note, a link to the destroyed case) is replaced by "(destroyed)" throughout that row's
-history; and a case lookup by name that found a destroyed case keeps only that it happened. The
-hashes of both chains are then recomputed from the first entry changed, so `audit.verify_chain`
-still passes. `mcm.destruction` records what kind of record was destroyed, how many, when and by
-whom, with no id or content.
+transaction, and of rows deleted earlier that named one of them (a participant taken off the case,
+an old phone number of a destroyed person), keeps its table, row id, operation, time, user and
+request, with its old and new values replaced by `{"destroyed": true}`; a field a kept row had
+cleared in the transaction (a time entry's note, a link to the destroyed case) is replaced by
+"(destroyed)" throughout that row's history; and a search or case lookup that found a destroyed
+record keeps only that it happened, not what was typed. The hashes of both chains are then
+recomputed from the first entry changed, so `audit.verify_chain` still passes. `mcm.destruction`
+records what kind of record was destroyed, how many, when and by whom, with no id or content.
+
+The one exception to "the application can't change the audit schema": the application login may
+call `mcm.reduce_cases`, a `SECURITY DEFINER` procedure owned by `mcm_owner`, which checks that
+the caller is a Director, that each case is closed, past its period and not held, records the
+destruction and only then calls `audit.purge_destroyed()`. The application has no other route to
+`audit.purge_destroyed()` and no rights on the audit tables themselves.
 
 ### Reminder emails
 

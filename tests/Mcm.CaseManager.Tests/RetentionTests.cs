@@ -238,6 +238,9 @@ public sealed class RetentionTests
                 INSERT INTO mcm.case_participant (case_id, person_id, role) VALUES (@reduce, @only, 'subject'), (@reduce, @shared, 'relative'), (@kept, @shared, 'relative');
                 INSERT INTO mcm.person_alias (person_id, name) VALUES (@only, 'Wrenny');
                 INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@only, 'phone', '555-0100');
+                -- An old number, deleted long before: its history goes with the person too.
+                WITH o AS (INSERT INTO mcm.contact_method (person_id, kind, value) VALUES (@only, 'phone', '555-0177') RETURNING id)
+                DELETE FROM mcm.contact_method WHERE id IN (SELECT id FROM o);
                 INSERT INTO mcm.activity (case_id, type_id, occurred_at, narrative)
                 SELECT @reduce, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
                        now() - interval '25 years 2 months', 'Synthetic narrative that must be destroyed.';
@@ -272,8 +275,9 @@ public sealed class RetentionTests
         // A case lookup by name that found it (CASE-27).
         await using (var app = await TestDatabase.OpenAsync(TestDatabase.AppConnectionString))
             await app.ExecuteAsync("""
-                SELECT audit.write_access(@director, NULL, NULL, 'case-lookup', 'case', ARRAY[@reduce]::uuid[], NULL, 'by hand: name "Wren Halloway", number ""')
-                """, new { director, reduce });
+                SELECT audit.write_access(@director, NULL, NULL, 'case-lookup', 'case', ARRAY[@reduce]::uuid[], NULL, 'by hand: name "Wren Halloway", number ""');
+                SELECT audit.write_access(@director, NULL, NULL, 'search', 'person', ARRAY[@only]::uuid[], NULL, 'people: "Wrenny Halloway"');
+                """, new { director, reduce, only });
 
         var year = DateTime.Today.Year - 25;
         await using var host = HostFor(await SignInAsync(director));
@@ -297,6 +301,18 @@ public sealed class RetentionTests
         Assert.AreEqual(1, row.FilesKept, "RET-5: the shared file stays, and the review says so.");
         _ = await host.GetDataPortal<LegalHoldCommand>().PortalExecuteAsync(row.LegalHoldId!.Value, "Settled.", true);
 
+        // RET-4: a hold on the inquiry that goes with the case holds the case too.
+        await ExecAsync("""
+            INSERT INTO mcm.legal_hold (record_kind, record_id, reason, placed_by) VALUES ('inquiry', @inquiry, 'Synthetic: subpoena.', @director)
+            """, new { inquiry, director });
+        row = (await host.GetDataPortal<RetentionReview>().PortalFetchAsync()).Due.Single(d => d.RecordId == reduce);
+        Assert.IsNotNull(row.AutomaticHold);
+        Assert.IsFalse(row.CanReduce);
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await command.PortalExecuteAsync(new[] { reduce }), "RET-4: its inquiry is held.");
+        await ExecAsync("""
+            UPDATE mcm.legal_hold SET released_at = now(), released_by = @director, release_reason = 'Done.' WHERE record_id = @inquiry
+            """, new { inquiry, director });
+
         var result = await command.PortalExecuteAsync(new[] { reduce });
         Assert.AreEqual(1, result.Reduced);
 
@@ -318,6 +334,7 @@ public sealed class RetentionTests
             SELECT EXISTS (SELECT 1 FROM audit.change_log
                             WHERE old_values::text LIKE '%Synthetic narrative%' OR new_values::text LIKE '%Synthetic narrative%'
                                OR old_values::text LIKE '%Halloway%' OR new_values::text LIKE '%Halloway%'
+                               OR old_values::text LIKE '%555-0177%' OR new_values::text LIKE '%555-0177%'
                                OR old_values::text LIKE '%Synthetic call details%' OR new_values::text LIKE '%Synthetic call details%'
                                OR old_values::text LIKE '%about the family%' OR new_values::text LIKE '%about the family%')
             """, new { }));

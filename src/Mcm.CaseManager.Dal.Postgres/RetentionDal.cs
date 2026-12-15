@@ -111,18 +111,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
                    r.automatic_hold AS "AutomaticHold", r.legal_hold_id AS "LegalHoldId", r.legal_hold_reason AS "LegalHoldReason",
                    {string.Format(VisibleSql, "r.record_kind", "r.record_id")} AS "Visible",
                    -- RET-5: a case's files that a record not going with the case also links.
-                   CASE WHEN r.record_kind = 'case' THEN (
-                       SELECT count(DISTINCT l.document_id)::int FROM mcm.document_link l
-                        WHERE (l.case_id = r.record_id OR l.inquiry_id IN (SELECT mcm.case_inquiries(r.record_id)))
-                          AND EXISTS (SELECT 1 FROM mcm.document_link o
-                                       WHERE o.document_id = l.document_id
-                                         AND o.case_id IS DISTINCT FROM r.record_id
-                                         AND (o.inquiry_id IS NULL OR o.inquiry_id NOT IN (SELECT mcm.case_inquiries(r.record_id)))
-                                         AND (o.team_record_id IS NULL OR o.team_record_id NOT IN (
-                                                  SELECT id FROM mcm.consent WHERE case_id = r.record_id
-                                                  UNION SELECT id FROM mcm.publicity WHERE case_id = r.record_id
-                                                  UNION SELECT id FROM mcm.background_finding WHERE case_id = r.record_id))))
-                   ELSE 0 END AS "FilesKept"
+                   CASE WHEN r.record_kind = 'case' THEN mcm.case_files_kept(r.record_id) ELSE 0 END AS "FilesKept"
               FROM mcm.retention_record r
              WHERE r.is_due
              ORDER BY r.due_on, r.record_kind, r.record_id
@@ -205,10 +194,7 @@ public sealed class RetentionDal(DbSessionFactory sessions) : IRetentionDal
             reduced = await s.Connection.ExecuteScalarAsync<int>(s.Command(
                 "SELECT mcm.reduce_cases(@ids)", new { ids = caseIds.ToArray() }, ct));
         }
-        catch (Npgsql.PostgresException ex) when (ex.SqlState is Npgsql.PostgresErrorCodes.CheckViolation
-                                                       or Npgsql.PostgresErrorCodes.InsufficientPrivilege
-                                                       or Npgsql.PostgresErrorCodes.NoDataFound
-                                                       or Npgsql.PostgresErrorCodes.DataCorrupted)
+        catch (Npgsql.PostgresException ex) when (ex.SqlState is "MM001" or Npgsql.PostgresErrorCodes.CheckViolation)
         {
             throw new ChangeRefusedException(ex.MessageText);
         }

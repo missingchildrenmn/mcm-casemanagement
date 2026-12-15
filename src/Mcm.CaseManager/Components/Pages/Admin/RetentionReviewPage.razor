@@ -236,6 +236,11 @@ else
         try
         {
             review = await ReviewPortal.PortalFetchAsync();
+            // A case held, or no longer due, since it was ticked can't stay chosen.
+            var reducible = review.Due.Where(d => d.CanReduce).Select(d => d.RecordId).ToHashSet();
+            chosen.IntersectWith(reducible);
+            if (chosen.Count == 0)
+                confirmReduce = false;
         }
         catch (DataPortalException ex)
         {
