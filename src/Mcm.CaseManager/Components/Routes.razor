@@ -1,20 +1,22 @@
-﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
-            <NotAuthorized>
-                @if (context.User.Identity?.IsAuthenticated != true)
-                {
-                    <RedirectToSignIn />
-                }
-                else
-                {
-                    <AccessDeniedNotice />
-                }
-            </NotAuthorized>
-            <Authorizing>
-                <p>Loading…</p>
-            </Authorizing>
-        </AuthorizeRouteView>
+        <CascadingValue Value="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <RedirectToSignIn />
+                    }
+                    else
+                    {
+                        <AccessDeniedNotice Roles="@PageRoles.Of(routeData.PageType)" />
+                    }
+                </NotAuthorized>
+                <Authorizing>
+                    <p>Loading…</p>
+                </Authorizing>
+            </AuthorizeRouteView>
+        </CascadingValue>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

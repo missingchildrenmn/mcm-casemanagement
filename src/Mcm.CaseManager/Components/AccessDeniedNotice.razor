@@ -3,12 +3,28 @@
 @inject NavigationManager Navigation
 
 <h1>Not available</h1>
-<p>Your role doesn't include this page.</p>
+@if (PageRoles.IsAdminPage(Roles ?? []))
+{
+    <p>This is an Administrator page: only people with the Administrator role can open it, and your role doesn't include it.</p>
+    <p>If you need it, ask MCM's Administrator to give you that role, or to do this for you.</p>
+}
+else if (Roles is { Count: > 0 })
+{
+    <p>Only @PageRoles.Describe(Roles) can open this page, and your role doesn't include it.</p>
+}
+else
+{
+    <p>Your role doesn't include this page.</p>
+}
 
 @code {
     /// <summary>The page that was refused, as an app-relative path; defaults to the current one.</summary>
     [Parameter]
     public string? Path { get; set; }
+
+    /// <summary>The roles the page allows, when known, so the notice can say whose page it is.</summary>
+    [Parameter]
+    public IReadOnlyList<string>? Roles { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
