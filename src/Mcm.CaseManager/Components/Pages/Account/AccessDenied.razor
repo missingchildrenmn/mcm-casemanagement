@@ -1,11 +1,37 @@
 @page "/access-denied"
+@using Microsoft.AspNetCore.Routing
+@using Microsoft.AspNetCore.Routing.Template
+@using Microsoft.AspNetCore.Components.Endpoints
+@inject EndpointDataSource Endpoints
 
 @* Where the sign-in cookie sends a signed-in user whose role doesn't allow the page they loaded. *@
 <PageTitle>Not available · MCM Case Manager</PageTitle>
 
-<AccessDeniedNotice Path="@(ReturnUrl ?? "/")" />
+<AccessDeniedNotice Path="@(ReturnUrl ?? "/")" Roles="@roles" />
 
 @code {
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
+
+    private IReadOnlyList<string> roles = [];
+
+    protected override void OnParametersSet() => roles = RolesOfReturnUrl();
+
+    /// <summary>The roles the refused page allows, found from its route, so the notice can name them.</summary>
+    private IReadOnlyList<string> RolesOfReturnUrl()
+    {
+        var path = (ReturnUrl ?? string.Empty).Split('?', '#')[0];
+        if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal))
+            return [];
+        foreach (var endpoint in Endpoints.Endpoints.OfType<RouteEndpoint>().OrderBy(e => e.RoutePattern.Parameters.Count))
+        {
+            var raw = endpoint.RoutePattern.RawText;
+            if (raw is null || endpoint.Metadata.GetMetadata<ComponentTypeMetadata>() is not { } page)
+                continue;
+            var matcher = new TemplateMatcher(TemplateParser.Parse(raw.TrimStart('/')), new RouteValueDictionary());
+            if (matcher.TryMatch(path, new RouteValueDictionary()))
+                return PageRoles.Of(page.Type);
+        }
+        return [];
+    }
 }

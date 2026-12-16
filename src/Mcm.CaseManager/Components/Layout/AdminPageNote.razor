@@ -1,0 +1,17 @@
+@* Says, on every page only the Administrator role can open, that it's an Administrator page. *@
+@if (PageRoles.IsAdminPage(roles))
+{
+    <AuthorizeView Roles="@McmRoles.Administrator">
+        <div class="admin-page-note" role="note">
+            Administrator page: only people with the <strong>Administrator</strong> role can open it.
+        </div>
+    </AuthorizeView>
+}
+
+@code {
+    [CascadingParameter] public RouteData? Route { get; set; }
+
+    private IReadOnlyList<string> roles = [];
+
+    protected override void OnParametersSet() => roles = PageRoles.Of(Route?.PageType);
+}
