@@ -14,6 +14,8 @@ runs:
   what to check when emails don't arrive.
 - [Malware scanning](malware-scanning.md): the optional ClamAV scanner (off by default), how to turn it on, what
   users see when it is down, and how to check it.
+- [Logs and telemetry](telemetry.md): where the app's logs go (30 days), reading them, and
+  sending traces and metrics to a collector MCM runs.
 - [Respond to a suspected breach](breach-response.md): who does what, containing a lost
   device, a misused account, a leaked secret or a compromised host, the audit reports that show
   what happened, and deciding who must be told.

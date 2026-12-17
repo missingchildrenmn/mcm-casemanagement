@@ -27,6 +27,20 @@
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
     <PackageVersion Include="MSTest" Version="4.5.3" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!--
+      Traces, metrics and logs over OTLP, sent only to a collector run by MCM or by Rocky
+      and only when OTEL_EXPORTER_OTLP_ENDPOINT is set (SEC-6, SEC-8: see Telemetry/McmTelemetrySetup.cs).
+    -->
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
+    <PackageVersion Include="Npgsql.OpenTelemetry" Version="10.0.4" />
+    <!-- Development only (dev/Mcm.CaseManager.AppHost): never referenced by the app. -->
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
   </ItemGroup>
 
   <ItemGroup>

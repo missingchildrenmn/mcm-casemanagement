@@ -7,6 +7,7 @@ using Mcm.CaseManager.Documents;
 using Mcm.CaseManager.Dal;
 using Mcm.CaseManager.Dal.Postgres;
 using Mcm.CaseManager.Security;
+using Mcm.CaseManager.Telemetry;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -110,10 +111,17 @@ builder.Services.AddHealthChecks()
     .AddCheck<MalwareScannerHealthCheck>("malware-scanner", tags: ["ready"]);
 
 builder.Services.AddSingleton<McmEnvironment>();
+
+// OpenTelemetry over OTLP, only to a collector run by MCM (or Rocky before go-live), and only
+// when OTEL_EXPORTER_OTLP_ENDPOINT is set (plan.md section 4; SEC-8 safeguards in Telemetry/).
+var telemetryOn = builder.AddMcmTelemetry();
 builder.Services.AddSingleton(SecondFactorOptions.From(builder.Configuration));
 builder.Services.AddSingleton<PasskeyChallenges>();
 
 var app = builder.Build();
+// Before the migrations, so they are traced and timed too.
+app.Services.StartMcmTelemetry();
+app.Logger.LogInformation(telemetryOn ? "OpenTelemetry export is on." : "OpenTelemetry export is off (OTEL_EXPORTER_OTLP_ENDPOINT isn't set).");
 
 // Migrations run on the migration login (mcm_owner), never on the application's login.
 if (!string.IsNullOrWhiteSpace(migrationConnectionString))
@@ -131,6 +139,7 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
+app.UseMcmTelemetry();
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();

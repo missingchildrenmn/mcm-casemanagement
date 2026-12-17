@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/dev/">
+    <Project Path="dev/Mcm.CaseManager.AppHost/Mcm.CaseManager.AppHost.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Mcm.CaseManager.Business/Mcm.CaseManager.Business.csproj" />
     <Project Path="src/Mcm.CaseManager.Dal.Postgres/Mcm.CaseManager.Dal.Postgres.csproj" />

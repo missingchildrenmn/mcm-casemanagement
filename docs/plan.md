@@ -86,8 +86,17 @@ In the application:
 - No AI libraries or services referenced; a test fails the build if one appears (AI-1).
 - Case-level access enforced in the business layer and filtered in SQL for every query, report
   and export; tests prove a case worker cannot reach an unassigned case by any route (SEC-2).
-- No third-party scripts, fonts, analytics or telemetry (SEC-6). No Application Insights or
-  similar.
+- No third-party scripts, fonts, analytics or telemetry in the browser (SEC-6). No Application
+  Insights SDK or other vendor telemetry library.
+- Server telemetry (amended 2026-12-17, approved by Rocky): the app may export OpenTelemetry
+  traces, metrics and logs over OTLP, only to a collector run by MCM (or, before go-live, by
+  Rocky), and only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; it is off otherwise. Before
+  anything is exported (SEC-8): query strings are removed, database parameter values are never
+  recorded (SQL text has placeholders only), exceptions go as type and stack frames without
+  their message, and the app's own spans and metrics carry fixed words and counts, never names,
+  search text or ids. A test fails if synthetic client names reach a span or log record
+  (`TelemetryLeakTests`). Container logs (JSON on the console) follow the same rule and are kept
+  30 days where the host collects them (Azure: a Log Analytics workspace).
 - No-store caching headers, no browser storage, files viewed in the browser unless the user has
   the Download permission: volunteers' devices are personal and unmanaged (SEC-7, SEC-10).
 - Logs carry record IDs, never names, narratives or file contents (SEC-8, AI-5).

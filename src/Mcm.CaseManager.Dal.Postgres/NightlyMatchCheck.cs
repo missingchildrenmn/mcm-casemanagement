@@ -53,21 +53,34 @@ public sealed partial class NightlyMatchCheck(NpgsqlDataSource dataSource, TimeP
     /// <summary>One run; failures are logged and the next night tries again.</summary>
     public async Task<int?> RunOnceAsync(CancellationToken ct)
     {
+        // A root span of its own: the run belongs to no request.
+        using var activity = McmTelemetry.Source.StartActivity("nightly match check", System.Diagnostics.ActivityKind.Internal,
+            parentContext: default);
+        var started = time.GetTimestamp();
         try
         {
             var sessions = new DbSessionFactory(dataSource, new FixedUserContext(null, null));
             var dal = new MatchDal(sessions, new RelatedCaseDal(sessions));
             var raised = await dal.CheckAllAsync(ct);
             LogRun(logger, raised);
+            activity?.SetTag(McmTelemetry.Tags.Count, raised);
+            McmTelemetry.MatchCheckRaised.Add(raised);
+            RecordDuration(started, McmTelemetry.Outcomes.Completed);
             return raised;
         }
         // Whatever goes wrong, one failed night never stops the app.
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFailed(logger, ex.GetType().Name);
+            McmTelemetry.SetFailed(activity, ex);
+            RecordDuration(started, McmTelemetry.Outcomes.Failed);
             return null;
         }
     }
+
+    private void RecordDuration(long started, string outcome) =>
+        McmTelemetry.MatchCheckDuration.Record(time.GetElapsedTime(started).TotalSeconds,
+            new KeyValuePair<string, object?>(McmTelemetry.Tags.Outcome, outcome));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Nightly match check raised {Raised} possible connections.")]
     private static partial void LogRun(ILogger logger, int raised);

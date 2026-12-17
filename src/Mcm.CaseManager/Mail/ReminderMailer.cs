@@ -75,6 +75,9 @@ public sealed partial class ReminderMailer(
     /// </summary>
     public async Task<int?> RunOnceAsync(DateTimeOffset now, CancellationToken ct, IReadOnlySet<Guid>? onlyUsers = null)
     {
+        // A root span of its own: the check belongs to no request.
+        using var activity = McmTelemetry.Source.StartActivity("reminder check", System.Diagnostics.ActivityKind.Internal,
+            parentContext: default);
         try
         {
             var system = new ReminderDal(new DbSessionFactory(dataSource, new FixedUserContext(null, null)));
@@ -93,7 +96,9 @@ public sealed partial class ReminderMailer(
             }
             try
             {
-                return await CheckAsync(system, settings, now, onlyUsers, ct);
+                var sent = await CheckAsync(system, settings, now, onlyUsers, ct);
+                activity?.SetTag(McmTelemetry.Tags.Count, sent);
+                return sent;
             }
             finally
             {
@@ -106,6 +111,7 @@ public sealed partial class ReminderMailer(
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFailed(logger, ex.GetType().Name);
+            McmTelemetry.SetFailed(activity, ex);
             return null;
         }
     }
@@ -234,21 +240,30 @@ public sealed partial class ReminderMailer(
         {
             retryAt[email] = now + RetryAfter;
             LogNotSent(logger, ex.GetType().Name);
+            CountMail(kinds[0], McmTelemetry.Outcomes.Failed);
             return false;
         }
         retryAt.TryRemove(email, out _);
         try
         {
             await system.RecordSentAsync(userId, kinds, alertIds, now, ct);
+            CountMail(kinds[0], McmTelemetry.Outcomes.Sent);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // It went out: don't send it again for a day, though it couldn't be recorded.
             unrecorded[(userId, kinds[0])] = now;
             LogNotRecorded(logger, ex.GetType().Name);
+            CountMail(kinds[0], McmTelemetry.Outcomes.NotRecorded);
         }
         return true;
     }
+
+    /// <summary>One reminder email by kind (alerts, daily, hours) and outcome: no address, no user (SEC-8).</summary>
+    private static void CountMail(string kind, string outcome) =>
+        McmTelemetry.ReminderMails.Add(1,
+            new KeyValuePair<string, object?>(McmTelemetry.Tags.Kind, kind),
+            new KeyValuePair<string, object?>(McmTelemetry.Tags.Outcome, outcome));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId}'s notice email isn't a valid address; no reminders until it's fixed.")]
     private static partial void LogBadAddress(ILogger logger, Guid userId);

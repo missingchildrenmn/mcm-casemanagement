@@ -17,6 +17,7 @@ What runs:
 | Azure Database for PostgreSQL flexible server (PostgreSQL 18) | The database: every record, file and setting. Azure backs it up, with a copy in a second region (point-in-time restore, 35 days). |
 | Azure Backup vault | Keeps weekly database backups for 90 days (REL-4). |
 | Container registry | Holds the app's container image. |
+| Log Analytics workspace | Keeps the app's logs for 30 days ([logs and telemetry](telemetry.md)). |
 | Container Apps environment and the container app `mcm` | Runs the app (one replica, always on). Azure gives it HTTPS and a certificate. The ClamAV malware scanner can run next to it in the same app; it is optional and off ([malware scanning](malware-scanning.md)). |
 
 Everything the app keeps is in the database, so the database's backups are the system's
@@ -62,6 +63,7 @@ ACR=mcmacr<something>     # registry name (unique across Azure, letters and digi
 ENV=mcm-env               # Container Apps environment
 APP=mcm                   # container app
 VAULT=mcm-vault           # backup vault (step 8)
+LOGS=mcm-logs             # Log Analytics workspace: the app's logs, 30 days
 DOMAIN=cases.example.org  # the app's address
 ```
 
@@ -150,8 +152,18 @@ az role assignment create --role AcrPull \
 
 ### 4. Create the app
 
+The app's logs (JSON lines on the console, record ids only, never client data: SEC-8) go to a
+Log Analytics workspace that keeps them **30 days**, so a problem a user reports can be looked
+into afterwards. Only people with access to MCM's subscription can read them.
+
 ```sh
-az containerapp env create -g $RG -n $ENV -l $LOC
+az monitor log-analytics workspace create -g $RG -n $LOGS -l $LOC --retention-time 30
+LOGS_ID=$(az monitor log-analytics workspace show -g $RG -n $LOGS --query customerId -o tsv)
+LOGS_KEY=$(az monitor log-analytics workspace get-shared-keys -g $RG -n $LOGS --query primarySharedKey -o tsv)
+
+az containerapp env create -g $RG -n $ENV -l $LOC \
+  --logs-destination log-analytics --logs-workspace-id $LOGS_ID --logs-workspace-key "$LOGS_KEY"
+unset LOGS_KEY
 ENV_ID=$(az containerapp env show -g $RG -n $ENV --query id -o tsv)
 
 HOST=$PG.postgres.database.azure.com

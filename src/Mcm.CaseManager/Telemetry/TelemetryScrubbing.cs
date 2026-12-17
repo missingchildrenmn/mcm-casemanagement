@@ -1,0 +1,113 @@
+using System.Diagnostics;
+using System.Text;
+using OpenTelemetry;
+using OpenTelemetry.Logs;
+
+namespace Mcm.CaseManager.Telemetry;
+
+/// <summary>
+/// SEC-8 for telemetry: what could carry client data is removed before any exporter sees a span
+/// or a log record. Query strings (search text, names typed into a box), exception messages
+/// (a database error can quote a value: see <see cref="ScrubRecordedExceptions"/>) and paths no
+/// route matched (whatever someone typed).
+/// Stack frames and exception types stay: they are code, not data.
+/// TelemetryLeakTests proves it with synthetic names.
+/// </summary>
+public static class TelemetryScrubbing
+{
+    /// <summary>Span tags dropped outright.</summary>
+    private static readonly string[] DroppedTags = ["url.query", "http.target"];
+
+    /// <summary>Span tags holding a whole URL: kept without the query, fragment or user name.</summary>
+    private static readonly string[] UrlTags = ["url.full", "http.url"];
+
+    public sealed class SpanScrubber : BaseProcessor<Activity>
+    {
+        public override void OnEnd(Activity data)
+        {
+            ArgumentNullException.ThrowIfNull(data);
+            foreach (var tag in DroppedTags)
+                if (data.GetTagItem(tag) is not null)
+                    data.SetTag(tag, null);
+            foreach (var tag in UrlTags)
+                if (data.GetTagItem(tag) is string url)
+                    data.SetTag(tag, WithoutQuery(url));
+            // A path no route matched is whatever was typed in the address bar.
+            if (data.Kind == ActivityKind.Server && data.GetTagItem("http.route") is null && data.GetTagItem("url.path") is not null)
+                data.SetTag("url.path", null);
+            // A status description is usually the exception's message.
+            if (data.Status == ActivityStatusCode.Error && !string.IsNullOrEmpty(data.StatusDescription))
+                data.SetStatus(ActivityStatusCode.Error, data.GetTagItem("error.type") as string);
+        }
+    }
+
+    private static readonly Lazy<ActivityListener> ExceptionListener = new(() =>
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            // Takes no part in sampling: OpenTelemetry's own listener decides what is recorded.
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.None,
+            SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.None,
+            ExceptionRecorder = RecordException,
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
+    });
+
+    /// <summary>
+    /// Makes <see cref="Activity.AddException"/> (Npgsql records a failed command with it) write
+    /// the exception's type and stack frames only. An event can't be changed once added, so this
+    /// supplies the message and stack trace tags before the default ones (message, ToString())
+    /// would be.
+    /// </summary>
+    public static void ScrubRecordedExceptions() => _ = ExceptionListener.Value;
+
+    private static void RecordException(Activity activity, Exception exception, ref TagList tags)
+    {
+        tags.Add("exception.message", string.Empty);
+        tags.Add("exception.stacktrace", Frames(exception));
+    }
+
+    public sealed class LogScrubber : BaseProcessor<LogRecord>
+    {
+        public override void OnEnd(LogRecord data)
+        {
+            ArgumentNullException.ThrowIfNull(data);
+            if (data.Exception is not { } ex)
+                return;
+            // The exception goes as its type and stack frames only: no message.
+            var attributes = new List<KeyValuePair<string, object?>>(data.Attributes ?? [])
+            {
+                new("exception.type", ex.GetType().FullName),
+                new("exception.stacktrace", Frames(ex)),
+            };
+            data.Attributes = attributes;
+            data.Exception = null;
+        }
+    }
+
+    /// <summary>The URL without its query string, fragment or user info.</summary>
+    public static string WithoutQuery(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+        var cut = url.IndexOfAny(['?', '#']);
+        return cut < 0 ? url : url[..cut];
+    }
+
+    /// <summary>The exception's type, its inner exceptions' types, and their stack frames: never a message.</summary>
+    public static string Frames(Exception ex)
+    {
+        var text = new StringBuilder();
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e != ex)
+                text.AppendLine("---> " + e.GetType().FullName);
+            if (e.StackTrace is { } frames)
+                text.AppendLine(frames);
+        }
+        return text.ToString();
+    }
+}

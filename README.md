@@ -46,6 +46,12 @@ Or run the database and the app's container image together:
 `docker compose -f deploy/compose/docker-compose.yml up -d --build` (app on http://localhost:8080).
 `docker compose -f deploy/compose/docker-compose.yml down -v` removes the stack and its data.
 
+Or use .NET Aspire (development only, nothing is deployed with it):
+`dotnet run --project dev/Mcm.CaseManager.AppHost` starts PostgreSQL 18 in a container (volume
+`mcm-aspire-db`, kept between runs), the app, and the Aspire dashboard, whose link the command
+prints. The dashboard is the local OpenTelemetry collector: the app's traces, metrics and logs
+show there. Start `synthetic-data` from the dashboard to fill a new database.
+
 The development sign-in page lists the synthetic users; it works only when `DevSignIn:Enabled`
 is true and the database is marked `development` or `test`. The passwords in
 `deploy/compose` and `appsettings.Development.json` are for local containers only. For a real

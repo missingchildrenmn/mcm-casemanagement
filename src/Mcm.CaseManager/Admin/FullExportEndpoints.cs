@@ -29,11 +29,33 @@ public static class FullExportEndpoints
     private static async Task ExportAsync(HttpContext http, IFullExportDal dal, IAuditDal audit, IUserContext userContext,
         ILoggerFactory loggers)
     {
+        // Timed as "mcm.export.duration" by outcome; the span carries the outcome only (SEC-8).
+        using var activity = McmTelemetry.Source.StartActivity("full export");
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var outcome = McmTelemetry.Outcomes.Failed;
+        try
+        {
+            outcome = await ExportCoreAsync(http, dal, audit, userContext, loggers);
+        }
+        finally
+        {
+            activity?.SetTag(McmTelemetry.Tags.Outcome, outcome);
+            if (outcome is McmTelemetry.Outcomes.Failed or McmTelemetry.Outcomes.CutOff)
+                activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+            McmTelemetry.ExportDuration.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds,
+                new KeyValuePair<string, object?>(McmTelemetry.Tags.Outcome, outcome));
+        }
+    }
+
+    /// <summary>The export itself; returns its outcome.</summary>
+    private static async Task<string> ExportCoreAsync(HttpContext http, IFullExportDal dal, IAuditDal audit, IUserContext userContext,
+        ILoggerFactory loggers)
+    {
         // The data layer must act as the user who made this request.
         if (userContext.UserId is not { } userId || userId != McmPrincipalFactory.GetUserId(http.User))
         {
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return;
+            return McmTelemetry.Outcomes.Refused;
         }
         if (await dal.RefusalAsync(http.RequestAborted) is { } refusal)
         {
@@ -41,7 +63,7 @@ public static class FullExportEndpoints
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
             http.Response.ContentType = "text/plain; charset=utf-8";
             await http.Response.WriteAsync(refusal, http.RequestAborted);
-            return;
+            return McmTelemetry.Outcomes.Refused;
         }
 
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
@@ -75,7 +97,7 @@ public static class FullExportEndpoints
             http.Response.StatusCode = StatusCodes.Status403Forbidden;
             http.Response.ContentType = "text/plain; charset=utf-8";
             await http.Response.WriteAsync(refused.Message, http.RequestAborted);
-            return;
+            return McmTelemetry.Outcomes.Refused;
         }
         catch (Exception ex) when (!http.Response.HasStarted)
         {
@@ -86,16 +108,17 @@ public static class FullExportEndpoints
             http.Response.StatusCode = StatusCodes.Status500InternalServerError;
             http.Response.ContentType = "text/plain; charset=utf-8";
             await http.Response.WriteAsync("The export couldn't start. Try again; if it keeps failing, tell the administrator.", http.RequestAborted);
-            return;
+            return McmTelemetry.Outcomes.Failed;
         }
         catch (Exception ex)
         {
             // Never finish the zip: a cut-off download must not look like a complete export.
             loggers.CreateLogger(typeof(FullExportEndpoints)).LogWarning("The full export failed ({Error}); the download was cut off.", ex.GetType().Name);
             http.Abort();
-            return;
+            return McmTelemetry.Outcomes.CutOff;
         }
         zip.Dispose();
+        return McmTelemetry.Outcomes.Completed;
     }
 
     private static string Readme(FullExportManifest manifest, string? by)
