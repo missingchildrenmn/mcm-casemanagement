@@ -55,8 +55,14 @@ public static class McmTelemetrySetup
             .WithTracing(tracing =>
             {
                 tracing
+                    .SetSampler(new ProbeSampler())
                     .AddSource(McmTelemetry.Name)
                     .AddSource("Npgsql")
+                    // Interactive pages run over one long-lived connection: these give each
+                    // circuit, navigation, event and hub call a span of its own (.NET 10).
+                    .AddSource("Microsoft.AspNetCore.Components")
+                    .AddSource("Microsoft.AspNetCore.Components.Server.Circuits")
+                    .AddSource("Microsoft.AspNetCore.SignalR.Server")
                     .AddAspNetCoreInstrumentation(options =>
                     {
                         // Probes every few seconds would drown the real requests.
@@ -97,13 +103,38 @@ public static class McmTelemetrySetup
     /// <summary>
     /// Leaves the health probes' work out of traces: a probe every few seconds would bury the real
     /// requests, and without its request span each database check would show as a trace of its own.
+    /// Only spans: a failing check's logs still go out.
     /// </summary>
     public static IApplicationBuilder UseMcmTelemetry(this IApplicationBuilder app) =>
         app.UseWhen(http => IsHealthProbe(http.Request.Path), probes => probes.Use(async (http, next) =>
         {
-            using (SuppressInstrumentationScope.Begin())
-                await next(http);
+            ProbeSampler.InProbe.Value = true;
+            await next(http);
         }));
+
+    /// <summary>Records every span (the parent's choice first), except those started while a health probe runs.</summary>
+    private sealed class ProbeSampler : Sampler
+    {
+        /// <summary>Set for the rest of a probe request's async flow (it doesn't flow back to the caller).</summary>
+        public static readonly AsyncLocal<bool> InProbe = new();
+
+        private readonly Sampler inner = new ParentBasedSampler(new AlwaysOnSampler());
+
+        public override SamplingResult ShouldSample(in SamplingParameters samplingParameters) =>
+            InProbe.Value ? new SamplingResult(SamplingDecision.Drop) : inner.ShouldSample(samplingParameters);
+    }
+
+    /// <summary>
+    /// Sends what is buffered now. Called before the app stops on a startup failure (such as a
+    /// failed migration), which would otherwise end the process before the batch exporters send it.
+    /// </summary>
+    public static void FlushMcmTelemetry(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetService<TracerProvider>()?.ForceFlush(5000);
+        services.GetService<MeterProvider>()?.ForceFlush(5000);
+        services.GetService<LoggerProvider>()?.ForceFlush(5000);
+    }
 
     /// <summary>
     /// Starts the providers before the host does, so the startup migrations (which run before

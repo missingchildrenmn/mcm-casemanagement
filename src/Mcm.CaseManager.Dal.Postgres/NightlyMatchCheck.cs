@@ -53,9 +53,10 @@ public sealed partial class NightlyMatchCheck(NpgsqlDataSource dataSource, TimeP
     /// <summary>One run; failures are logged and the next night tries again.</summary>
     public async Task<int?> RunOnceAsync(CancellationToken ct)
     {
-        // A root span of its own: the run belongs to no request.
-        using var activity = McmTelemetry.Source.StartActivity("nightly match check", System.Diagnostics.ActivityKind.Internal,
-            parentContext: default);
+        // A trace of its own: the run belongs to no request. (Clearing the current span here
+        // changes nothing for the caller: an async method's changes don't flow back.)
+        System.Diagnostics.Activity.Current = null;
+        using var activity = McmTelemetry.Source.StartActivity("nightly match check");
         var started = time.GetTimestamp();
         try
         {

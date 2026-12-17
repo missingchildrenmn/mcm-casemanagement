@@ -48,8 +48,19 @@ public sealed class TelemetryLeakTests
             tracing => tracing.AddProcessor(new Capture<Activity>(a => { Interlocked.Increment(ref spanCount); spans.Enqueue(Describe(a)); })),
             _ => { },
             logging => logging.AddProcessor(new Capture<LogRecord>(r => logs.Enqueue(Describe(r)))));
+        builder.Services.AddHealthChecks().AddAsyncCheck("database", async () =>
+        {
+            await using var command = TestDatabase.AppDataSource.CreateCommand("SELECT 'probe-check'");
+            await command.ExecuteScalarAsync();
+            return Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy();
+        });
         await using var app = builder.Build();
+        app.UseMcmTelemetry();
+        app.MapHealthChecks("/readyz");
         app.Services.StartMcmTelemetry();
+        // As in Program.cs: a 404 is re-executed as /not-found, whose route the span then carries.
+        app.UseStatusCodePagesWithReExecute("/not-found");
+        app.MapGet("/not-found", () => Results.Text("not found"));
 
         app.MapGet("/people/{id:guid}", async (Guid id, string? q, ILogger<TelemetryLeakTests> logger) =>
         {
@@ -66,6 +77,8 @@ public sealed class TelemetryLeakTests
             catch (Npgsql.PostgresException ex)
             {
                 logger.LogWarning(ex, "A query failed on {PersonId}", id);
+                // As Blazor's renderer does: the exception's message in the template.
+                logger.LogWarning(ex, "Unhandled exception rendering component: {Message}", ex.Message);
             }
 
             // An access-log entry whose detail holds the search text.
@@ -82,6 +95,7 @@ public sealed class TelemetryLeakTests
             Assert.AreEqual(System.Net.HttpStatusCode.OK, found.StatusCode);
             using var notFound = await client.GetAsync(new Uri($"/people/{GivenName}-{FamilyName}?q={query}", UriKind.Relative));
             Assert.AreEqual(System.Net.HttpStatusCode.NotFound, notFound.StatusCode);
+            using var probe = await client.GetAsync(new Uri($"/readyz?name={FamilyName}", UriKind.Relative));
         }
 
         // The nightly match check reads every person, the new one too.
@@ -98,9 +112,41 @@ public sealed class TelemetryLeakTests
         Assert.IsTrue(spans.Any(s => s.Contains("nightly match check", StringComparison.Ordinal)), "No match-check span.");
         Assert.IsTrue(spans.Any(s => s.Contains(AccessAction.AccessDenied, StringComparison.Ordinal)), "No refusal event on the request span.");
         Assert.IsTrue(logs.Any(l => l.Contains("PostgresException", StringComparison.Ordinal)), "The logged exception wasn't captured.");
+        Assert.IsTrue(spans.Any(s => s.Contains("http.route=/not-found", StringComparison.Ordinal)), "The 404 wasn't re-executed.");
+        Assert.IsFalse(spans.Any(s => s.Contains("readyz", StringComparison.Ordinal) || s.Contains("probe-check", StringComparison.Ordinal)),
+            "A health probe's work was traced.");
 
         var leaks = spans.Concat(logs).Where(text => Names.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase))).ToList();
         Assert.IsEmpty(leaks, "Client names reached telemetry (SEC-8):\n" + string.Join("\n---\n", leaks));
+    }
+
+    /// <summary>The console's JSON lines follow the same rule: an exception's message never shows.</summary>
+    [TestMethod]
+    public void ConsoleLinesCarryNoExceptionMessages()
+    {
+        var formatter = new McmJsonConsoleFormatter();
+        var error = new InvalidOperationException($"invalid input syntax for type integer: \"{GivenName}\"");
+        var withException = new List<KeyValuePair<string, object?>>
+        {
+            new("Message", error.Message),
+            new("PersonId", Guid.Empty),
+            new(TelemetryScrubbing.OriginalFormat, "Unhandled exception on {PersonId}: {Message}"),
+        };
+        using var output = new StringWriter();
+        formatter.Write(new Microsoft.Extensions.Logging.Abstractions.LogEntry<List<KeyValuePair<string, object?>>>(
+            LogLevel.Warning, "Test", default, withException, error, (_, _) => $"Unhandled exception: {GivenName}"), null, output);
+        formatter.Write(new Microsoft.Extensions.Logging.Abstractions.LogEntry<List<KeyValuePair<string, object?>>>(
+            LogLevel.Information, "Test", default, [new(TelemetryScrubbing.OriginalFormat, "Search on {PersonId}"), new("PersonId", Guid.Empty)],
+            null, (_, _) => $"Search on {Guid.Empty}"), null, output);
+
+        var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.HasCount(2, lines);
+        foreach (var line in lines)
+            using (System.Text.Json.JsonDocument.Parse(line)) { }
+        Assert.IsFalse(Names.Any(n => output.ToString().Contains(n, StringComparison.Ordinal)), output.ToString());
+        StringAssert.Contains(lines[0], "System.InvalidOperationException");
+        StringAssert.Contains(lines[0], Guid.Empty.ToString());
+        StringAssert.Contains(lines[1], $"Search on {Guid.Empty}");
     }
 
     [TestMethod]

@@ -299,7 +299,8 @@ public static class SecondFactor
                 }
                 catch (Fido2VerificationException ex)
                 {
-                    logger.LogInformation("Passkey registration refused for user {UserId}: {Reason}", pending.User.Id, ex.Message);
+                    // The code, never the message (SEC-8: logs hold no free text).
+                    logger.LogInformation("Passkey registration refused for user {UserId}: {Reason}", pending.User.Id, ex.Code);
                     return Problem("That passkey couldn't be set up. Try again.");
                 }
                 if (!await dal.AddFirstPasskeyAsync(pending.User.Id, body.Name ?? string.Empty, credential.Id, credential.PublicKey, credential.SignCount, http.RequestAborted))
@@ -370,7 +371,7 @@ public static class SecondFactor
                 }
                 catch (Fido2VerificationException ex)
                 {
-                    logger.LogInformation("Passkey refused for user {UserId}: {Reason}", pending.User.Id, ex.Message);
+                    logger.LogInformation("Passkey refused for user {UserId}: {Reason}", pending.User.Id, ex.Code);
                     return Problem("That passkey didn't work. Try again.");
                 }
                 await dal.RecordPasskeyUseAsync(stored.Id, result.SignCount, http.RequestAborted);

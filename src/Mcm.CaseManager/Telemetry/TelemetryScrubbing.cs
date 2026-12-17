@@ -32,9 +32,11 @@ public static class TelemetryScrubbing
             foreach (var tag in UrlTags)
                 if (data.GetTagItem(tag) is string url)
                     data.SetTag(tag, WithoutQuery(url));
-            // A path no route matched is whatever was typed in the address bar.
-            if (data.Kind == ActivityKind.Server && data.GetTagItem("http.route") is null && data.GetTagItem("url.path") is not null)
-                data.SetTag("url.path", null);
+            // A server span's path becomes its route template ("/people/{Id:guid}"): a path no route
+            // matched is whatever was typed in the address bar, and a 404 re-executed as /not-found
+            // keeps the typed path while its route says "/not-found".
+            if (data.Kind == ActivityKind.Server && data.GetTagItem("url.path") is not null)
+                data.SetTag("url.path", data.GetTagItem("http.route") as string);
             // A status description is usually the exception's message.
             if (data.Status == ActivityStatusCode.Error && !string.IsNullOrEmpty(data.StatusDescription))
                 data.SetStatus(ActivityStatusCode.Error, data.GetTagItem("error.type") as string);
@@ -69,6 +71,12 @@ public static class TelemetryScrubbing
         tags.Add("exception.stacktrace", Frames(exception));
     }
 
+    /// <summary>
+    /// A log record with an exception goes as its message template (not filled in), the values
+    /// that aren't text (ids, counts), and the exception's type and stack frames. Text values go:
+    /// framework messages put the exception's message in one ("Unhandled exception rendering
+    /// component: {Message}").
+    /// </summary>
     public sealed class LogScrubber : BaseProcessor<LogRecord>
     {
         public override void OnEnd(LogRecord data)
@@ -76,15 +84,43 @@ public static class TelemetryScrubbing
             ArgumentNullException.ThrowIfNull(data);
             if (data.Exception is not { } ex)
                 return;
-            // The exception goes as its type and stack frames only: no message.
-            var attributes = new List<KeyValuePair<string, object?>>(data.Attributes ?? [])
+            var (template, values) = ScrubValues(data.Attributes);
+            var attributes = new List<KeyValuePair<string, object?>>(values)
             {
                 new("exception.type", ex.GetType().FullName),
                 new("exception.stacktrace", Frames(ex)),
             };
             data.Attributes = attributes;
+            data.FormattedMessage = template;
+            data.Body = template;
             data.Exception = null;
         }
+    }
+
+    /// <summary>The name a log message template has among a record's values.</summary>
+    public const string OriginalFormat = "{OriginalFormat}";
+
+    /// <summary>
+    /// A log record's template and the values worth keeping when it carries an exception: no
+    /// text values, which may hold the exception's message (or anything else typed).
+    /// </summary>
+    public static (string? Template, List<KeyValuePair<string, object?>> Values) ScrubValues(
+        IEnumerable<KeyValuePair<string, object?>>? values)
+    {
+        string? template = null;
+        var kept = new List<KeyValuePair<string, object?>>();
+        foreach (var value in values ?? [])
+        {
+            if (value.Key == OriginalFormat)
+            {
+                template = value.Value as string;
+                kept.Add(value);
+            }
+            else if (value.Value is null or Guid or bool || (value.Value.GetType().IsPrimitive) || value.Value is decimal
+                     or DateTime or DateTimeOffset or TimeSpan or Enum)
+                kept.Add(value);
+        }
+        return (template, kept);
     }
 
     /// <summary>The URL without its query string, fragment or user info.</summary>

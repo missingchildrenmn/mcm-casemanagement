@@ -88,6 +88,8 @@ public static class FullExportEndpoints
                 http.RequestAborted);
             await using (var readme = new StreamWriter(zip.CreateEntry("README.txt", CompressionLevel.Fastest).Open(), new UTF8Encoding(false)))
                 await readme.WriteAsync(Readme(manifest, http.User.Identity?.Name));
+            // Writes the zip's directory: a failure here is a cut-off download like any other.
+            zip.Dispose();
         }
         catch (ChangeRefusedException refused) when (!http.Response.HasStarted)
         {
@@ -117,7 +119,6 @@ public static class FullExportEndpoints
             http.Abort();
             return McmTelemetry.Outcomes.CutOff;
         }
-        zip.Dispose();
         return McmTelemetry.Outcomes.Completed;
     }
 
