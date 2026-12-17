@@ -53,8 +53,12 @@ storage.
   ([malware-scanning.md](../deploy/runbooks/malware-scanning.md)).
 - [ ] Reminder emails arrive, and contain no client details ([mail.md](../deploy/runbooks/mail.md)).
 - [ ] Network: only the reverse proxy or ingress reaches the app, only the app reaches the
-  database, and the app reaches out only to the sign-in providers, mail and backup storage
+  database, and the app reaches out only to the sign-in providers, mail, backup storage and (if set) MCM's own
+  telemetry collector
   (plan.md section 4).
+- [ ] **Logs** are kept 30 days where the host collects them (Azure: the Log Analytics workspace),
+  and `OTEL_EXPORTER_OTLP_ENDPOINT` is either unset or points at a collector MCM runs, never a vendor's
+  service ([telemetry.md](../deploy/runbooks/telemetry.md)).
 - [ ] **Audit check** passes on the empty system.
 
 ## Backups and restore

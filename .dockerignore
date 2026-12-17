@@ -10,3 +10,4 @@ tests/
 deploy/
 docs/
 *.md
+dev/

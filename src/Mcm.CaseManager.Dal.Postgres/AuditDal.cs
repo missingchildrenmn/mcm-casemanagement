@@ -34,6 +34,33 @@ public sealed class AuditDal(
                 caseId = entry.CaseId,
                 detail = entry.Detail,
             }, cancellationToken: ct));
+        RecordTelemetry(entry);
+    }
+
+    /// <summary>Actions that also mark the request's span: sign-ins and refusals.</summary>
+    private static readonly HashSet<string> SpanActions =
+    [
+        AccessAction.SignIn, AccessAction.SignOut, AccessAction.SessionTimeout, AccessAction.SignInRefused,
+        AccessAction.AccessDenied, AccessAction.AccessCodeWrong, AccessAction.SecondFactorWrong, AccessAction.AccessRequest,
+    ];
+
+    /// <summary>
+    /// Counts the entry by action and record type, and marks sign-ins and refusals on the current
+    /// span. Only those two fixed words go out: never the ids, the detail (search text, report
+    /// criteria) or who it was (SEC-8).
+    /// </summary>
+    private static void RecordTelemetry(AccessLogEntry entry)
+    {
+        var recordType = entry.RecordType ?? "none";
+        McmTelemetry.AccessEvents.Add(1,
+            new KeyValuePair<string, object?>(McmTelemetry.Tags.Action, entry.Action),
+            new KeyValuePair<string, object?>(McmTelemetry.Tags.RecordType, recordType));
+        if (SpanActions.Contains(entry.Action) && System.Diagnostics.Activity.Current is { } activity)
+            activity.AddEvent(new System.Diagnostics.ActivityEvent("mcm.access", tags: new System.Diagnostics.ActivityTagsCollection
+            {
+                [McmTelemetry.Tags.Action] = entry.Action,
+                [McmTelemetry.Tags.RecordType] = recordType,
+            }));
     }
 
     public async Task<ChainCheckResult> VerifyChainAsync(string chain, CancellationToken ct = default)

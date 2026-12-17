@@ -533,7 +533,7 @@ Decided by MCM:
 | SEC-3 | Production is reachable over HTTPS from personal devices; every page and file requires sign-in by an approved user (ADM-5 to ADM-8). The POC is reachable only on a private network. |
 | SEC-4 | TLS everywhere. Data encrypted at rest (database storage and backups). |
 | SEC-5 | Sessions end after inactivity (default 30 minutes) and on sign-out. |
-| SEC-6 | No third-party scripts, fonts, CDNs, analytics or telemetry; everything the browser loads is served by the application. |
+| SEC-6 | No third-party scripts, fonts, CDNs, analytics or telemetry; everything the browser loads is served by the application. Server telemetry goes only to a collector MCM runs (plan.md section 4). |
 | SEC-7 | No client data stored on devices by the application: no offline mode, no local storage, and pages and files sent with no-store caching headers. |
 | SEC-8 | Logs contain record IDs, never names, narratives or file contents. |
 | SEC-9 | Dependencies kept up to date; security updates applied within 30 days. |

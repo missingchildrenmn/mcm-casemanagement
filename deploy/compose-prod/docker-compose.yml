@@ -101,6 +101,8 @@ services:
       # DOC-5, optional: "clamav" when the scanner is on (deploy/runbooks/malware-scanning.md);
       # empty stores uploads as not scanned. While it is on, uploads are refused if it doesn't answer.
       Malware__Host: ${MCM_MALWARE_HOST:-}
+      # Optional OpenTelemetry export, only to a collector MCM runs (deploy/runbooks/telemetry.md).
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${MCM_OTLP_ENDPOINT:-}
     # No healthcheck here: the image has no shell or curl. Caddy polls /readyz instead.
     depends_on:
       db:

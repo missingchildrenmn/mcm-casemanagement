@@ -39,7 +39,32 @@ public sealed class MigrationRunner(string connectionString, ILogger<MigrationRu
         return migrations;
     }
 
+    /// <summary>Applies the migrations not yet applied; returns how many. Timed as "mcm.migration.duration".</summary>
     public async Task<int> RunAsync(CancellationToken ct = default)
+    {
+        using var activity = McmTelemetry.Source.StartActivity("database migrations");
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var outcome = McmTelemetry.Outcomes.Failed;
+        try
+        {
+            var count = await ApplyAsync(ct);
+            outcome = McmTelemetry.Outcomes.Completed;
+            activity?.SetTag(McmTelemetry.Tags.Count, count);
+            return count;
+        }
+        catch (Exception ex)
+        {
+            McmTelemetry.SetFailed(activity, ex);
+            throw;
+        }
+        finally
+        {
+            McmTelemetry.MigrationDuration.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds,
+                new KeyValuePair<string, object?>(McmTelemetry.Tags.Outcome, outcome));
+        }
+    }
+
+    private async Task<int> ApplyAsync(CancellationToken ct)
     {
         var migrations = LoadMigrations();
         await using var connection = new NpgsqlConnection(connectionString);

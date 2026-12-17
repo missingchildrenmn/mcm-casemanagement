@@ -48,6 +48,27 @@ public sealed partial class GuardrailTests
         Assert.IsEmpty(found, "AI packages are not allowed (AI-1): " + string.Join(", ", found));
     }
 
+    /// <summary>
+    /// The Aspire AppHost (dev/) is a development tool: the app never references Aspire. Aspire's
+    /// hosting packages bring AI-related libraries for its own tooling, which must never reach
+    /// the product (AI-1).
+    /// </summary>
+    [TestMethod]
+    public void AspireStaysDevelopmentOnly()
+    {
+        var assetFiles = Directory.GetFiles(Path.Combine(RepoRoot, "src"), "project.assets.json", SearchOption.AllDirectories);
+        Assert.IsNotEmpty(assetFiles, "Build the solution first: no project.assets.json found.");
+        var found = new List<string>();
+        foreach (var file in assetFiles)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var library in doc.RootElement.GetProperty("libraries").EnumerateObject())
+                if (library.Name.StartsWith("Aspire.", StringComparison.OrdinalIgnoreCase))
+                    found.Add(library.Name);
+        }
+        Assert.IsEmpty(found, "Aspire is for development only (dev/): " + string.Join(", ", found));
+    }
+
     /// <summary>SEC-6: everything the browser loads is served by the app.</summary>
     [TestMethod]
     public void NoThirdPartyFrontEndAssets()
