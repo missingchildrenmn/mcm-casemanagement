@@ -231,6 +231,7 @@ public sealed partial class ReminderMailer(
             // Not an address: no use trying every hour. Logged once a day until the Administrator fixes it.
             retryAt[email] = now + TimeSpan.FromDays(1);
             LogBadAddress(logger, userId);
+            CountMail(kinds, McmTelemetry.Outcomes.BadAddress);
             return false;
         }
         try

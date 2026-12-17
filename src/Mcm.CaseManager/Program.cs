@@ -139,9 +139,12 @@ try
 catch (Exception ex)
 {
     // Logged and sent before the process ends: otherwise a failed migration leaves no trace in a collector.
+    // Not rethrown: the runtime would print the exception's message to the console unscrubbed (SEC-8).
     app.Logger.LogCritical(ex, "Startup failed ({Error}).", ex.GetType().Name);
     app.Services.FlushMcmTelemetry();
-    throw;
+    // Disposing the app also empties the console logger's queue.
+    await app.DisposeAsync();
+    return 1;
 }
 if (string.IsNullOrWhiteSpace(malwareOptions.Host) && !app.Environment.IsDevelopment())
     app.Logger.LogWarning("Malware scanning is off (Malware:Host isn't set): uploads are stored as not scanned (DOC-5).");

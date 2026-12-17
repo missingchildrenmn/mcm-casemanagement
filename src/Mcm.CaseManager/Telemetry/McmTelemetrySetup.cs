@@ -11,7 +11,8 @@ namespace Mcm.CaseManager.Telemetry;
 /// <summary>
 /// OpenTelemetry: traces, metrics and logs, exported over OTLP to a collector run by MCM (or, before
 /// go-live, by Rocky): plan.md section 4 and SEC-6. Off unless <c>OTEL_EXPORTER_OTLP_ENDPOINT</c> is
-/// set; the exporter reads the standard <c>OTEL_*</c> variables (protocol, headers, service name).
+/// set; the exporter reads the standard <c>OTEL_*</c> variables (protocol, headers), and
+/// <c>OTEL_SERVICE_NAME</c> names the service when set.
 /// SEC-8 safeguards, applied before anything is exported (<see cref="TelemetryScrubbing"/>):
 /// no query strings, no database parameter values (Npgsql never records them; SQL text has
 /// placeholders only), no exception messages (type and stack frames only), and the app's own
@@ -50,8 +51,12 @@ public static class McmTelemetrySetup
         ArgumentNullException.ThrowIfNull(exportLogs);
         TelemetryScrubbing.ScrubRecordedExceptions();
         services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService(ServiceName,
-                serviceVersion: typeof(McmTelemetrySetup).Assembly.GetName().Version?.ToString()))
+            .ConfigureResource(resource =>
+            {
+                // OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES (Aspire sets both) win; otherwise "mcm-casemanager".
+                if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME")))
+                    resource.AddService(ServiceName, serviceVersion: typeof(McmTelemetrySetup).Assembly.GetName().Version?.ToString());
+            })
             .WithTracing(tracing =>
             {
                 tracing

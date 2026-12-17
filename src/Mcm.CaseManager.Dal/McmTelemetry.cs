@@ -57,6 +57,7 @@ public static class McmTelemetry
         public const string CutOff = "cut-off";
         public const string Sent = "sent";
         public const string NotRecorded = "sent-not-recorded";
+        public const string BadAddress = "bad-address";
     }
 
     /// <summary>Marks a span as failed with the exception's type only: its message may hold client data (SEC-8).</summary>

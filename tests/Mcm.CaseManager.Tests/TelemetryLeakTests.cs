@@ -80,6 +80,8 @@ public sealed class TelemetryLeakTests
                 // As Blazor's renderer does: the exception's message in the template.
                 logger.LogWarning(ex, "Unhandled exception rendering component: {Message}", ex.Message);
             }
+            // As ASP.NET Core's hosting log does at Information (off by default in appsettings).
+            logger.LogInformation("Request starting {Protocol} GET {Url}", "HTTP/1.1", $"http://localhost/people/{id}?q={Uri.EscapeDataString(q ?? string.Empty)}"); // encoded, as hosting logs it
 
             // An access-log entry whose detail holds the search text.
             await TestDatabase.DalFor(intake).Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, "person", [id], Detail: q));
@@ -155,6 +157,8 @@ public sealed class TelemetryLeakTests
         Assert.AreEqual("https://login.example.org/tenant/token",
             TelemetryScrubbing.WithoutQuery($"https://user:pw@login.example.org/tenant/token?name={FamilyName}#{GivenName}"));
         Assert.AreEqual("/people", TelemetryScrubbing.WithoutQuery($"/people?q={FamilyName}"));
+        Assert.AreEqual("GET https://host/people/1 and /people done",
+            TelemetryScrubbing.WithoutQueryStrings($"GET https://host/people/1?q={FamilyName}%20{GivenName} and /people?q={GivenName}#x done"));
 
         TelemetryScrubbing.ScrubRecordedExceptions();
         using var source = new ActivitySource("Mcm.CaseManager.Tests.Scrubbing");
@@ -175,7 +179,8 @@ public sealed class TelemetryLeakTests
         catch (InvalidOperationException ex)
         {
             activity.AddException(ex);
-        }        new TelemetryScrubbing.SpanScrubber().OnEnd(activity);
+        }
+        new TelemetryScrubbing.SpanScrubber().OnEnd(activity);
 
         var text = Describe(activity);
         Assert.IsFalse(Names.Any(n => text.Contains(n, StringComparison.Ordinal)), text);

@@ -13,7 +13,7 @@ namespace Mcm.CaseManager.Telemetry;
 /// Stack frames and exception types stay: they are code, not data.
 /// TelemetryLeakTests proves it with synthetic names.
 /// </summary>
-public static class TelemetryScrubbing
+public static partial class TelemetryScrubbing
 {
     /// <summary>Span tags dropped outright.</summary>
     private static readonly string[] DroppedTags = ["url.query", "http.target"];
@@ -83,7 +83,15 @@ public static class TelemetryScrubbing
         {
             ArgumentNullException.ThrowIfNull(data);
             if (data.Exception is not { } ex)
+            {
+                // No exception: the message and values keep their text, without query strings
+                // (a request URL logged at Information carries the search text).
+                if (data.FormattedMessage is { } message)
+                    data.FormattedMessage = WithoutQueryStrings(message);
+                if (data.Attributes is { } values0)
+                    data.Attributes = WithoutQueryStrings(values0);
                 return;
+            }
             var (template, values) = ScrubValues(data.Attributes);
             var attributes = new List<KeyValuePair<string, object?>>(values)
             {
@@ -95,6 +103,34 @@ public static class TelemetryScrubbing
             data.Body = template;
             data.Exception = null;
         }
+    }
+
+    /// <summary>A web address or path with a query string or fragment, in log text.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("""(?<url>(?:https?://|/)[^\s?#"'<>]*)[?#][^\s"'<>]*""")]
+    private static partial System.Text.RegularExpressions.Regex UrlWithQuery();
+
+    /// <summary>Log text with every web address's or path's query string and fragment removed.</summary>
+    public static string WithoutQueryStrings(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return UrlWithQuery().Replace(text, "${url}");
+    }
+
+    /// <summary>
+    /// A record's values with query strings removed from text, and values that are a query string
+    /// (ASP.NET Core's "QueryString") dropped.
+    /// </summary>
+    public static List<KeyValuePair<string, object?>> WithoutQueryStrings(IEnumerable<KeyValuePair<string, object?>> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var kept = new List<KeyValuePair<string, object?>>();
+        foreach (var value in values)
+        {
+            if (value.Key.Equals("QueryString", StringComparison.OrdinalIgnoreCase))
+                continue;
+            kept.Add(value.Key != OriginalFormat && value.Value is string text ? new(value.Key, WithoutQueryStrings(text)) : value);
+        }
+        return kept;
     }
 
     /// <summary>The name a log message template has among a record's values.</summary>
@@ -127,7 +163,8 @@ public static class TelemetryScrubbing
     public static string WithoutQuery(string url)
     {
         ArgumentNullException.ThrowIfNull(url);
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        // Only web addresses: on Linux "/people?q=..." parses as an absolute file: URI.
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             return uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         var cut = url.IndexOfAny(['?', '#']);
         return cut < 0 ? url : url[..cut];

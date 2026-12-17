@@ -41,10 +41,11 @@ Add `| where Log_s has "Warning" or Log_s has "Error"` for problems only. To fol
 reported, narrow to the minutes around the time they give, then use the record id from the
 page's address to find the matching line in the access-log reports in the app.
 
-To keep logs a different number of days (30 is the plan):
+To keep logs a different number of days (30 is the plan; Log Analytics allows 30 to 730), put
+the number in place of `<days>`:
 
 ```sh
-az monitor log-analytics workspace update -g $RG -n $LOGS --retention-time 30
+az monitor log-analytics workspace update -g $RG -n $LOGS --retention-time <days>
 ```
 
 ## Traces and metrics (optional)
@@ -77,7 +78,7 @@ What a collector receives:
 | Name | What |
 |---|---|
 | `mcm.access.events` | Access-log entries by action (`sign-in`, `sign-in-refused`, `access-denied`, `view`, `export`, ...) and record type |
-| `mcm.reminder_mail.messages` | Reminder emails by kind and outcome (`sent`, `failed`, `sent-not-recorded`) |
+| `mcm.reminder_mail.messages` | Reminder emails by kind and outcome (`sent`, `failed`, `sent-not-recorded`, `bad-address`: the user's notice address isn't valid) |
 | `mcm.match_check.duration`, `mcm.match_check.raised` | The nightly match check's time and the possible connections it raised |
 | `mcm.export.duration` | A full export's time, by outcome (`completed`, `refused`, `failed`, `cut-off`) |
 | `mcm.migration.duration` | The database migrations at startup |

@@ -12,7 +12,8 @@ namespace Mcm.CaseManager.Telemetry;
 /// Console logs as one JSON object per line ("Logging:Console:FormatterName": "mcm-json"), with
 /// the same SEC-8 rule as the OTLP logs (<see cref="TelemetryScrubbing.LogScrubber"/>): a record
 /// with an exception keeps its template, its non-text values, and the exception's type and stack
-/// frames, never its message. The trace and span ids tie a line to its request in a collector.
+/// frames, never its message; any other record loses the query strings in its text. The trace
+/// and span ids tie a line to its request in a collector.
 /// </summary>
 public sealed class McmJsonConsoleFormatter() : ConsoleFormatter(FormatterName)
 {
@@ -46,9 +47,9 @@ public sealed class McmJsonConsoleFormatter() : ConsoleFormatter(FormatterName)
             }
             else
             {
-                json.WriteString("Message", logEntry.Formatter(logEntry.State, null));
+                json.WriteString("Message", TelemetryScrubbing.WithoutQueryStrings(logEntry.Formatter(logEntry.State, null)));
                 if (values is not null)
-                    WriteState(json, values);
+                    WriteState(json, TelemetryScrubbing.WithoutQueryStrings(values));
             }
             json.WriteEndObject();
         }
