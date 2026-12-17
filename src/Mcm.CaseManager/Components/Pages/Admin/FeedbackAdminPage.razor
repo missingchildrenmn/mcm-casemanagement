@@ -1,0 +1,44 @@
+@page "/admin/feedback"
+@attribute [Authorize(Roles = McmRoles.Administrator)]
+@using Mcm.CaseManager.Business.Feedback
+@inject IDataPortal<FeedbackList> ListPortal
+
+<PageTitle>Feedback · MCM Case Manager</PageTitle>
+
+<h1>Feedback</h1>
+
+<p>Everyone's feedback from testing, newest first, with what triage did with it.</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (items is null)
+{
+    <p>Loading…</p>
+}
+else if (items.Count == 0)
+{
+    <p>No feedback yet.</p>
+}
+else
+{
+    <FeedbackItems Items="items" />
+}
+
+@code {
+    private FeedbackList? items;
+    private string? loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            items = await ListPortal.PortalFetchAsync(true);
+        }
+        catch (DataPortalException ex)
+        {
+            loadError = UiMessages.For(ex, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+        }
+    }
+}

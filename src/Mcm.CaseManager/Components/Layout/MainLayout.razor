@@ -1,11 +1,16 @@
 @inherits LayoutComponentBase
 @inject McmEnvironment Environment
+@inject NavigationManager Navigation
 
 <div class="page">
     <header class="app-header">
         <a class="app-brand" href="">MCM Case Manager</a>
         <AuthorizeView>
             <Authorized>
+                @if (FeedbackOpen && RouteData?.PageType != typeof(Mcm.CaseManager.Components.Pages.FeedbackPage))
+                {
+                    <a class="btn btn-sm btn-light app-feedback" href="@FeedbackPages.LinkFor(RouteData?.PageType, Navigation.ToBaseRelativePath(Navigation.Uri))">Feedback</a>
+                }
                 <span class="app-user">@context.User.Identity?.Name</span>
                 <form method="post" action="sign-out" class="app-signout">
                     <AntiforgeryToken />
@@ -33,6 +38,13 @@
         @Body
     </main>
 </div>
+
+@code {
+    [CascadingParameter] public RouteData? RouteData { get; set; }
+
+    /// <summary>Feedback is collected only while the app is being tested (development and test databases).</summary>
+    private bool FeedbackOpen => Environment.TakesFeedback;
+}
 
 <div id="blazor-error-ui" data-nosnippet>
     Something went wrong.

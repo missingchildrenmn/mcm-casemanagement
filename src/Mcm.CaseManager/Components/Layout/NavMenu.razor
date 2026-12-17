@@ -1,3 +1,4 @@
+@inject McmEnvironment Environment
 <nav class="app-nav" aria-label="Main">
     <NavLink class="app-nav-link" href="" Match="NavLinkMatch.All">My work</NavLink>
     <NavLink class="app-nav-link" href="hours">Hours</NavLink>
@@ -23,6 +24,10 @@
         <NavLink class="app-nav-link" href="admin/lists">Lists</NavLink>
         <NavLink class="app-nav-link" href="admin/settings">Settings</NavLink>
         <NavLink class="app-nav-link" href="admin/retention">Retention periods</NavLink>
+        @if (Environment.TakesFeedback)
+        {
+            <NavLink class="app-nav-link" href="admin/feedback">Feedback</NavLink>
+        }
     </AuthorizeView>
     <AuthorizeView Roles="@McmRoles.Director">
         <NavLink class="app-nav-link" href="connections">Possible connections</NavLink>
