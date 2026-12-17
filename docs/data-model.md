@@ -1252,7 +1252,9 @@ about who holds the Reporter role.
 development and test databases (the Feedback button in the top bar; the data layer refuses it
 elsewhere). Besides the text the app records when, the app user (id and display name at the time),
 the page's route pattern and component name (never its address: no record ids or query strings)
-and the build. What was sent can't be changed (trigger). A triage agent reads it with its own login,
+and the build. What was sent can't be changed (trigger), and the app login can't update or delete
+rows. The body is left out of the change log (free text could hold client details despite the
+form's warning), so deleting a row as `mcm_owner` removes it for good. A triage agent reads it with its own login,
 `mcm_triage` (`deploy/db/feedback-triage.sql`), which may set only `status`, `issue_url` and
 `reply`; `replied_at` follows the reply. Users see their own feedback with its status and
 reply; Administrators see everyone's (access-logged). See `deploy/runbooks/feedback-triage.md`.

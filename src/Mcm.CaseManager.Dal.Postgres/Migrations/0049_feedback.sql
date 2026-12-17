@@ -68,7 +68,10 @@ $$;
 CREATE TRIGGER feedback_keep BEFORE INSERT OR UPDATE ON mcm.feedback
     FOR EACH ROW EXECUTE FUNCTION mcm.feedback_keep();
 
-SELECT mcm.enable_standard_triggers('mcm.feedback');
+-- The body is never copied into the change log: it is free text and could hold client details
+-- despite the form's warning. It can't change once sent, so the row itself is the record, and
+-- deleting a row (as mcm_owner, runbook) removes the text for good.
+SELECT mcm.enable_standard_triggers('mcm.feedback', 'body');
 
 -- The app only stores and reads feedback; answering it is the triage login's job.
 REVOKE UPDATE, DELETE ON mcm.feedback FROM mcm_app;

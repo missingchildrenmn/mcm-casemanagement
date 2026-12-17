@@ -22,8 +22,9 @@ Administrators see everyone's at **Feedback** (`/admin/feedback`).
 ## The triage agent's login
 
 The agent reads and answers feedback directly in the database with its own login, `mcm_triage`,
-which can read `mcm.feedback` and change only `status`, `issue_url` and `reply`. Nothing else in
-the database is visible to it. Create it once per test database, after the app has run its
+which can read `mcm.feedback` and change only `status`, `issue_url` and `reply`. It can read
+no other application data (like every login, it still sees PostgreSQL's own catalog, such as role
+and database names). Create it once per test database, after the app has run its
 migrations, as the server's admin role:
 
 ```sh
@@ -35,8 +36,8 @@ The script refuses to run on a pilot or production database. Keep the password i
 manager, and give the agent only a connection string with this login. On Azure, the agent's
 address must also be allowed by the server's firewall.
 
-To remove it: `REVOKE ALL ON mcm.feedback FROM mcm_triage; REVOKE USAGE ON SCHEMA mcm FROM
-mcm_triage; REVOKE CONNECT ON DATABASE mcm FROM mcm_triage; DROP ROLE mcm_triage;`.
+To remove it, run `DROP OWNED BY mcm_triage;` as the admin role in **every** database the script
+was run on (it removes the login's grants there), then `DROP ROLE mcm_triage;`.
 
 ## What the agent does
 
@@ -65,4 +66,11 @@ mcm_triage; REVOKE CONNECT ON DATABASE mcm FROM mcm_triage; DROP ROLE mcm_triage
 Statuses: `new` (not looked at yet), `triaged` (looked at, nothing to do yet), `issue_opened`,
 `answered`, `closed`. `issue_url` must be a `https://github.com/...` link. `replied_at` is set
 by the database when the reply changes. What the user wrote, when and where can't be changed.
-Every change is in the change log under the `mcm_triage` login.
+Every change is in the change log under the `mcm_triage` login, with no app user.
+
+## Feedback that includes client details
+
+The form warns against it, but feedback is free text. Its body is never copied into the change
+log, so deleting the row removes it for good. Connect as `mcm_owner` and run
+`DELETE FROM mcm.feedback WHERE id = '<id>';` (the change log records that a row was deleted,
+without the text), and tell the person who sent it.

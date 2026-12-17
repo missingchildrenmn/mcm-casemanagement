@@ -114,6 +114,7 @@ public sealed class FeedbackTests
             "cases/0193b0a4-1111-7000-8000-000000000001/timeline?tab=all");
         Assert.AreEqual("feedback?page=%2Fcases%2F%7BCaseId%3Aguid%7D%2Ftimeline&component=CaseTimelinePage", link);
         Assert.AreEqual("feedback", FeedbackPages.LinkFor(null, "anything"));
+        Assert.AreEqual("feedback?page=%2Fhours&component=HoursPage", FeedbackPages.LinkFor(typeof(Mcm.CaseManager.Components.Pages.Team.HoursPage), "hours"));
     }
 
     [TestMethod]
@@ -185,6 +186,10 @@ public sealed class FeedbackTests
         await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
         Assert.IsTrue(await s.Connection.ExecuteScalarAsync<bool>(s.Command(
             "SELECT EXISTS (SELECT 1 FROM audit.change_log WHERE table_name = 'mcm.feedback' AND record_id = @id AND db_login = 'mcm_triage' AND user_id IS NULL)",
+            new { id })));
+        // The free text is never copied into the change log.
+        Assert.IsFalse(await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+            "SELECT EXISTS (SELECT 1 FROM audit.change_log WHERE table_name = 'mcm.feedback' AND record_id = @id AND new_values::text LIKE '%Where is the export%')",
             new { id })));
     }
 

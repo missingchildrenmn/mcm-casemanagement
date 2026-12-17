@@ -40,19 +40,29 @@ public static class FeedbackPages
         return (route is not null && routes.Contains(route, StringComparer.Ordinal) ? route : string.Empty, component);
     }
 
+    /// <summary>Literal segments match by name, parameters any value; {x?} may be missing and {*x} takes the rest.</summary>
+    private static bool Matches(string[] segments, string[] parts)
+    {
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var segment = segments[i];
+            if (segment.StartsWith("{*", StringComparison.Ordinal))
+                return true;
+            if (i >= parts.Length)
+                return segment.StartsWith('{') && segment.EndsWith("?}", StringComparison.Ordinal);
+            if (!segment.StartsWith('{') && !string.Equals(segment, Uri.UnescapeDataString(parts[i]), StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return parts.Length == segments.Length;
+    }
+
     private static string? Match(string[] routes, string relativePath)
     {
         var path = relativePath.Split('?', '#')[0].Trim('/');
         var parts = path.Length == 0 ? [] : path.Split('/');
         foreach (var route in routes)
         {
-            var segments = route.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segments.Length != parts.Length)
-                continue;
-            var matches = true;
-            for (var i = 0; i < segments.Length && matches; i++)
-                matches = segments[i].StartsWith('{') || string.Equals(segments[i], Uri.UnescapeDataString(parts[i]), StringComparison.OrdinalIgnoreCase);
-            if (matches)
+            if (Matches(route.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries), parts))
                 return route;
         }
         return null;

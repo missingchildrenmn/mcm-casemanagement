@@ -6,8 +6,8 @@
 --
 --   psql "host=<server> dbname=mcm user=<admin>" -v triage_password=... -f feedback-triage.sql
 --
--- mcm_triage can read mcm.feedback and change only its status, issue_url and reply; nothing
--- else in the database. Its changes are in the change log under its own login. It refuses to run
+-- mcm_triage can read mcm.feedback and change only its status, issue_url and reply; no other
+-- application data. Its changes are in the change log under its own login. It refuses to run
 -- on a pilot or production database. See deploy/runbooks/feedback-triage.md.
 
 \set ON_ERROR_STOP on
