@@ -17,6 +17,12 @@ public sealed class McmEnvironment(NpgsqlDataSource dataSource, IConfiguration c
 
     public bool DevSignInEnabled { get; private set; }
 
+    /// <summary>
+    /// The Feedback button shows while the app is being tested (development and test databases);
+    /// saving feedback checks the database again (FeedbackDal).
+    /// </summary>
+    public bool TakesFeedback => DatabaseInfo.AllowsSyntheticData(Name);
+
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         Name = await DatabaseInfo.GetEnvironmentAsync(dataSource, ct) ?? "unknown";

@@ -16,6 +16,8 @@ runs:
   users see when it is down, and how to check it.
 - [Logs and telemetry](telemetry.md): where the app's logs go (30 days), reading them, and
   sending traces and metrics to a collector MCM runs.
+- [Feedback from testing](feedback-triage.md): the Feedback button on test databases, what it
+  records, and the triage agent's login that reads it and writes back issue links and replies.
 - [Respond to a suspected breach](breach-response.md): who does what, containing a lost
   device, a misused account, a leaked secret or a compromised host, the audit reports that show
   what happened, and deciding who must be told.

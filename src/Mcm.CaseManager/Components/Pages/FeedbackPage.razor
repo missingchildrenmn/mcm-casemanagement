@@ -1,0 +1,134 @@
+@page "/feedback"
+@attribute [Authorize]
+@using Mcm.CaseManager.Business.Feedback
+@inject IDataPortal<FeedbackEdit> FeedbackPortal
+@inject IDataPortal<FeedbackList> ListPortal
+@inject Csla.Blazor.ViewModel<FeedbackEdit> vm
+
+<PageTitle>Feedback · MCM Case Manager</PageTitle>
+
+<h1>Feedback</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-warning">@loadError</div>
+}
+else if (vm.Model is null)
+{
+    <p>Loading…</p>
+}
+else if (!vm.Model.IsOpen)
+{
+    <p>Feedback is only collected while the app is being tested.</p>
+}
+else
+{
+    var m = vm.Model;
+    <p>
+        Tell us what worked, what didn't, or what you expected to happen.
+        @if (!string.IsNullOrEmpty(m.PageRoute))
+        {
+            <text>We'll note that you were on <code>@m.PageRoute</code>, and when you sent it.</text>
+        }
+        else
+        {
+            <text>We'll note when you sent it.</text>
+        }
+    </p>
+    <div class="alert alert-warning" role="note">
+        Don't include names, case details or anything else about the people MCM works with. Describe what you did instead,
+        such as "I opened a case's timeline and clicked Print".
+    </div>
+    @if (sent)
+    {
+        <div class="alert alert-success" role="status">Thanks: your feedback was sent. Replies show below.</div>
+    }
+    <form class="feedback-form" @onsubmit="SendAsync">
+        <TextField Property="vm.GetPropertyInfo(() => m.Body)" Rows="8"
+                   Hint="@($"Up to {FeedbackLimits.Body} characters.")" />
+        @if (saveError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@saveError</div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving || string.IsNullOrWhiteSpace(m.Body))">@(saving ? "Sending…" : "Send feedback")</button>
+        </div>
+    </form>
+}
+
+@if (mine is { Count: > 0 })
+{
+    <h2 class="h5 mt-4">Your feedback</h2>
+    <FeedbackItems Items="mine" ShowUser="false" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "page")] public string? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "component")] public string? Component { get; set; }
+
+    private string? loadError;
+    private string? saveError;
+    private bool saving;
+    private bool sent;
+    private FeedbackList? mine;
+
+    protected override async Task OnInitializedAsync()
+    {
+        vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        await NewFormAsync();
+        await LoadMineAsync();
+    }
+
+    private async Task NewFormAsync()
+    {
+        // Only the app's own page patterns are kept: never an address someone typed in.
+        var (route, component) = FeedbackPages.Validate(Page, Component);
+        await vm.RefreshAsync(async () => await FeedbackPortal.PortalCreateAsync(route, component));
+        if (vm.Model is null)
+            loadError = UiMessages.For(vm.Exception, UiMessages.OpenFailed) ?? UiMessages.OpenFailed;
+    }
+
+    private async Task LoadMineAsync()
+    {
+        try
+        {
+            mine = await ListPortal.PortalFetchAsync(false);
+        }
+        catch (DataPortalException)
+        {
+            mine = null;
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (vm.Model is not { IsSavable: true } || saving)
+            return;
+        saving = true;
+        saveError = null;
+        sent = false;
+        try
+        {
+            await vm.SaveAsync();
+            if (vm.Exception is null && string.IsNullOrEmpty(vm.ViewModelErrorText))
+            {
+                sent = true;
+                await NewFormAsync();
+                await LoadMineAsync();
+            }
+            else
+            {
+                saveError = UiMessages.For(vm.Exception) ?? vm.ViewModelErrorText;
+            }
+        }
+        catch (DataPortalException ex)
+        {
+            saveError = UiMessages.For(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

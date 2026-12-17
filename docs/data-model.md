@@ -1246,6 +1246,17 @@ Running a period both ways shows how many paper records it has, a difference sma
 suppression (RPT-5) doesn't check; like comparing overlapping periods, this is left to MCM's judgment
 about who holds the Reporter role.
 
+### Feedback from testing
+
+`feedback` (migration `0049_feedback.sql`): free-text feedback about the app, taken only on
+development and test databases (the Feedback button in the top bar; the data layer refuses it
+elsewhere). Besides the text the app records when, the app user (id and display name at the time),
+the page's route pattern and component name (never its address: no record ids or query strings)
+and the build. What was sent can't be changed (trigger). A triage agent reads it with its own login,
+`mcm_triage` (`deploy/db/feedback-triage.sql`), which may set only `status`, `issue_url` and
+`reply`; `replied_at` follows the reply. Users see their own feedback with its status and
+reply; Administrators see everyone's (access-logged). See `deploy/runbooks/feedback-triage.md`.
+
 ## Mapping from MCM's planning document
 
 | MCM document | This model |

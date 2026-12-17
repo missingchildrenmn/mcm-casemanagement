@@ -645,3 +645,7 @@ h1:focus {
     margin-bottom: 0.75rem;
     font-size: 0.9rem;
 }
+
+.feedback-body {
+    white-space: pre-wrap;
+}
