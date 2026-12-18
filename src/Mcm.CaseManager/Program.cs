@@ -87,7 +87,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.LoginPath = "/sign-in";
         options.LogoutPath = "/sign-out";
         options.AccessDeniedPath = "/access-denied";
-        options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+        // Ends after inactivity (SEC-5): open pages renew it while there's activity (js/session.js).
+        options.ExpireTimeSpan = McmSession.IdleTimeout;
         options.SlidingExpiration = true;
         options.Events.OnValidatePrincipal = McmCookieEvents.ValidatePrincipalAsync;
     })

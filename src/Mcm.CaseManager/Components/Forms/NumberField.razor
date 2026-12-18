@@ -1,8 +1,10 @@
 @using System.Globalization
 @*
-    A whole-number box for an int? CSLA property; empty means no value. Text that isn't a number
-    is passed to the object as an out-of-range value, so the object's own rule marks it invalid
-    and Save stays disabled; the typed text stays in the box so it can be corrected.
+    A whole-number box for an int or int? CSLA property. Empty means no value for int?; an int
+    can't be empty, so an empty box is treated like text that isn't a number. Such text is
+    passed to the object as an out-of-range value, so the object's own rule marks it invalid
+    and Save stays disabled; the typed text stays in the box so it can be corrected. (Giving
+    null to an int property threw inside the setter and ended the whole Blazor session.)
 *@
 @if (Property.CanRead)
 {
@@ -34,15 +36,18 @@
 
     private bool HasError => !string.IsNullOrEmpty(Property.ErrorText);
 
+    /// <summary>True when the bound property is int?, so an empty box sets null.</summary>
+    private bool AllowsEmpty => BoundProperty.AcceptsNull(Property);
+
     private string Text
     {
         get => badText ?? (Property.Value is int n ? n.ToString(CultureInfo.InvariantCulture) : string.Empty);
         set
         {
             badText = null;
-            if (string.IsNullOrWhiteSpace(value))
+            if (string.IsNullOrWhiteSpace(value) && AllowsEmpty)
                 Property.Value = null;
-            else if (int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+            else if (int.TryParse((value ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
                 Property.Value = n;
             else
             {

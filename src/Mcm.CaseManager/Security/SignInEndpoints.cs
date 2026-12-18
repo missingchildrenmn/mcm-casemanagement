@@ -49,6 +49,22 @@ public static class SignInEndpoints
             })
             .AllowAnonymous();
 
+        // Activity ping from an open page (js/session.js, SEC-5). Signed-in users only (the
+        // fallback policy); the cookie handler renews the cookie (McmCookieEvents). It changes
+        // nothing else, so another site posting here could at most keep a session alive.
+        // The page sends the user it was shown for: if the browser has since signed in as
+        // someone else (another tab), the answer is 409 and the page reloads as that person.
+        app.MapPost(McmSession.AlivePath, (HttpContext http, [FromQuery] Guid? user) =>
+            {
+                if (user is null || user == McmPrincipalFactory.GetUserId(http.User))
+                    return Results.NoContent();
+                // Else the status-code page would re-run this POST as /not-found and answer 400.
+                if (http.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } pages)
+                    pages.Enabled = false;
+                return Results.Conflict();
+            })
+            .DisableAntiforgery();
+
         // Binds no form fields, so minimal-API antiforgery wouldn't check it on its own: checked
         // here, so another site can't sign people out.
         app.MapPost("/sign-out", async (HttpContext http, IAntiforgery antiforgery, NpgsqlDataSource dataSource) =>
@@ -56,16 +72,41 @@ public static class SignInEndpoints
                 if (!await antiforgery.IsRequestValidAsync(http))
                     return Results.BadRequest();
 
-                var userId = McmPrincipalFactory.GetUserId(http.User);
-                if (userId is not null)
-                {
-                    await PostgresDal.ForUser(dataSource, userId.Value, McmPrincipalFactory.GetSessionId(http.User))
-                        .Audit.WriteAccessAsync(new AccessLogEntry(AccessAction.SignOut), http.RequestAborted);
-                }
-                await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                await EndSessionAsync(http, dataSource, AccessAction.SignOut);
                 return Results.LocalRedirect("/sign-in?signedOut=1");
             })
             .AllowAnonymous();
+
+        // An open page saw no activity for the idle limit (js/session.js, SEC-5): sign out on the
+        // server too, so the cookie can't be renewed afterwards, and log the timeout (AUD-10).
+        app.MapPost(McmSession.TimedOutPath, async (HttpContext http, IAntiforgery antiforgery, NpgsqlDataSource dataSource) =>
+            {
+                if (http.User.Identity?.IsAuthenticated == true)
+                {
+                    // Only the user the page was shown for: if another tab has since signed in
+                    // as someone else, that session isn't this page's to end.
+                    var form = await http.Request.ReadFormAsync(http.RequestAborted);
+                    if (!Guid.TryParse(form["userId"], out var pageUser) || pageUser != McmPrincipalFactory.GetUserId(http.User))
+                        return Results.LocalRedirect("/sign-in?timedOut=1");
+                    // The token is tied to the user, so it's checked only while still signed in.
+                    if (!await antiforgery.IsRequestValidAsync(http))
+                        return Results.BadRequest();
+                    await EndSessionAsync(http, dataSource, AccessAction.SessionTimeout);
+                }
+                return Results.LocalRedirect("/sign-in?timedOut=1");
+            })
+            .AllowAnonymous();
+    }
+
+    private static async Task EndSessionAsync(HttpContext http, NpgsqlDataSource dataSource, string action)
+    {
+        var userId = McmPrincipalFactory.GetUserId(http.User);
+        if (userId is not null)
+        {
+            await PostgresDal.ForUser(dataSource, userId.Value, McmPrincipalFactory.GetSessionId(http.User))
+                .Audit.WriteAccessAsync(new AccessLogEntry(action), http.RequestAborted);
+        }
+        await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
 }
 

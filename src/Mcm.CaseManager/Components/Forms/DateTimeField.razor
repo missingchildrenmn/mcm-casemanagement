@@ -58,7 +58,7 @@
                     : McmTime.Zone.GetUtcOffset(unspecified);
                 Property.Value = new DateTimeOffset(unspecified, offset).ToUniversalTime();
             }
-            else if (Nullable)
+            else if (Nullable && BoundProperty.AcceptsNull(Property))
             {
                 Property.Value = null;
             }

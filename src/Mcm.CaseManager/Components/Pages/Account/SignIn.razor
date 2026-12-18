@@ -18,6 +18,10 @@
 {
     <p class="alert alert-info">You've signed out.</p>
 }
+else if (TimedOut)
+{
+    <p class="alert alert-info">You were signed out after @((int)McmSession.IdleTimeout.TotalMinutes) minutes without activity. Sign in again to carry on.</p>
+}
 @if (failed == "provider")
 {
     <p class="alert alert-warning">The sign-in didn't finish. Try again, or use another account.</p>
@@ -94,7 +98,12 @@ else if (!Environment.DevSignInEnabled)
     [SupplyParameterFromQuery]
     private string? failed { get; set; }
 
+    [SupplyParameterFromQuery]
+    private string? timedOut { get; set; }
+
     private bool SignedOut => !string.IsNullOrEmpty(signedOut);
+
+    private bool TimedOut => !string.IsNullOrEmpty(timedOut);
 
     private bool Failed => !string.IsNullOrEmpty(failed);
 
