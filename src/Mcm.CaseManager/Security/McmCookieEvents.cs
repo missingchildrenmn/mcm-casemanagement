@@ -37,5 +37,23 @@ public static class McmCookieEvents
         }
 
         context.ReplacePrincipal(principal);
+
+        // The page's activity ping (js/session.js) renews the cookie every time, not only once
+        // half its life has passed, so it runs out a full idle limit after the last activity.
+        if (context.HttpContext.Request.Path.Equals(McmSession.AlivePath, StringComparison.OrdinalIgnoreCase))
+            context.ShouldRenew = true;
     }
+}
+
+/// <summary>Sign-in session lifetime (SEC-5).</summary>
+public static class McmSession
+{
+    /// <summary>A session ends after this long without activity.</summary>
+    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
+
+    /// <summary>Where an open page reports activity (js/session.js); renews the sign-in cookie.</summary>
+    public const string AlivePath = "/session/alive";
+
+    /// <summary>Where an open page goes after the idle limit (js/session.js); signs out and logs a timeout.</summary>
+    public const string TimedOutPath = "/session/timed-out";
 }

@@ -18,6 +18,16 @@
     <Routes @rendermode="PageRenderMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    @if (PageRenderMode is not null && HttpContext.User.Identity?.IsAuthenticated == true)
+    {
+        @* Keeps the sign-in alive while the person works; ends it after inactivity (SEC-5). *@
+        <form id="session-timed-out" method="post" action="@Mcm.CaseManager.Security.McmSession.TimedOutPath.TrimStart('/')" hidden>
+            <AntiforgeryToken />
+            <input type="hidden" name="userId" value="@PageUserId" />
+        </form>
+        <script src="@Assets["js/session.js"]" data-user-id="@PageUserId"
+                data-idle-minutes="@((int)Mcm.CaseManager.Security.McmSession.IdleTimeout.TotalMinutes)"></script>
+    }
     @if (PageRenderMode is null)
     {
         @* Sign-in pages: the second-factor page's passkey buttons (SEC-1). *@
@@ -30,6 +40,9 @@
 @code {
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
+
+    // The signed-in user the page is shown for (js/session.js checks the browser still has them).
+    private Guid? PageUserId => Mcm.CaseManager.Business.Security.McmPrincipalFactory.GetUserId(HttpContext.User);
 
     // Interactive Server everywhere except sign-in pages, which are plain server-rendered forms.
     // No prerendering: each page loads its data once, so it's read and access-logged once (AUD-2).
