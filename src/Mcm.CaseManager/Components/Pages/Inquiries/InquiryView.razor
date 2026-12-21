@@ -215,12 +215,19 @@ else
     <section class="mt-4 status-panel">
         <h2 class="h5">@(q.IsClosed ? "Reopen" : "Close")</h2>
         <label class="form-label" for="status-reason">@(q.IsClosed ? "What's new" : "Why it's being closed")</label>
-        <textarea id="status-reason" class="form-control mb-2" rows="2" @bind="reason" @bind:event="oninput"></textarea>
+        @* The button stays clickable without a reason: a disabled button gave no hint that the box
+           above it had to be filled in first. A click with an empty box says so instead. *@
+        <textarea id="status-reason" class="form-control @(reasonMissing ? "is-invalid" : "")" rows="2"
+                  aria-describedby="status-reason-help" aria-invalid="@(reasonMissing ? "true" : null)"
+                  @ref="reasonBox" @bind="reason" @bind:event="oninput" @bind:after="ReasonChanged"></textarea>
+        <div id="status-reason-help" class="@(reasonMissing ? "invalid-feedback d-block" : "form-text") mb-2">
+            @(q.IsClosed ? "Say what's new before reopening; it's kept in the history below." : "Say why before closing; it's kept in the history below.")
+        </div>
         @if (statusError is not null)
         {
-            <div class="alert alert-danger">@statusError</div>
+            <div class="alert alert-danger" role="alert">@statusError</div>
         }
-        <button type="button" class="btn btn-outline-primary" disabled="@(changing || string.IsNullOrWhiteSpace(reason))" @onclick="ChangeStatusAsync">
+        <button type="button" class="btn btn-outline-primary" disabled="@changing" @onclick="ChangeStatusAsync">
             @(q.IsClosed ? "Reopen inquiry" : "Close inquiry")
         </button>
 
@@ -254,11 +261,14 @@ else
     private string? statusError;
     private string reason = string.Empty;
     private bool changing;
+    private bool reasonMissing;
+    private ElementReference reasonBox;
 
     protected override async Task OnParametersSetAsync()
     {
         inquiry = null;
         error = null;
+        reasonMissing = false;
         try
         {
             inquiry = await InquiryPortal.PortalFetchAsync(Id);
@@ -273,10 +283,23 @@ else
         }
     }
 
+    private void ReasonChanged()
+    {
+        if (!string.IsNullOrWhiteSpace(reason))
+            reasonMissing = false;
+    }
+
     private async Task ChangeStatusAsync()
     {
-        if (inquiry is null || changing || string.IsNullOrWhiteSpace(reason))
+        if (inquiry is null || changing)
             return;
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            reasonMissing = true;
+            await reasonBox.FocusAsync();
+            return;
+        }
+        reasonMissing = false;
         changing = true;
         statusError = null;
         try
