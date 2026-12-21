@@ -1,0 +1,66 @@
+@* Says why a Save button is greyed out (it's disabled until the record can be saved): what still
+   needs fixing anywhere in the record, also on a tab or row not on screen, or that nothing has
+   changed yet. Put it right after the Save button. *@
+@inject Csla.ApplicationContext ApplicationContext
+@if (Model is not null && !Saving && CanEdit && MayEdit(Model))
+{
+    var problems = Problems(Model);
+    if (problems.Count > 0)
+    {
+        @* w-100 + order-last: in a flex button row the list wraps onto its own line after the buttons.
+           No live role: it changes on every keystroke, and each field already announces its own message.
+           A new record starts with empty required fields: that list is a to-do, not an error. *@
+        <div class="save-blocked small mt-2 w-100 order-last @(Model.IsNew ? "text-muted" : "text-danger")">
+            @if (problems.Count == 1)
+            {
+                <span>@(Model.IsNew ? "To save, first:" : "To save, fix this first:") @problems[0]</span>
+            }
+            else
+            {
+                <span>@(Model.IsNew ? "To save, first:" : "To save, fix these first:")</span>
+                <ul class="mb-0">
+                    @foreach (var p in problems)
+                    {
+                        <li>@p</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+    else if (Model.IsBusy)
+    {
+        <span class="save-blocked text-muted small ms-2" role="status">Checking…</span>
+    }
+    else if (!Model.IsDirty && ShowUnchanged)
+    {
+        <span class="save-blocked text-muted small ms-2" role="status">No changes to save yet.</span>
+    }
+}
+
+@code {
+    /// <summary>The record the Save button saves (usually vm.Model).</summary>
+    [Parameter] public Csla.Core.ITrackStatus? Model { get; set; }
+
+    /// <summary>True while a save is running: the note is hidden then.</summary>
+    [Parameter] public bool Saving { get; set; }
+
+    /// <summary>False when the person can only read the record: there's no Save to explain then.</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
+
+    /// <summary>False while the page shows its own "Saved." message, so the two don't stand together.</summary>
+    [Parameter] public bool ShowUnchanged { get; set; } = true;
+
+    // The Save button is also off when the person may not create or edit this kind of record
+    // (vm.CanSave checks it): then "no changes" or a rule list would point the wrong way.
+    private bool MayEdit(object model) => Csla.Rules.BusinessRules.HasPermission(ApplicationContext,
+        Model is { IsNew: true } ? Csla.Rules.AuthorizationActions.CreateObject : Csla.Rules.AuthorizationActions.EditObject, model);
+
+    // Every broken error rule in the object graph (the record and its child rows), each message once.
+    private static List<string> Problems(object model) =>
+        Csla.Rules.BusinessRules.GetAllBrokenRules(model, true)
+            .SelectMany(node => node.BrokenRules)
+            .Where(r => r.Severity == Csla.Rules.RuleSeverity.Error && !string.IsNullOrWhiteSpace(r.Description))
+            .Select(r => r.Description)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+}

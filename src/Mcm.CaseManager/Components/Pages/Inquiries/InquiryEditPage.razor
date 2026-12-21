@@ -178,10 +178,7 @@ else
         <div class="form-actions">
             <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
             <a class="btn btn-outline-secondary" href="@(q.IsNew ? "inquiries" : $"inquiries/{q.Id}")">Cancel</a>
-            @if (!q.IsValid)
-            {
-                <span class="text-danger small">Fix the items marked in red to save.</span>
-            }
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
         </div>
     </div>
 }

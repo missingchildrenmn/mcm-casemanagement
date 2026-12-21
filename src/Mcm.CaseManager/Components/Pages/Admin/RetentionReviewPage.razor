@@ -53,6 +53,7 @@ else
                             @if (d.CanApply)
                             {
                                 <input type="checkbox" class="form-check-input retention-pick" aria-label="@($"Choose {d.Label}")"
+                                       aria-describedby="@required.DescribedBy("retention-pick")"
                                        checked="@chosen.Contains(d.RecordId)" @onchange="e => Choose(d.RecordId, e.Value is true)" />
                             }
                         </td>
@@ -90,8 +91,9 @@ else
         @if (review.Due.Any(d => d.CanApply))
         {
             <div class="mb-3">
-                <button type="button" class="btn btn-outline-danger btn-sm retention-reduce" disabled="@(busy || chosen.Count == 0)"
-                        @onclick="() => confirmReduce = true">Apply the policy to the chosen records…</button>
+                <button type="button" class="btn btn-outline-danger btn-sm retention-reduce" disabled="@busy"
+                        @onclick="StartApplyAsync">Apply the policy to the chosen records…</button>
+                <MissingTextNote Of="required" For="retention-pick">Tick the records to apply the policy to first.</MissingTextNote>
             </div>
         }
     }
@@ -206,6 +208,16 @@ else
     private string? holdReason;
     private readonly HashSet<Guid> chosen = [];
     private bool confirmReduce;
+    // With nothing ticked the note shows by the button; the cursor stays there (no element has the
+    // "retention-pick" id, so nothing moves: the table can be a screen away from the note).
+    private async Task StartApplyAsync()
+    {
+        if (busy || review is null)
+            return;
+        if (!await required.CheckAsync(JS, ("retention-pick", chosen.Count > 0)))
+            return;
+        confirmReduce = true;
+    }
     private string? reducedMessage;
     private Guid? releaseFor;
 
@@ -221,7 +233,10 @@ else
     private void Choose(Guid recordId, bool on)
     {
         if (on)
+        {
             chosen.Add(recordId);
+            required.Typed("retention-pick", true);
+        }
         else
             chosen.Remove(recordId);
         confirmReduce = false;
