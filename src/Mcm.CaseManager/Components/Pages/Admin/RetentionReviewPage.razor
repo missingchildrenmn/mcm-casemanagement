@@ -53,7 +53,7 @@ else
                             @if (d.CanApply)
                             {
                                 <input type="checkbox" class="form-check-input retention-pick" aria-label="@($"Choose {d.Label}")"
-                                       id="@(d.RecordId == FirstPick ? "retention-pick" : null)" aria-describedby="@required.DescribedBy("retention-pick")"
+                                       aria-describedby="@required.DescribedBy("retention-pick")"
                                        checked="@chosen.Contains(d.RecordId)" @onchange="e => Choose(d.RecordId, e.Value is true)" />
                             }
                         </td>
@@ -208,11 +208,8 @@ else
     private string? holdReason;
     private readonly HashSet<Guid> chosen = [];
     private bool confirmReduce;
-
-    // The first record that can be ticked (its box gets the cursor when nothing is ticked).
-    private Guid? FirstPick => review?.Due.FirstOrDefault(d => d.CanApply)?.RecordId;
-
-    // The first tick box gets the cursor when the button is clicked with nothing ticked.
+    // With nothing ticked the note shows by the button; the cursor stays there (no element has the
+    // "retention-pick" id, so nothing moves: the table can be a screen away from the note).
     private async Task StartApplyAsync()
     {
         if (busy || review is null)

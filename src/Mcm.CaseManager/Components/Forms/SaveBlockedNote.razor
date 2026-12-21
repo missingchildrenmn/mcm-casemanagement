@@ -7,15 +7,17 @@
     var problems = Problems(Model);
     if (problems.Count > 0)
     {
-        @* w-100 + order-last: in a flex button row the list wraps onto its own line after the buttons. *@
-        <div class="save-blocked text-danger small mt-2 w-100 order-last" role="status">
+        @* w-100 + order-last: in a flex button row the list wraps onto its own line after the buttons.
+           No live role: it changes on every keystroke, and each field already announces its own message.
+           A new record starts with empty required fields: that list is a to-do, not an error. *@
+        <div class="save-blocked small mt-2 w-100 order-last @(Model.IsNew ? "text-muted" : "text-danger")">
             @if (problems.Count == 1)
             {
-                <span>To save, fix this first: @problems[0]</span>
+                <span>@(Model.IsNew ? "To save, first:" : "To save, fix this first:") @problems[0]</span>
             }
             else
             {
-                <span>To save, fix these first:</span>
+                <span>@(Model.IsNew ? "To save, first:" : "To save, fix these first:")</span>
                 <ul class="mb-0">
                     @foreach (var p in problems)
                     {
@@ -45,7 +47,7 @@
     /// <summary>False when the person can only read the record: there's no Save to explain then.</summary>
     [Parameter] public bool CanEdit { get; set; } = true;
 
-    /// <summary>False on pages that show their own "Saved." message, so the two don't stand together.</summary>
+    /// <summary>False while the page shows its own "Saved." message, so the two don't stand together.</summary>
     [Parameter] public bool ShowUnchanged { get; set; } = true;
 
     // The Save button is also off when the person may not create or edit this kind of record

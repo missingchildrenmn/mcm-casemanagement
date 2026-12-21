@@ -68,7 +68,7 @@ else
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             }
             <a class="btn btn-link" href="cases/@CaseId">Back to the case</a>
-            <SaveBlockedNote Model="vm.Model" Saving="@busy" CanEdit="@(m.CanEdit)" />
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" CanEdit="@(m.CanEdit)" ShowUnchanged="@(!saved)" />
         </div>
     </form>
 }
