@@ -7,6 +7,7 @@
 @inject IDataPortal<PepRecordList> RecordsPortal
 @inject IDataPortal<PepNoteList> NotesPortal
 @inject IDataPortal<PepSummaryEdit> SummaryPortal
+@inject IJSRuntime JS
 
 @* PEP-2, PEP-6: the PEP file. Directors see all of it; case workers assigned to a linked case see
    the linked cases' numbers, categories, status and leads (never what is inside a case they
@@ -122,11 +123,14 @@ else
             {
                 <div class="border rounded p-2 pep-close">
                     <label class="form-label small" for="pep-close-reason">@(file.IsOpen ? "Why the designation is closed" : "Why this person is designated again")</label>
-                    <input id="pep-close-reason" class="form-control form-control-sm mb-2" maxlength="2000" @bind="reason" @bind:event="oninput" />
-                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason))" @onclick="ChangeAsync">
+                    <input id="pep-close-reason" class="form-control form-control-sm mb-2 @required.Css("pep-close-reason")" maxlength="2000"
+                           aria-invalid="@required.AriaInvalid("pep-close-reason")" aria-describedby="@required.DescribedBy("pep-close-reason")"
+                           @bind="reason" @bind:event="oninput" @bind:after="@(() => required.Typed("pep-close-reason", reason))" />
+                    <MissingTextNote Of="required" For="pep-close-reason">Say why first.</MissingTextNote>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy" @onclick="ChangeAsync">
                         @(file.IsOpen ? "Close the designation" : "Designate again")
                     </button>
-                    <button type="button" class="btn btn-link btn-sm" @onclick="() => closing = false">Cancel</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="() => { closing = false; required.Clear(); }">Cancel</button>
                 </div>
             }
             else
@@ -353,6 +357,7 @@ else
     private bool closing;
     private bool busy;
     private string? reason;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
@@ -404,7 +409,7 @@ else
 
     private async Task ChangeAsync()
     {
-        if (file is null)
+        if (file is null || busy || !await required.CheckAsync(JS, ("pep-close-reason", reason)))
             return;
         busy = true;
         changeError = null;

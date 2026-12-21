@@ -5,6 +5,7 @@
 @inject IDataPortal<AccessCodeList> ListPortal
 @inject IDataPortal<CreateAccessCodeCommand> CreatePortal
 @inject IDataPortal<RevokeAccessCodeCommand> RevokePortal
+@inject IJSRuntime JS
 
 <PageTitle>Access codes · MCM Case Manager</PageTitle>
 
@@ -20,8 +21,11 @@
 <form class="access-code-form mb-3" @onsubmit="CreateAsync">
     <label class="form-label" for="code-for">Who the code is for</label>
     <div class="d-flex gap-2 flex-wrap">
-        <input id="code-for" class="form-control code-for" @bind="madeFor" @bind:event="oninput" maxlength="200" />
-        <button type="submit" class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(madeFor) || busy)">Make a code</button>
+        <input id="code-for" class="form-control code-for @required.Css("code-for")" maxlength="200"
+               aria-invalid="@required.AriaInvalid("code-for")" aria-describedby="@required.DescribedBy("code-for")"
+               @bind="madeFor" @bind:event="oninput" @bind:after="@(() => required.Typed("code-for", madeFor))" />
+        <button type="submit" class="btn btn-primary" disabled="@busy">Make a code</button>
+        <MissingTextNote Of="required" For="code-for">Type who the code is for.</MissingTextNote>
     </div>
 </form>
 
@@ -79,6 +83,7 @@ else
     private DateTime newCodeExpires;
     private string? error;
     private bool busy;
+    private readonly RequiredText required = new();
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -96,15 +101,16 @@ else
 
     private async Task CreateAsync()
     {
-        if (string.IsNullOrWhiteSpace(madeFor) || busy)
+        if (busy || !await required.CheckAsync(JS, ("code-for", madeFor)))
             return;
+        var who = (madeFor ?? "").Trim();
         busy = true;
         error = null;
         try
         {
-            var result = await CreatePortal.PortalExecuteAsync(madeFor.Trim());
+            var result = await CreatePortal.PortalExecuteAsync(who);
             newCode = result.Code;
-            newCodeFor = madeFor.Trim();
+            newCodeFor = who;
             newCodeExpires = result.ExpiresAt;
             madeFor = null;
             await LoadAsync();

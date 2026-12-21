@@ -6,6 +6,7 @@
 @inject IDataPortal<LegalHoldCommand> HoldPortal
 @inject IDataPortal<RetentionApplyCommand> ApplyPortal
 @inject IConfiguration Configuration
+@inject IJSRuntime JS
 
 @* RET-2, RET-4: records past their retention period, for a Director to approve, and legal holds. *@
 
@@ -139,9 +140,12 @@ else
     {
         <form class="card card-body mb-3 retention-hold-form" @onsubmit="PlaceHoldAsync">
             <label class="form-label" for="hold-reason">Why is @holdLabel held?</label>
-            <textarea id="hold-reason" class="form-control mb-2" rows="2" maxlength="2000" @bind="holdReason" @bind:event="oninput"></textarea>
+            <textarea id="hold-reason" class="form-control mb-2 @required.Css("hold-reason")" rows="2" maxlength="2000"
+                      aria-invalid="@required.AriaInvalid("hold-reason")" aria-describedby="@required.DescribedBy("hold-reason")"
+                      @bind="holdReason" @bind:event="oninput" @bind:after="@(() => required.Typed("hold-reason", holdReason))"></textarea>
+            <MissingTextNote Of="required" For="hold-reason">Say why it's held.</MissingTextNote>
             <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(holdReason))">Place the hold</button>
+                <button type="submit" class="btn btn-primary btn-sm" disabled="@busy">Place the hold</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => holdFor = null">Cancel</button>
             </div>
         </form>
@@ -196,6 +200,7 @@ else
     private RetentionReview? review;
     private string? error;
     private bool busy;
+    private readonly RequiredText required = new();
     private Guid? holdFor;
     private string holdLabel = "";
     private string? holdReason;
@@ -283,12 +288,13 @@ else
         holdFor = recordId;
         holdLabel = label;
         holdReason = null;
+        required.Clear();
         error = null;
     }
 
     private async Task PlaceHoldAsync()
     {
-        if (holdFor is not { } id || busy)
+        if (holdFor is not { } id || busy || !await required.CheckAsync(JS, ("hold-reason", holdReason)))
             return;
         busy = true;
         error = null;

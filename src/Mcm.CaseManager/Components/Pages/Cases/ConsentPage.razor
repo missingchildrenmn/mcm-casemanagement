@@ -10,6 +10,7 @@
 @inject IDataPortal<DocumentList> DocumentPortal
 @inject Csla.Blazor.ViewModel<ConsentEdit> vm
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* PER-9: a signed consent form. CASE-20: for an adult, the signer's legal authority, with the
    documents behind it attached and checked. CASE-27, CASE-28: the services it covers. *@
@@ -173,9 +174,12 @@ else
                     <div class="alert alert-warning">
                         <p class="mb-2">The form stops counting at once (CASE-28).</p>
                         <label class="form-label" for="withdraw-note">How and when it was withdrawn</label>
-                        <textarea id="withdraw-note" class="form-control mb-2" rows="2" @bind="withdrawNote" @bind:event="oninput"></textarea>
-                        <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(withdrawNote))" @onclick="WithdrawAsync">Withdraw</button>
-                        <button type="button" class="btn btn-link btn-sm" @onclick="() => withdrawing = false">Cancel</button>
+                        <textarea id="withdraw-note" class="form-control mb-2 @required.Css("withdraw-note")" rows="2"
+                                  aria-invalid="@required.AriaInvalid("withdraw-note")" aria-describedby="@required.DescribedBy("withdraw-note")"
+                                  @bind="withdrawNote" @bind:event="oninput" @bind:after="@(() => required.Typed("withdraw-note", withdrawNote))"></textarea>
+                        <MissingTextNote Of="required" For="withdraw-note">Say how and when it was withdrawn.</MissingTextNote>
+                        <button type="button" class="btn btn-danger btn-sm" disabled="@busy" @onclick="WithdrawAsync">Withdraw</button>
+                        <button type="button" class="btn btn-link btn-sm" @onclick="() => { withdrawing = false; required.Clear(); }">Cancel</button>
                     </div>
                 }
             </section>
@@ -194,6 +198,7 @@ else
     private bool busy;
     private bool withdrawing;
     private string? withdrawNote;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -210,6 +215,7 @@ else
         documents = null;
         withdrawing = false;
         withdrawNote = null;
+        required.Clear();
         await vm.RefreshAsync(async () => ConsentId is { } id
             ? await ConsentPortal.PortalFetchAsync(id)
             : await ConsentPortal.PortalCreateAsync(CaseId ?? Guid.Empty));
@@ -266,9 +272,9 @@ else
 
     private async Task WithdrawAsync()
     {
-        if (vm.Model is null || busy || string.IsNullOrWhiteSpace(withdrawNote))
+        if (vm.Model is null || busy || !await required.CheckAsync(JS, ("withdraw-note", withdrawNote)))
             return;
-        await RunAsync(() => WithdrawPortal.PortalExecuteAsync(vm.Model.CaseId, vm.Model.Id, withdrawNote));
+        await RunAsync(() => WithdrawPortal.PortalExecuteAsync(vm.Model.CaseId, vm.Model.Id, withdrawNote ?? ""));
     }
 
     private async Task RunAsync<T>(Func<Task<T>> action)

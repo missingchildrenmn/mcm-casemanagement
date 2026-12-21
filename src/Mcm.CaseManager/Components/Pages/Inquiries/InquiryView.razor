@@ -6,6 +6,7 @@
 @inject IDataPortal<ActivityList> ActivityPortal
 @inject IDataPortal<StatusHistoryList> HistoryPortal
 @inject IDataPortal<IntakeList> IntakePortal
+@inject IJSRuntime JS
 
 <PageTitle>Inquiry · MCM Case Manager</PageTitle>
 
@@ -215,12 +216,18 @@ else
     <section class="mt-4 status-panel">
         <h2 class="h5">@(q.IsClosed ? "Reopen" : "Close")</h2>
         <label class="form-label" for="status-reason">@(q.IsClosed ? "What's new" : "Why it's being closed")</label>
-        <textarea id="status-reason" class="form-control mb-2" rows="2" @bind="reason" @bind:event="oninput"></textarea>
+        @* The button stays clickable without a reason; a click with an empty box says so (RequiredText). *@
+        <textarea id="status-reason" class="form-control @required.Css("status-reason")" rows="2"
+                  aria-describedby="status-reason-help" aria-invalid="@required.AriaInvalid("status-reason")"
+                  @bind="reason" @bind:event="oninput" @bind:after="@(() => required.Typed("status-reason", reason))"></textarea>
+        <div id="status-reason-help" class="@(required.IsMissing("status-reason") ? "invalid-feedback d-block" : "form-text") mb-2">
+            @(q.IsClosed ? "Say what's new before reopening; it's kept in the history below." : "Say why before closing; it's kept in the history below.")
+        </div>
         @if (statusError is not null)
         {
-            <div class="alert alert-danger">@statusError</div>
+            <div class="alert alert-danger" role="alert">@statusError</div>
         }
-        <button type="button" class="btn btn-outline-primary" disabled="@(changing || string.IsNullOrWhiteSpace(reason))" @onclick="ChangeStatusAsync">
+        <button type="button" class="btn btn-outline-primary" disabled="@changing" @onclick="ChangeStatusAsync">
             @(q.IsClosed ? "Reopen inquiry" : "Close inquiry")
         </button>
 
@@ -254,11 +261,21 @@ else
     private string? statusError;
     private string reason = string.Empty;
     private bool changing;
+    private readonly RequiredText required = new();
+    private Guid? shownId;
 
     protected override async Task OnParametersSetAsync()
     {
         inquiry = null;
         error = null;
+        // Moving to another inquiry (same page, new id) starts its Close/Reopen box empty.
+        if (shownId != Id)
+        {
+            shownId = Id;
+            reason = string.Empty;
+            statusError = null;
+            required.Clear();
+        }
         try
         {
             inquiry = await InquiryPortal.PortalFetchAsync(Id);
@@ -275,8 +292,11 @@ else
 
     private async Task ChangeStatusAsync()
     {
-        if (inquiry is null || changing || string.IsNullOrWhiteSpace(reason))
+        if (inquiry is null || changing)
             return;
+        if (!await required.CheckAsync(JS, ("status-reason", reason)))
+            return;
+        var wasClosed = inquiry.IsClosed;
         changing = true;
         statusError = null;
         try
@@ -288,17 +308,17 @@ else
             if (!inquiry.IsSavable)
             {
                 statusError = "This inquiry has something to fix first. Open Edit to see what.";
-                await ReloadAsync();
+                await ReloadAfterFailureAsync(wasClosed);
                 return;
             }
             inquiry = await inquiry.SaveAsync();
             reason = string.Empty;
             history = await HistoryPortal.PortalFetchAsync(Id);
         }
-        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException or ArgumentException { ParamName: "reason" })
         {
-            statusError = UiMessages.For(ex);
-            await ReloadAsync();
+            statusError = ex is ArgumentException ? "Say why first." : UiMessages.For(ex);
+            await ReloadAfterFailureAsync(wasClosed);
         }
         finally
         {
@@ -306,6 +326,26 @@ else
         }
     }
 
+    /// <summary>
+    /// Reloads after a failed close or reopen. If someone else changed the status meanwhile, the
+    /// box would now feed the opposite action, so its text is cleared and the history refreshed.
+    /// </summary>
+    private async Task ReloadAfterFailureAsync(bool wasClosed)
+    {
+        await ReloadAsync();
+        if (inquiry is not null && inquiry.IsClosed != wasClosed)
+        {
+            reason = string.Empty;
+            try
+            {
+                history = await HistoryPortal.PortalFetchAsync(Id);
+            }
+            catch (DataPortalException)
+            {
+                // The history list just stays as it was; the status shown is current.
+            }
+        }
+    }
     /// <summary>Shows the inquiry as it is stored, not with a change that failed.</summary>
     private async Task ReloadAsync()
     {

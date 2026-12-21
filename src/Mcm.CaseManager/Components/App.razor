@@ -18,6 +18,11 @@
     <Routes @rendermode="PageRenderMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
+    @if (PageRenderMode is not null)
+    {
+        @* Puts the cursor in a box a button needs filled in (Components/Forms/RequiredText.cs). *@
+        <script src="@Assets["js/forms.js"]"></script>
+    }
     @if (PageRenderMode is not null && HttpContext.User.Identity?.IsAuthenticated == true)
     {
         @* Keeps the sign-in alive while the person works; ends it after inactivity (SEC-5). *@
