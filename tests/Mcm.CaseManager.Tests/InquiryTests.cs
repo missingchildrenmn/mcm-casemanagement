@@ -159,7 +159,7 @@ public sealed partial class InquiryTests
         Assert.AreEqual(("closed", "open", "Caller phoned back with a police report number"), history[2]);
     }
 
-    /// <summary>INQ-8: closing or reopening without a reason is refused, and the status stays.</summary>
+    /// <summary>INQ-8: closing or reopening without a reason, or closing a closed inquiry, is refused.</summary>
     [TestMethod]
     public async Task ClosingOrReopeningNeedsAReason()
     {
@@ -175,6 +175,7 @@ public sealed partial class InquiryTests
 
         Assert.ThrowsExactly<ArgumentException>(() => inquiry.Reopen(null));
         Assert.IsTrue(inquiry.IsClosed);
+        Assert.ThrowsExactly<InvalidOperationException>(() => inquiry.Close("Closed twice"));
     }
 
     /// <summary>INQ-9: a second inquiry from the same call is linked and keeps the caller.</summary>

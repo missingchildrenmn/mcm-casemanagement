@@ -315,7 +315,7 @@ else
             reason = string.Empty;
             history = await HistoryPortal.PortalFetchAsync(Id);
         }
-        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException or ArgumentException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException or ArgumentException { ParamName: "reason" })
         {
             statusError = ex is ArgumentException ? "Say why first." : UiMessages.For(ex);
             await ReloadAfterFailureAsync(wasClosed);

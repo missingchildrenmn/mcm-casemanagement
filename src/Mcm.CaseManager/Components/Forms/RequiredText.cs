@@ -77,4 +77,11 @@ public sealed class RequiredText
 
     /// <summary>Unmarks every box, e.g. when the form is closed or its record changes.</summary>
     public void Clear() => _missing.Clear();
+
+    /// <summary>Unmarks just these boxes, e.g. when one of several forms on a page is cancelled.</summary>
+    public void Clear(params string[] ids)
+    {
+        foreach (var id in ids)
+            _missing.Remove(id);
+    }
 }

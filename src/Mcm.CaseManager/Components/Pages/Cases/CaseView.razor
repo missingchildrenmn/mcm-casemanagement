@@ -139,7 +139,7 @@ else
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-primary btn-sm" disabled="@busy"
                             @onclick="ChangeCategoryAsync">Change it</button>
-                    <button type="button" class="btn btn-link btn-sm" @onclick="() => { changingCategory = false; required.Clear(); }">Cancel</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { changingCategory = false; required.Clear("new-category", "category-reason"); })">Cancel</button>
                 </div>
             }
             @if (statusError is not null)
@@ -601,7 +601,7 @@ else
                 <MissingTextNote Of="required" For="reopen-reason">Say why it's being reopened.</MissingTextNote>
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="ReopenAsync">Reopen</button>
-                    <button type="button" class="btn btn-link btn-sm" @onclick="() => { reopening = false; required.Clear(); }">Cancel</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { reopening = false; required.Clear("reopen-reason"); })">Cancel</button>
                 </div>
             </div>
         }
@@ -751,7 +751,7 @@ else
         statusError = null;
         newCategoryId = Guid.Empty;
         categoryReason = string.Empty;
-        required.Clear();
+        required.Clear("new-category", "category-reason");
         try
         {
             categories ??= await CategoryPortal.PortalFetchAsync();
@@ -810,7 +810,9 @@ else
 
     private async Task DecideAsync(Guid requestId, bool approve)
     {
-        if (!approve && (busy || !await required.CheckAsync(JS, ("decision-note", decisionNote))))
+        if (approve)
+            required.Clear("decision-note");
+        else if (busy || !await required.CheckAsync(JS, ("decision-note", decisionNote)))
             return;
         if (await RunStatusAsync(() => DecidePortal.PortalExecuteAsync(Id, requestId, approve, decisionNote)))
             decisionNote = string.Empty;

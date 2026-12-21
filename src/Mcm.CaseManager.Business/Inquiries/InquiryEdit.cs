@@ -146,11 +146,16 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// <summary>Reopens a closed inquiry, for example when new information arrives (INQ-8).</summary>
     public void Reopen(string? reason) => ChangeStatus(InquiryValues.StatusOpen, reason);
 
-    /// <remarks>A reason is required: it is what the status history records (INQ-8).</remarks>
+    /// <remarks>
+    /// A reason is required: it is what the status history records (INQ-8). Closing a closed
+    /// inquiry (or reopening an open one) is refused, so the history never repeats a status.
+    /// </remarks>
     private void ChangeStatus(string status, string? reason)
     {
         if (!CanWriteProperty(StatusProperty))
             throw new Csla.Security.SecurityException("You can't change this inquiry.");
+        if (Status == status)
+            throw new InvalidOperationException(status == InquiryValues.StatusClosed ? "The inquiry is already closed." : "The inquiry is already open.");
         if (string.IsNullOrWhiteSpace(reason))
             throw new ArgumentException("Say why the inquiry is being closed or reopened.", nameof(reason));
         SetProperty(StatusProperty, status);
