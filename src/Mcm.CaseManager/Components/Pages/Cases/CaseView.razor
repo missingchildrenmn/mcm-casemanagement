@@ -193,7 +193,6 @@ else
                     <div class="alert alert-danger" role="alert">@datesError</div>
                 }
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save dates")</button>
-                <SaveBlockedNote Model="vm.Model" Saving="@saving" />
             </form>
         }
         else
@@ -514,7 +513,7 @@ else
                 <MissingTextNote Of="required" For="new-lead">Choose the new lead contact first.</MissingTextNote>
                 @* Clickable while no new lead is chosen (the click says so); off only when nobody could be the lead. *@
                 <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NoLeadCandidate(active))" @onclick="() => EndAsync(active)">Remove</button>
-                <button type="button" class="btn btn-link btn-sm" @onclick="() => ending = null">Cancel</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { ending = null; required.Clear("new-lead"); })">Cancel</button>
             </div>
         }
 

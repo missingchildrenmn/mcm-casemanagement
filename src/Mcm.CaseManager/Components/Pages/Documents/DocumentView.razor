@@ -116,7 +116,7 @@ else
         }
         <div class="form-actions">
             <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save details")</button>
-            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" ShowUnchanged="false" />
         </div>
     </form>
     }
