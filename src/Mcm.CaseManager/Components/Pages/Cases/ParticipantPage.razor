@@ -77,6 +77,7 @@ else
         <div class="form-actions d-flex flex-wrap gap-2">
             <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             <a class="btn btn-link" href="cases/@CaseId">Cancel</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" />
             @if (!m.IsNew)
             {
                 <button type="button" class="btn btn-outline-danger ms-auto" disabled="@busy" @onclick="() => confirmRemove = true">Take off the case…</button>

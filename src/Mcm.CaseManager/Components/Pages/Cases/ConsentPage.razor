@@ -117,6 +117,7 @@ else
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             }
             <a class="btn btn-link" href="cases/@m.CaseId">@(m.CanChange ? "Cancel" : "Back to the case")</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" CanEdit="@(m.CanChange)" />
         </div>
     </form>
 
@@ -156,6 +157,10 @@ else
                 @if (m.CanChange)
                 {
                     <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || m.IsDirty)" @onclick="VerifyAsync">I've checked the form and its documents</button>
+                    @if (m.IsDirty)
+                    {
+                        <span class="text-muted small ms-2 save-first">Save your changes first.</span>
+                    }
                 }
             }
             <p class="small text-muted mb-0">Recorded by @(m.RecordedBy ?? "—")@(m.RecordedAt is { } at ? " " + AccessText.When(at) : "").</p>

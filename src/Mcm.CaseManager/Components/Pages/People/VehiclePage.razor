@@ -50,6 +50,7 @@ else
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             }
             <a class="btn btn-link" href="people/@m.PersonId">@(m.CanChange ? "Cancel" : "Back")</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" CanEdit="@(m.CanChange)" />
             @if (m.CanChange && !m.IsNew)
             {
                 <button type="button" class="btn btn-outline-danger ms-auto" disabled="@busy" @onclick="() => confirmRemove = true">Remove…</button>

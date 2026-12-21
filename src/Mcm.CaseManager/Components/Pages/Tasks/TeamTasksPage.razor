@@ -7,6 +7,7 @@
 @inject IDataPortal<ReassignTasksCommand> ReassignPortal
 @inject IDataPortal<LookupList> LookupPortal
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* TASK-4: Directors see and reassign anyone's open tasks (those on records they may see). *@
 
@@ -67,7 +68,9 @@ else
             <div class="row g-2 align-items-end">
                 <div class="col-sm-8 col-md-5">
                     <label class="form-label" for="t-to">Give to</label>
-                    <select id="t-to" class="form-select" @bind="toUser">
+                    <select id="t-to" class="form-select @required.Css("t-to")"
+                            aria-invalid="@required.AriaInvalid("t-to")" aria-describedby="@required.DescribedBy("t-to")"
+                            @bind="toUser" @bind:after="@(() => required.Typed("t-to", Guid.TryParse(toUser, out _)))">
                         <option value="">Choose…</option>
                         @foreach (var u in users.Where(u => u.Id != from))
                         {
@@ -76,11 +79,12 @@ else
                     </select>
                 </div>
                 <div class="col-auto">
-                    <button type="button" class="btn btn-primary" disabled="@(busy || !Guid.TryParse(toUser, out _))" @onclick="ReassignAsync">
+                    <button type="button" class="btn btn-primary" disabled="@busy" @onclick="ReassignAsync">
                         @(busy ? "Moving…" : $"Give {Count(OwnerOpen)}")
                     </button>
                 </div>
             </div>
+            <MissingTextNote Of="required" For="t-to">Choose who gets the tasks.</MissingTextNote>
         </section>
     }
     @if (result is not null)
@@ -106,6 +110,7 @@ else
     private string? result;
     private string? reassignError;
     private bool busy;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -113,6 +118,7 @@ else
         result = null;
         reassignError = null;
         toUser = null;
+        required.Clear();
         await LoadAsync();
     }
 
@@ -139,7 +145,8 @@ else
 
     private async Task ReassignAsync()
     {
-        if (busy || OwnerQuery is not { } from || !Guid.TryParse(toUser, out var to))
+        if (busy || OwnerQuery is not { } from
+            || !await required.CheckAsync(JS, ("t-to", Guid.TryParse(toUser, out _))) || !Guid.TryParse(toUser, out var to))
             return;
         busy = true;
         result = reassignError = null;

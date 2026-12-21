@@ -81,6 +81,7 @@ else
                 @(saving ? "Saving…" : m.Decision == IntakeDecisions.Accept ? "Accept and open the case" : "Record the decision")
             </button>
             <a class="btn btn-link" href="inquiries/@InquiryId">Cancel</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
         </div>
     </form>
 }

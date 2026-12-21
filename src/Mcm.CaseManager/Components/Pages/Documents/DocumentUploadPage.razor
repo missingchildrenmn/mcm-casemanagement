@@ -67,6 +67,7 @@ else
         <div class="form-actions">
             <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Uploading…" : "Save")</button>
             <a class="btn btn-outline-secondary" href="@BackUrl">Cancel</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
         </div>
     </form>
 }

@@ -193,6 +193,7 @@ else
                     <div class="alert alert-danger" role="alert">@datesError</div>
                 }
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save dates")</button>
+                <SaveBlockedNote Model="vm.Model" Saving="@saving" />
             </form>
         }
         else
@@ -499,7 +500,9 @@ else
                     else
                     {
                         <label class="form-label" for="new-lead">New lead contact (required)</label>
-                        <select id="new-lead" class="form-select mb-2" @bind="newLeadId">
+                        <select id="new-lead" class="form-select mb-2 @required.Css("new-lead")"
+                                aria-invalid="@required.AriaInvalid("new-lead")" aria-describedby="@required.DescribedBy("new-lead")"
+                                @bind="newLeadId" @bind:after="@(() => required.Typed("new-lead", newLeadId != Guid.Empty))">
                             <option value="@Guid.Empty">Choose…</option>
                             @foreach (var e in editors)
                             {
@@ -508,7 +511,9 @@ else
                         </select>
                     }
                 }
-                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NeedsNewLead(active))" @onclick="EndAsync">Remove</button>
+                <MissingTextNote Of="required" For="new-lead">Choose the new lead contact first.</MissingTextNote>
+                @* Clickable while no new lead is chosen (the click says so); off only when nobody could be the lead. *@
+                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NoLeadCandidate(active))" @onclick="() => EndAsync(active)">Remove</button>
                 <button type="button" class="btn btn-link btn-sm" @onclick="() => ending = null">Cancel</button>
             </div>
         }
@@ -887,16 +892,22 @@ else
     private bool NeedsNewLead(List<CaseAssignmentInfo> active)
         => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1 && newLeadId == Guid.Empty;
 
+    // The lead is being removed and nobody else on the case could take over (the page says so).
+    private bool NoLeadCandidate(List<CaseAssignmentInfo> active)
+        => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1
+           && !active.Any(a => a.Id != ending.Id && a.CanEdit);
+
     private void StartEnd(CaseAssignmentInfo assignment)
     {
         ending = assignment;
         newLeadId = Guid.Empty;
+        required.Clear("new-lead");
         assignError = null;
     }
 
-    private async Task EndAsync()
+    private async Task EndAsync(List<CaseAssignmentInfo> active)
     {
-        if (ending is null)
+        if (ending is null || busy || !await required.CheckAsync(JS, ("new-lead", !NeedsNewLead(active))))
             return;
         var id = ending.Id;
         await RunAsync(() => EndPortal.PortalExecuteAsync(Id, id, newLeadId));

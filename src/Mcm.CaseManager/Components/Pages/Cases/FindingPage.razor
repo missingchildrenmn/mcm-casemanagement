@@ -96,6 +96,7 @@ else
             @if (m.CanChange)
             {
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
+                <SaveBlockedNote Model="vm.Model" Saving="@busy" />
             }
             <AuthorizeView Roles="@ParticipantRoles" Context="_">
                 <Authorized>

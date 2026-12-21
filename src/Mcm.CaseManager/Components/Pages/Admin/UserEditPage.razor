@@ -93,6 +93,7 @@ else
             <div class="alert alert-danger" role="alert">@saveError</div>
         }
         <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
+        <SaveBlockedNote Model="vm.Model" Saving="@saving" />
     </form>
 
     <section class="mt-4 second-factors">
