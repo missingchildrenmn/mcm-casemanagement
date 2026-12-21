@@ -159,6 +159,24 @@ public sealed partial class InquiryTests
         Assert.AreEqual(("closed", "open", "Caller phoned back with a police report number"), history[2]);
     }
 
+    /// <summary>INQ-8: closing or reopening without a reason is refused, and the status stays.</summary>
+    [TestMethod]
+    public async Task ClosingOrReopeningNeedsAReason()
+    {
+        var intake = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(intake));
+        var inquiry = await NewInquiryAsync(host, InquiryValues.TypeHelpRequest);
+        inquiry = await inquiry.SaveAsync();
+
+        Assert.ThrowsExactly<ArgumentException>(() => inquiry.Close("  "));
+        Assert.IsFalse(inquiry.IsClosed);
+        inquiry.Close("Not enough to act on");
+        inquiry = await inquiry.SaveAsync();
+
+        Assert.ThrowsExactly<ArgumentException>(() => inquiry.Reopen(null));
+        Assert.IsTrue(inquiry.IsClosed);
+    }
+
     /// <summary>INQ-9: a second inquiry from the same call is linked and keeps the caller.</summary>
     [TestMethod]
     public async Task ASecondInquiryFromTheSameCallIsLinked()

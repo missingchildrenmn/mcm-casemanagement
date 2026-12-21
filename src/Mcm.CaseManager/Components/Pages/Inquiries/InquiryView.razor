@@ -268,6 +268,9 @@ else
     {
         inquiry = null;
         error = null;
+        // Moving to another inquiry (same page, new id) starts its Close/Reopen box empty.
+        reason = string.Empty;
+        statusError = null;
         reasonMissing = false;
         try
         {
@@ -296,7 +299,14 @@ else
         if (string.IsNullOrWhiteSpace(reason))
         {
             reasonMissing = true;
-            await reasonBox.FocusAsync();
+            try
+            {
+                await reasonBox.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // Focusing is only a convenience; the hint under the box already says what's needed.
+            }
             return;
         }
         reasonMissing = false;
