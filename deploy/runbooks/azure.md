@@ -302,7 +302,7 @@ commands below that pick "the active revision" stop if there are two.
 Then, for every upgrade:
 
 ```sh
-VERSION=<new version tag>
+VERSION=<new version tag>                          # <Version> in Directory.Build.props, raised for every deploy
 git fetch --tags && git checkout $VERSION          # build exactly that version
 az acr build -r $ACR -t mcm-casemanager:$VERSION .
 OLD=$(az containerapp revision list -g $RG -n $APP --query "[?properties.active].name" -o tsv)
