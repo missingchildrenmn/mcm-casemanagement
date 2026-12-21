@@ -213,7 +213,11 @@ else if (list is not null)
     }
 
     private async Task DecideAsync(Guid id, string decision)
-        => await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, decision, note));
+    {
+        // The note is optional here; a mark left by "Related cases: link them" no longer applies.
+        required.Clear();
+        await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, decision, note));
+    }
 
     private async Task RelateAsync(Guid id)
     {

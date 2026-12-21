@@ -262,15 +262,20 @@ else
     private string reason = string.Empty;
     private bool changing;
     private readonly RequiredText required = new();
+    private Guid? shownId;
 
     protected override async Task OnParametersSetAsync()
     {
         inquiry = null;
         error = null;
         // Moving to another inquiry (same page, new id) starts its Close/Reopen box empty.
-        reason = string.Empty;
-        statusError = null;
-        required.Clear();
+        if (shownId != Id)
+        {
+            shownId = Id;
+            reason = string.Empty;
+            statusError = null;
+            required.Clear();
+        }
         try
         {
             inquiry = await InquiryPortal.PortalFetchAsync(Id);
@@ -310,9 +315,9 @@ else
             reason = string.Empty;
             history = await HistoryPortal.PortalFetchAsync(Id);
         }
-        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException)
+        catch (Exception ex) when (ex is DataPortalException or Csla.Security.SecurityException or Csla.Rules.ValidationException or ArgumentException)
         {
-            statusError = UiMessages.For(ex);
+            statusError = ex is ArgumentException ? "Say why first." : UiMessages.For(ex);
             await ReloadAfterFailureAsync(wasClosed);
         }
         finally

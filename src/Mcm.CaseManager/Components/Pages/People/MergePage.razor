@@ -45,7 +45,7 @@ else if (preview is not null)
                         <div class="card-body">
                             <div class="form-check">
                                 <input id="@(p.Id == preview.PersonA.Id ? "merge-kept" : null)" class="form-check-input @required.Css("merge-kept")" type="radio" name="kept"
-                                       checked="@(kept == p.Id)" aria-describedby="@required.DescribedBy("merge-kept")"
+                                       checked="@(kept == p.Id)" aria-invalid="@required.AriaInvalid("merge-kept")" aria-describedby="@required.DescribedBy("merge-kept")"
                                        @onchange="@(() => { kept = p.Id; required.Typed("merge-kept", true); })" />
                                 <span class="form-check-label fw-semibold">@p.Name</span><PersonFlags PersonId="p.Id" />
                                 @if (p.IsTeamPerson)
