@@ -85,6 +85,8 @@ for non-nullable types, loading every not-null child on every create/fetch path 
 ## Workflow
 
 - Every change is a branch and a pull request, built in a git worktree (`../mcm-casemanagement-wt/`).
+- Every deploy raises `<Version>` in `Directory.Build.props` (patch for fixes, minor for new
+  features) and tags the image with that number; the version shows at the foot of every page.
 - Work in the stages listed in `docs/plan.md` section 5; reference requirement IDs in pull
   requests.
 - `private/` (gitignored, main checkout only) holds source documents from MCM. Read them for

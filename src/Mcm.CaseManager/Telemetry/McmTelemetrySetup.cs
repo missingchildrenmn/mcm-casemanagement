@@ -55,7 +55,7 @@ public static class McmTelemetrySetup
             {
                 // OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES (Aspire sets both) win; otherwise "mcm-casemanager".
                 if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OTEL_SERVICE_NAME")))
-                    resource.AddService(ServiceName, serviceVersion: typeof(McmTelemetrySetup).Assembly.GetName().Version?.ToString());
+                    resource.AddService(ServiceName, serviceVersion: AppVersion.Current);
             })
             .WithTracing(tracing =>
             {
