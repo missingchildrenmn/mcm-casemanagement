@@ -1,6 +1,7 @@
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<RelatedCases> RelatedPortal
 @inject IDataPortal<RelatedCaseCommand> CommandPortal
+@inject IJSRuntime JS
 
 @* LINK-4: cases a Director linked as related. Each case's team sees the other's number and lead,
    never its contents; families stay separate (LINK-5). Only Directors see the reason. *@
@@ -67,15 +68,20 @@
             <form class="related-link row g-2 mt-1" @onsubmit="LinkAsync">
                 <div class="col-sm-4">
                     <label class="form-label small" for="related-number">Other case number</label>
-                    <input id="related-number" class="form-control form-control-sm" maxlength="40" @bind="number" @bind:event="oninput" />
+                    <input id="related-number" class="form-control form-control-sm @required.Css("related-number")" maxlength="40"
+                           aria-invalid="@required.AriaInvalid("related-number")" aria-describedby="@required.DescribedBy("related-number")"
+                           @bind="number" @bind:event="oninput" @bind:after="@(() => required.Typed("related-number", number))" />
+                    <MissingTextNote Of="required" For="related-number">Type the other case's number.</MissingTextNote>
                 </div>
                 <div class="col-sm-8">
                     <label class="form-label small" for="related-reason">Why they're related (seen by Directors only)</label>
-                    <input id="related-reason" class="form-control form-control-sm" maxlength="2000" @bind="reason" @bind:event="oninput" />
+                    <input id="related-reason" class="form-control form-control-sm @required.Css("related-reason")" maxlength="2000"
+                           aria-invalid="@required.AriaInvalid("related-reason")" aria-describedby="@required.DescribedBy("related-reason")"
+                           @bind="reason" @bind:event="oninput" @bind:after="@(() => required.Typed("related-reason", reason))" />
+                    <MissingTextNote Of="required" For="related-reason">Say why they're related.</MissingTextNote>
                 </div>
                 <div class="col-12">
-                    <button type="submit" class="btn btn-outline-primary btn-sm"
-                            disabled="@(busy || string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(reason))">Link a related case</button>
+                    <button type="submit" class="btn btn-outline-primary btn-sm" disabled="@busy">Link a related case</button>
                 </div>
             </form>
         }
@@ -93,6 +99,7 @@
     private Guid? unlinking;
     private string? unlinkNote;
     private Guid? loadedFor;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -103,6 +110,7 @@
         unlinking = null;
         unlinkNote = null;
         number = reason = string.Empty;
+        required.Clear();
         await LoadAsync();
     }
 
@@ -122,7 +130,7 @@
 
     private async Task LinkAsync()
     {
-        if (busy || string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(reason))
+        if (busy || !await required.CheckAsync(JS, ("related-number", number), ("related-reason", reason)))
             return;
         busy = true;
         error = null;

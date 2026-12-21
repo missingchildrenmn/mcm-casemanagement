@@ -4,6 +4,7 @@
 @inject IDataPortal<MergePreview> PreviewPortal
 @inject IDataPortal<MergePeopleCommand> MergePortal
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* PER-6: two records of the same person become one, keeping all links and history. LINK-5:
    merging never shares one family's details with another; each case keeps its own. *@
@@ -36,14 +37,16 @@ else if (preview is not null)
     <form class="merge-form" @onsubmit="MergeAsync">
         <fieldset class="row g-3 mb-3">
             <legend class="h6">Keep which record?</legend>
+            <MissingTextNote Of="required" For="merge-kept">Choose the record to keep.</MissingTextNote>
             @foreach (var p in new[] { preview.PersonA, preview.PersonB })
             {
                 <div class="col-md-6" @key="p.Id">
                     <label class="card h-100 merge-choice @(kept == p.Id ? "border-primary" : "")">
                         <div class="card-body">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="kept" checked="@(kept == p.Id)"
-                                       @onchange="() => kept = p.Id" />
+                                <input id="@(p.Id == preview.PersonA.Id ? "merge-kept" : null)" class="form-check-input @required.Css("merge-kept")" type="radio" name="kept"
+                                       checked="@(kept == p.Id)" aria-describedby="@required.DescribedBy("merge-kept")"
+                                       @onchange="@(() => { kept = p.Id; required.Typed("merge-kept", true); })" />
                                 <span class="form-check-label fw-semibold">@p.Name</span><PersonFlags PersonId="p.Id" />
                                 @if (p.IsTeamPerson)
                                 {
@@ -70,9 +73,12 @@ else if (preview is not null)
         <p class="small text-muted">If either record is marked do not disclose, the record you keep will be too, with both reasons.</p>
         <div class="mb-3">
             <label class="form-label" for="merge-reason">Why they are the same person</label>
-            <input id="merge-reason" class="form-control" maxlength="2000" @bind="reason" @bind:event="oninput" />
+            <input id="merge-reason" class="form-control @required.Css("merge-reason")" maxlength="2000"
+                   aria-invalid="@required.AriaInvalid("merge-reason")" aria-describedby="@required.DescribedBy("merge-reason")"
+                   @bind="reason" @bind:event="oninput" @bind:after="@(() => required.Typed("merge-reason", reason))" />
+            <MissingTextNote Of="required" For="merge-reason">Say why they are the same person.</MissingTextNote>
         </div>
-        <button type="submit" class="btn btn-danger" disabled="@(busy || kept is null || string.IsNullOrWhiteSpace(reason))">
+        <button type="submit" class="btn btn-danger" disabled="@busy">
             @(busy ? "Merging…" : "Merge the records")
         </button>
         <a class="btn btn-link" href="@CancelHref">Cancel</a>
@@ -89,6 +95,7 @@ else if (preview is not null)
     private Guid? kept;
     private string? reason;
     private bool busy;
+    private readonly RequiredText required = new();
 
     // Only a plain path inside the app (letters, digits, '/', '-'), so the link can't lead elsewhere.
     private string CancelHref => Back is { } back && SafeBack.IsMatch(back) ? back : "connections";
@@ -111,6 +118,7 @@ else if (preview is not null)
         {
             preview = await PreviewPortal.PortalFetchAsync(a, b);
             kept = null;
+            required.Clear();
         }
         catch (DataPortalException ex)
         {
@@ -132,7 +140,8 @@ else if (preview is not null)
 
     private async Task MergeAsync()
     {
-        if (busy || preview is null || kept is not { } keep || string.IsNullOrWhiteSpace(reason))
+        if (busy || preview is null || !await required.CheckAsync(JS, ("merge-kept", kept is not null), ("merge-reason", !string.IsNullOrWhiteSpace(reason)))
+            || kept is not { } keep || reason is null)
             return;
         busy = true;
         error = null;

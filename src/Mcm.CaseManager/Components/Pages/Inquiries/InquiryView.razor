@@ -6,6 +6,7 @@
 @inject IDataPortal<ActivityList> ActivityPortal
 @inject IDataPortal<StatusHistoryList> HistoryPortal
 @inject IDataPortal<IntakeList> IntakePortal
+@inject IJSRuntime JS
 
 <PageTitle>Inquiry · MCM Case Manager</PageTitle>
 
@@ -215,12 +216,11 @@ else
     <section class="mt-4 status-panel">
         <h2 class="h5">@(q.IsClosed ? "Reopen" : "Close")</h2>
         <label class="form-label" for="status-reason">@(q.IsClosed ? "What's new" : "Why it's being closed")</label>
-        @* The button stays clickable without a reason: a disabled button gave no hint that the box
-           above it had to be filled in first. A click with an empty box says so instead. *@
-        <textarea id="status-reason" class="form-control @(reasonMissing ? "is-invalid" : "")" rows="2"
-                  aria-describedby="status-reason-help" aria-invalid="@(reasonMissing ? "true" : null)"
-                  @ref="reasonBox" @bind="reason" @bind:event="oninput" @bind:after="ReasonChanged"></textarea>
-        <div id="status-reason-help" class="@(reasonMissing ? "invalid-feedback d-block" : "form-text") mb-2">
+        @* The button stays clickable without a reason; a click with an empty box says so (RequiredText). *@
+        <textarea id="status-reason" class="form-control @required.Css("status-reason")" rows="2"
+                  aria-describedby="status-reason-help" aria-invalid="@required.AriaInvalid("status-reason")"
+                  @bind="reason" @bind:event="oninput" @bind:after="@(() => required.Typed("status-reason", reason))"></textarea>
+        <div id="status-reason-help" class="@(required.IsMissing("status-reason") ? "invalid-feedback d-block" : "form-text") mb-2">
             @(q.IsClosed ? "Say what's new before reopening; it's kept in the history below." : "Say why before closing; it's kept in the history below.")
         </div>
         @if (statusError is not null)
@@ -261,8 +261,7 @@ else
     private string? statusError;
     private string reason = string.Empty;
     private bool changing;
-    private bool reasonMissing;
-    private ElementReference reasonBox;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -271,7 +270,7 @@ else
         // Moving to another inquiry (same page, new id) starts its Close/Reopen box empty.
         reason = string.Empty;
         statusError = null;
-        reasonMissing = false;
+        required.Clear();
         try
         {
             inquiry = await InquiryPortal.PortalFetchAsync(Id);
@@ -286,30 +285,12 @@ else
         }
     }
 
-    private void ReasonChanged()
-    {
-        if (!string.IsNullOrWhiteSpace(reason))
-            reasonMissing = false;
-    }
-
     private async Task ChangeStatusAsync()
     {
         if (inquiry is null || changing)
             return;
-        if (string.IsNullOrWhiteSpace(reason))
-        {
-            reasonMissing = true;
-            try
-            {
-                await reasonBox.FocusAsync();
-            }
-            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
-            {
-                // Focusing is only a convenience; the hint under the box already says what's needed.
-            }
+        if (!await required.CheckAsync(JS, ("status-reason", reason)))
             return;
-        }
-        reasonMissing = false;
         var wasClosed = inquiry.IsClosed;
         changing = true;
         statusError = null;

@@ -2,6 +2,7 @@
 @inject IDataPortal<PepStatus> StatusPortal
 @inject IDataPortal<PepDesignationCommand> DesignatePortal
 @inject IDataPortal<PepRequestCommand> RequestPortal
+@inject IJSRuntime JS
 
 @* PEP-1, PEP-6: on a person's page. Whether the person is a PEP (never shown to themself,
    PEP-10), a link to the file for those who may see it, a Director's designation, and a request
@@ -29,9 +30,12 @@
         {
             <div class="border rounded p-2 mb-3 pep-designate">
                 <label class="form-label small" for="pep-reason">Why this person is designated a PEP</label>
-                <input id="pep-reason" class="form-control form-control-sm mb-2" maxlength="2000" @bind="text" @bind:event="oninput" />
-                <button type="button" class="btn btn-warning btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(text))" @onclick="DesignateAsync">Designate as a PEP</button>
-                <button type="button" class="btn btn-link btn-sm" @onclick="() => open = false">Cancel</button>
+                <input id="pep-reason" class="form-control form-control-sm mb-2 @required.Css("pep-reason")" maxlength="2000"
+                       aria-invalid="@required.AriaInvalid("pep-reason")" aria-describedby="@required.DescribedBy("pep-reason")"
+                       @bind="text" @bind:event="oninput" @bind:after="@(() => required.Typed("pep-reason", text))" />
+                <MissingTextNote Of="required" For="pep-reason">Say why this person is designated.</MissingTextNote>
+                <button type="button" class="btn btn-warning btn-sm" disabled="@busy" @onclick="DesignateAsync">Designate as a PEP</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => { open = false; required.Clear(); }">Cancel</button>
             </div>
         }
         else
@@ -56,9 +60,12 @@
                     }
                 </select>
                 <label class="form-label small" for="pep-note">Why the Directors should consider it</label>
-                <input id="pep-note" class="form-control form-control-sm mb-2" maxlength="2000" @bind="text" @bind:event="oninput" />
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(text))" @onclick="RequestAsync">Send to the Directors</button>
-                <button type="button" class="btn btn-link btn-sm" @onclick="() => open = false">Cancel</button>
+                <input id="pep-note" class="form-control form-control-sm mb-2 @required.Css("pep-note")" maxlength="2000"
+                       aria-invalid="@required.AriaInvalid("pep-note")" aria-describedby="@required.DescribedBy("pep-note")"
+                       @bind="text" @bind:event="oninput" @bind:after="@(() => required.Typed("pep-note", text))" />
+                <MissingTextNote Of="required" For="pep-note">Say why the Directors should consider it.</MissingTextNote>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy" @onclick="RequestAsync">Send to the Directors</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="() => { open = false; required.Clear(); }">Cancel</button>
             </div>
         }
         else
@@ -80,6 +87,7 @@
     private bool busy;
     private bool sent;
     private string? text;
+    private readonly RequiredText required = new();
     private Guid caseId;
     private string? error;
 
@@ -88,6 +96,7 @@
         open = false;
         sent = false;
         text = null;
+        required.Clear();
         await LoadAsync();
     }
 
@@ -111,6 +120,8 @@
 
     private async Task DesignateAsync()
     {
+        if (busy || !await required.CheckAsync(JS, ("pep-reason", text)))
+            return;
         busy = true;
         error = null;
         try
@@ -132,6 +143,8 @@
 
     private async Task RequestAsync()
     {
+        if (busy || !await required.CheckAsync(JS, ("pep-note", text)))
+            return;
         busy = true;
         error = null;
         try
