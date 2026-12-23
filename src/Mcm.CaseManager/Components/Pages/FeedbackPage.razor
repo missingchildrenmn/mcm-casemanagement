@@ -51,7 +51,8 @@ else
             <div class="alert alert-danger" role="alert">@saveError</div>
         }
         <div class="form-actions">
-            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving || string.IsNullOrWhiteSpace(m.Body))">@(saving ? "Sending…" : "Send feedback")</button>
+            <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Sending…" : "Send feedback")</button>
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
         </div>
     </form>
 }

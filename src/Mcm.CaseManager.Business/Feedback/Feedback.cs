@@ -53,9 +53,7 @@ public partial class FeedbackEdit : BusinessBase<FeedbackEdit>
         LoadProperty(PageRouteProperty, string.IsNullOrWhiteSpace(pageRoute) ? null : pageRoute.Trim());
         LoadProperty(PageComponentProperty, string.IsNullOrWhiteSpace(pageComponent) ? null : pageComponent.Trim());
         LoadProperty(BodyProperty, string.Empty);
-        // Rules aren't checked yet, so a fresh form doesn't open with an error: typing checks
-        // them, the page keeps Send disabled while the text is empty, and the data layer refuses
-        // empty feedback anyway.
+        await BusinessRules.CheckRulesAsync();
     }
 
     [Insert]

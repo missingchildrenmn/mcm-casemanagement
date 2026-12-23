@@ -94,7 +94,7 @@ public sealed class FeedbackTests
         var user = await TestData.CreateUserAsync("intake");
         await using var host = HostFor(await SignInAsync(user));
         var f = await host.GetDataPortal<FeedbackEdit>().PortalCreateAsync(string.Empty, string.Empty);
-        Assert.IsEmpty(f.BrokenRulesCollection, "A fresh form opens without an error.");
+        Assert.IsFalse(f.IsSavable, "Nothing to send yet.");
         f.Body = "   ";
         Assert.IsFalse(f.IsSavable);
         Assert.IsNull(f.PageRoute);
