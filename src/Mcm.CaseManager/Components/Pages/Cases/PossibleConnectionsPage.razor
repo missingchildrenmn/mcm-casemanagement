@@ -4,6 +4,7 @@
 @using Mcm.CaseManager.Dal
 @inject IDataPortal<PossibleConnections> ListPortal
 @inject IDataPortal<MatchDecisionCommand> DecisionPortal
+@inject IJSRuntime JS
 
 @* LINK-3: the Directors' review of possible connections found by the match check (LINK-2).
    LINK-5: a decision never shares one family's details with another; coordination is recorded
@@ -104,7 +105,10 @@ else if (list is not null)
                     {
                         <div class="border rounded p-2 match-decision">
                             <label class="form-label small" for="match-note">Note (for the related-cases choice, the reason the cases are related)</label>
-                            <input id="match-note" class="form-control form-control-sm mb-2" maxlength="2000" @bind="note" @bind:event="oninput" />
+                            <input id="match-note" class="form-control form-control-sm mb-2 @required.Css("match-note")" maxlength="2000"
+                                   aria-invalid="@required.AriaInvalid("match-note")" aria-describedby="@required.DescribedBy("match-note")"
+                                   @bind="note" @bind:event="oninput" @bind:after="@(() => required.Typed("match-note", note))" />
+                            <MissingTextNote Of="required" For="match-note">To link related cases, say why they're related.</MissingTextNote>
                             <div class="d-flex flex-wrap gap-2 align-items-end">
                                 <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy"
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.SamePerson)">Same person</button>
@@ -116,20 +120,26 @@ else if (list is not null)
                                         @onclick="() => DecideAsync(m.Id, MatchDecisions.NotSame)">Not the same person</button>
                                 @if (m.PersonA.Cases.Any(c => c.CanSee) && m.PersonB.Cases.Any(c => c.CanSee))
                                 {
-                                    <select class="form-select form-select-sm w-auto" aria-label="Case of the first person" @bind="caseA">
+                                    <select id="match-case-a" class="form-select form-select-sm w-auto @required.Css("match-case-a")" aria-label="Case of the first person"
+                                            aria-invalid="@required.AriaInvalid("match-case-a")" aria-describedby="@required.DescribedBy("match-case-a")"
+                                            @bind="caseA" @bind:after="@(() => required.Typed("match-case-a", caseA is not null))">
                                         <option value="">Case…</option>
                                         @foreach (var c in m.PersonA.Cases.Where(c => c.CanSee)) { <option value="@c.CaseId">@c.Number</option> }
                                     </select>
-                                    <select class="form-select form-select-sm w-auto" aria-label="Case of the second person" @bind="caseB">
+                                    <select id="match-case-b" class="form-select form-select-sm w-auto @required.Css("match-case-b")" aria-label="Case of the second person"
+                                            aria-invalid="@required.AriaInvalid("match-case-b")" aria-describedby="@required.DescribedBy("match-case-b")"
+                                            @bind="caseB" @bind:after="@(() => required.Typed("match-case-b", caseB is not null))">
                                         <option value="">Case…</option>
                                         @foreach (var c in m.PersonB.Cases.Where(c => c.CanSee)) { <option value="@c.CaseId">@c.Number</option> }
                                     </select>
                                     <button type="button" class="btn btn-outline-primary btn-sm"
-                                            disabled="@(busy || caseA is null || caseB is null || string.IsNullOrWhiteSpace(note))"
+                                            disabled="@busy"
                                             @onclick="() => RelateAsync(m.Id)">Related cases: link them</button>
                                 }
-                                <button type="button" class="btn btn-link btn-sm" @onclick="() => deciding = null">Cancel</button>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="() => { deciding = null; required.Clear(); }">Cancel</button>
                             </div>
+                            <MissingTextNote Of="required" For="match-case-a">Choose a case of the first person.</MissingTextNote>
+                            <MissingTextNote Of="required" For="match-case-b">Choose a case of the second person.</MissingTextNote>
                             <p class="small text-muted mt-2 mb-0">
                                 Linking cases or deciding they are the same person shares nothing between families (LINK-5): record any
                                 coordination as activities on each case.
@@ -169,6 +179,7 @@ else if (list is not null)
     private string? note;
     private Guid? caseA;
     private Guid? caseB;
+    private readonly RequiredText required = new();
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -198,14 +209,20 @@ else if (list is not null)
         deciding = id;
         note = null;
         caseA = caseB = null;
+        required.Clear();
     }
 
     private async Task DecideAsync(Guid id, string decision)
-        => await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, decision, note));
+    {
+        // The note is optional here; a mark left by "Related cases: link them" no longer applies.
+        required.Clear();
+        await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, decision, note));
+    }
 
     private async Task RelateAsync(Guid id)
     {
-        if (caseA is not { } a || caseB is not { } b || string.IsNullOrWhiteSpace(note))
+        if (busy || !await required.CheckAsync(JS, ("match-case-a", caseA is not null), ("match-case-b", caseB is not null), ("match-note", !string.IsNullOrWhiteSpace(note)))
+            || caseA is not { } a || caseB is not { } b || note is null)
             return;
         await RunAsync(() => DecisionPortal.PortalExecuteAsync(id, a, b, note.Trim()));
     }

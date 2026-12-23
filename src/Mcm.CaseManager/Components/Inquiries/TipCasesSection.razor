@@ -4,6 +4,7 @@
 @inject IDataPortal<TipCaseCommand> CommandPortal
 @inject IDataPortal<CaseLookup> LookupPortal
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* TIP-5, TIP-8, TIP-11, TIP-13: the cases a tip is attached to, and attaching it through the limited case lookup. *@
 
@@ -56,9 +57,12 @@
 
         <form class="tip-attach d-flex flex-wrap gap-2 mt-2" @onsubmit="LookupAsync">
             <label class="visually-hidden" for="tip-lookup">Find a case to attach the tip to</label>
-            <input id="tip-lookup" class="form-control" style="max-width: 24rem" type="search" maxlength="200"
-                   placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput" />
-            <button type="submit" class="btn btn-outline-primary" disabled="@(busy || string.IsNullOrWhiteSpace(query))">Find a case</button>
+            <input id="tip-lookup" class="form-control @required.Css("tip-lookup")" style="max-width: 24rem" type="search" maxlength="200"
+                   aria-invalid="@required.AriaInvalid("tip-lookup")" aria-describedby="@required.DescribedBy("tip-lookup")"
+                   placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput"
+                   @bind:after="@(() => required.Typed("tip-lookup", query))" />
+            <button type="submit" class="btn btn-outline-primary" disabled="@busy">Find a case</button>
+            <MissingTextNote Of="required" For="tip-lookup">Type a case number, police case number or name to look for.</MissingTextNote>
         </form>
         @if (results is not null)
         {
@@ -85,6 +89,7 @@
     private string query = string.Empty;
     private string? error;
     private bool busy;
+    private readonly RequiredText required = new();
     private Guid? loadedFor;
 
     protected override async Task OnParametersSetAsync()
@@ -115,7 +120,7 @@
 
     private async Task LookupAsync()
     {
-        if (busy || string.IsNullOrWhiteSpace(query))
+        if (busy || !await required.CheckAsync(JS, ("tip-lookup", query)))
             return;
         busy = true;
         error = null;

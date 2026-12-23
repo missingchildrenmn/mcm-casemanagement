@@ -91,6 +91,7 @@ else
                 @(busy ? "Saving…" : m.ClosesNow ? "Close the case" : "Send the request")
             </button>
             <a class="btn btn-link" href="cases/@CaseId">Cancel</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" />
         </div>
     </form>
 }

@@ -9,6 +9,7 @@
 @inject IDataPortal<DocumentList> DocumentPortal
 @inject Csla.Blazor.ViewModel<PepRecordEdit> vm
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 @* PEP-3: something outside MCM's caseload, on a PEP's file. PEP-4: accused is not convicted; what
    it was matched on and how sure. PEP-14: shared with the file's readers or for Directors only. *@
@@ -87,6 +88,7 @@ else
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || busy)">@(busy ? "Saving…" : "Save")</button>
             }
             <a class="btn btn-link" href="people/@m.PersonId/pep">@(m.CanChange ? "Cancel" : "Back to the file")</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@busy" CanEdit="@(m.CanChange)" />
         </div>
     </form>
 
@@ -132,12 +134,14 @@ else
             {
                 <div class="border rounded p-2 pep-add-person">
                     <PersonPicker Label="A person in MCM's records" SelectedId="newPersonId" SelectedName="@newPersonName"
-                                  OnChosen="c => { newPersonId = c.Id; newPersonName = c.Name; }" />
+                                  OnChosen="@(c => { newPersonId = c.Id; newPersonName = c.Name; required.Typed("pep-person-name", c.Id is not null); })" />
                     <div class="row g-2">
                         <div class="col-md-6">
                             <label class="form-label small" for="pep-person-name">Or a name, for someone not in MCM's records</label>
-                            <input id="pep-person-name" class="form-control form-control-sm" maxlength="200" disabled="@(newPersonId is not null)"
-                                   @bind="newName" @bind:event="oninput" />
+                            <input id="pep-person-name" class="form-control form-control-sm @required.Css("pep-person-name")" maxlength="200" disabled="@(newPersonId is not null)"
+                                   aria-invalid="@required.AriaInvalid("pep-person-name")" aria-describedby="@required.DescribedBy("pep-person-name")"
+                                   @bind="newName" @bind:event="oninput" @bind:after="@(() => required.Typed("pep-person-name", newName))" />
+                            <MissingTextNote Of="required" For="pep-person-name">Choose a person above or type a name.</MissingTextNote>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small" for="pep-person-role">Their part (for example sibling, alleged victim)</label>
@@ -145,7 +149,7 @@ else
                         </div>
                     </div>
                     <button type="button" class="btn btn-outline-primary btn-sm mt-2"
-                            disabled="@(busy || (newPersonId is null && string.IsNullOrWhiteSpace(newName)))" @onclick="AddPersonAsync">Add</button>
+                            disabled="@busy" @onclick="AddPersonAsync">Add</button>
                 </div>
             }
             @if (peopleError is not null)
@@ -191,6 +195,7 @@ else
     private Guid? newPersonId;
     private string? newPersonName;
     private string? newName;
+    private readonly RequiredText required = new();
     private string? newRole;
 
     // Blazor keeps a parameter the new route doesn't set (Back from the saved page to "new").
@@ -263,7 +268,8 @@ else
     private async Task AddPersonAsync()
     {
         // Reloading would lose unsaved edits to the record.
-        if (vm.Model is null || vm.Model.IsDirty)
+        if (vm.Model is null || vm.Model.IsDirty || busy
+            || !await required.CheckAsync(JS, ("pep-person-name", newPersonId is not null || !string.IsNullOrWhiteSpace(newName))))
             return;
         busy = true;
         peopleError = null;

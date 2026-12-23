@@ -14,6 +14,7 @@
 @inject IDataPortal<DecideClosureCommand> DecidePortal
 @inject IDataPortal<ReopenCaseCommand> ReopenPortal
 @inject Csla.Blazor.ViewModel<CaseEdit> vm
+@inject IJSRuntime JS
 
 @* CASE-3, CASE-7, CASE-8, CASE-26: the case record, its assignments and status history. *@
 
@@ -116,7 +117,9 @@ else
             else
             {
                 <label class="form-label" for="new-category">New category</label>
-                <select id="new-category" class="form-select mb-1" @bind="newCategoryId">
+                <select id="new-category" class="form-select mb-1 @required.Css("new-category")"
+                        aria-invalid="@required.AriaInvalid("new-category")" aria-describedby="@required.DescribedBy("new-category")"
+                        @bind="newCategoryId" @bind:after="@(() => required.Typed("new-category", newCategoryId != Guid.Empty))">
                     <option value="@Guid.Empty">Choose…</option>
                     @foreach (var c in categories.Where(c => c.Id != m.CurrentCategoryId))
                     {
@@ -127,12 +130,16 @@ else
                 {
                     <div class="form-text mb-2">@definition</div>
                 }
+                <MissingTextNote Of="required" For="new-category">Choose the new category.</MissingTextNote>
                 <label class="form-label mt-2" for="category-reason">Reason</label>
-                <textarea id="category-reason" class="form-control mb-2" rows="2" @bind="categoryReason" @bind:event="oninput"></textarea>
+                <textarea id="category-reason" class="form-control mb-2 @required.Css("category-reason")" rows="2"
+                          aria-invalid="@required.AriaInvalid("category-reason")" aria-describedby="@required.DescribedBy("category-reason")"
+                          @bind="categoryReason" @bind:event="oninput" @bind:after="@(() => required.Typed("category-reason", categoryReason))"></textarea>
+                <MissingTextNote Of="required" For="category-reason">Say why the category is changing.</MissingTextNote>
                 <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary btn-sm" disabled="@(busy || newCategoryId == Guid.Empty || string.IsNullOrWhiteSpace(categoryReason))"
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy"
                             @onclick="ChangeCategoryAsync">Change it</button>
-                    <button type="button" class="btn btn-link btn-sm" @onclick="() => changingCategory = false">Cancel</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { changingCategory = false; required.Clear("new-category", "category-reason"); })">Cancel</button>
                 </div>
             }
             @if (statusError is not null)
@@ -152,9 +159,12 @@ else
             @if (m.CanDecideClosure)
             {
                 <label class="form-label small mb-1" for="decision-note">Note (needed to decline)</label>
-                <input id="decision-note" class="form-control form-control-sm mb-2" @bind="decisionNote" @bind:event="oninput" />
+                <input id="decision-note" class="form-control form-control-sm mb-2 @required.Css("decision-note")"
+                       aria-invalid="@required.AriaInvalid("decision-note")" aria-describedby="@required.DescribedBy("decision-note")"
+                       @bind="decisionNote" @bind:event="oninput" @bind:after="@(() => required.Typed("decision-note", decisionNote))" />
+                <MissingTextNote Of="required" For="decision-note">Add a note to decline: say why.</MissingTextNote>
                 <button type="button" class="btn btn-success btn-sm" disabled="@busy" @onclick="() => DecideAsync(pending.Id, true)">Approve and close</button>
-                <button type="button" class="btn btn-outline-danger btn-sm ms-1" disabled="@(busy || string.IsNullOrWhiteSpace(decisionNote))"
+                <button type="button" class="btn btn-outline-danger btn-sm ms-1" disabled="@busy"
                         @onclick="() => DecideAsync(pending.Id, false)">Decline</button>
             }
             else
@@ -489,7 +499,9 @@ else
                     else
                     {
                         <label class="form-label" for="new-lead">New lead contact (required)</label>
-                        <select id="new-lead" class="form-select mb-2" @bind="newLeadId">
+                        <select id="new-lead" class="form-select mb-2 @required.Css("new-lead")"
+                                aria-invalid="@required.AriaInvalid("new-lead")" aria-describedby="@required.DescribedBy("new-lead")"
+                                @bind="newLeadId" @bind:after="@(() => required.Typed("new-lead", newLeadId != Guid.Empty))">
                             <option value="@Guid.Empty">Choose…</option>
                             @foreach (var e in editors)
                             {
@@ -498,8 +510,10 @@ else
                         </select>
                     }
                 }
-                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NeedsNewLead(active))" @onclick="EndAsync">Remove</button>
-                <button type="button" class="btn btn-link btn-sm" @onclick="() => ending = null">Cancel</button>
+                <MissingTextNote Of="required" For="new-lead">Choose the new lead contact first.</MissingTextNote>
+                @* Clickable while no new lead is chosen (the click says so); off only when nobody could be the lead. *@
+                <button type="button" class="btn btn-danger btn-sm" disabled="@(busy || NoLeadCandidate(active))" @onclick="() => EndAsync(active)">Remove</button>
+                <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { ending = null; required.Clear("new-lead"); })">Cancel</button>
             </div>
         }
 
@@ -585,10 +599,13 @@ else
         {
             <div class="card card-body my-2 reopen-form">
                 <label class="form-label" for="reopen-reason">Why reopen it?</label>
-                <textarea id="reopen-reason" class="form-control mb-2" rows="2" @bind="reopenReason" @bind:event="oninput"></textarea>
+                <textarea id="reopen-reason" class="form-control mb-2 @required.Css("reopen-reason")" rows="2"
+                          aria-invalid="@required.AriaInvalid("reopen-reason")" aria-describedby="@required.DescribedBy("reopen-reason")"
+                          @bind="reopenReason" @bind:event="oninput" @bind:after="@(() => required.Typed("reopen-reason", reopenReason))"></textarea>
+                <MissingTextNote Of="required" For="reopen-reason">Say why it's being reopened.</MissingTextNote>
                 <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reopenReason))" @onclick="ReopenAsync">Reopen</button>
-                    <button type="button" class="btn btn-link btn-sm" @onclick="() => reopening = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="ReopenAsync">Reopen</button>
+                    <button type="button" class="btn btn-link btn-sm" @onclick="@(() => { reopening = false; required.Clear("reopen-reason"); })">Cancel</button>
                 </div>
             </div>
         }
@@ -658,6 +675,7 @@ else
             decisionNote = string.Empty;
             reopenReason = string.Empty;
             categoryReason = string.Empty;
+            required.Clear();
         }
         vm.ModelPropertyChanged -= OnModelChanged;
         vm.ModelPropertyChanged += OnModelChanged;
@@ -720,6 +738,7 @@ else
     private string decisionNote = string.Empty;
     private bool reopening;
     private string reopenReason = string.Empty;
+    private readonly RequiredText required = new();
     private string? statusError;
 
     private IReadOnlyList<Guid> currentTagIds = [];
@@ -736,6 +755,7 @@ else
         statusError = null;
         newCategoryId = Guid.Empty;
         categoryReason = string.Empty;
+        required.Clear("new-category", "category-reason");
         try
         {
             categories ??= await CategoryPortal.PortalFetchAsync();
@@ -748,6 +768,8 @@ else
 
     private async Task ChangeCategoryAsync()
     {
+        if (busy || !await required.CheckAsync(JS, ("new-category", newCategoryId != Guid.Empty), ("category-reason", !string.IsNullOrWhiteSpace(categoryReason))))
+            return;
         if (await RunStatusAsync(() => CategoryChangePortal.PortalExecuteAsync(Id, newCategoryId, categoryReason)))
             changingCategory = false;
     }
@@ -792,12 +814,18 @@ else
 
     private async Task DecideAsync(Guid requestId, bool approve)
     {
+        if (approve)
+            required.Clear("decision-note");
+        else if (busy || !await required.CheckAsync(JS, ("decision-note", decisionNote)))
+            return;
         if (await RunStatusAsync(() => DecidePortal.PortalExecuteAsync(Id, requestId, approve, decisionNote)))
             decisionNote = string.Empty;
     }
 
     private async Task ReopenAsync()
     {
+        if (busy || !await required.CheckAsync(JS, ("reopen-reason", reopenReason)))
+            return;
         if (await RunStatusAsync(() => ReopenPortal.PortalExecuteAsync(Id, reopenReason)))
         {
             reopening = false;
@@ -863,16 +891,22 @@ else
     private bool NeedsNewLead(List<CaseAssignmentInfo> active)
         => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1 && newLeadId == Guid.Empty;
 
+    // The lead is being removed and nobody else on the case could take over (the page says so).
+    private bool NoLeadCandidate(List<CaseAssignmentInfo> active)
+        => ending is { IsLead: true } && vm.Model is { IsOpen: true } && active.Count > 1
+           && !active.Any(a => a.Id != ending.Id && a.CanEdit);
+
     private void StartEnd(CaseAssignmentInfo assignment)
     {
         ending = assignment;
         newLeadId = Guid.Empty;
+        required.Clear("new-lead");
         assignError = null;
     }
 
-    private async Task EndAsync()
+    private async Task EndAsync(List<CaseAssignmentInfo> active)
     {
-        if (ending is null)
+        if (ending is null || busy || !await required.CheckAsync(JS, ("new-lead", !NeedsNewLead(active))))
             return;
         var id = ending.Id;
         await RunAsync(() => EndPortal.PortalExecuteAsync(Id, id, newLeadId));

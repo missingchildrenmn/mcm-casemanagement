@@ -93,6 +93,7 @@ else
             <div class="alert alert-danger" role="alert">@saveError</div>
         }
         <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Approving…" : "Approve")</button>
+        <SaveBlockedNote Model="vm.Model" Saving="@saving" />
     </form>
 }
 

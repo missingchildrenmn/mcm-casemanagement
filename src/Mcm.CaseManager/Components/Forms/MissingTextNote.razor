@@ -1,0 +1,17 @@
+@* Says what to type in a box that was empty when its button was clicked (see RequiredText). *@
+@if (Of.IsMissing(For))
+{
+    <div id="@RequiredText.NoteId(For)" class="invalid-feedback d-block mb-2" role="alert">@ChildContent</div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RequiredText Of { get; set; } = default!;
+
+    /// <summary>The box's element id.</summary>
+    [Parameter, EditorRequired]
+    public string For { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+}

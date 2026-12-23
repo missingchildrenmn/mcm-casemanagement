@@ -77,10 +77,7 @@ else
                 <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Save")</button>
             }
             <a class="btn btn-outline-secondary" href="@BackUrl">@(r.CanEdit ? "Cancel" : "Back")</a>
-            @if (r.CanEdit && !r.IsValid)
-            {
-                <span class="text-danger small">Fix the items marked in red to save.</span>
-            }
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" CanEdit="@(r.CanEdit)" />
         </div>
     </form>
 

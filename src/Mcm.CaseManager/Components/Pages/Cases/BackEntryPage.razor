@@ -60,6 +60,7 @@ else
         <div class="form-actions">
             <button type="submit" class="btn btn-primary" disabled="@(!vm.CanSave || saving)">@(saving ? "Saving…" : "Enter the case")</button>
             <a class="btn btn-link" href="">Cancel</a>
+            <SaveBlockedNote Model="vm.Model" Saving="@saving" />
         </div>
     </form>
 }

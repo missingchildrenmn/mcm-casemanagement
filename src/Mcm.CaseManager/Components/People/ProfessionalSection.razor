@@ -1,6 +1,7 @@
 @using Mcm.CaseManager.Business.People
 @inject IDataPortal<PersonProfessional> ProfessionalPortal
 @inject IDataPortal<ProfessionalNoteCommand> NotePortal
+@inject IJSRuntime JS
 
 @* PRO-1, PRO-4, PRO-6: a person's organization connections and the general notes on them. *@
 
@@ -106,8 +107,11 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
             </ul>
             <div class="add-note">
                 <label class="form-label small" for="new-note">Add a note</label>
-                <textarea id="new-note" class="form-control mb-1" rows="2" maxlength="2000" @bind="newText" @bind:event="oninput"></textarea>
-                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(newText))" @onclick="AddAsync">Add note</button>
+                <textarea id="new-note" class="form-control mb-1 @required.Css("new-note")" rows="2" maxlength="2000"
+                          aria-invalid="@required.AriaInvalid("new-note")" aria-describedby="@required.DescribedBy("new-note")"
+                          @bind="newText" @bind:event="oninput" @bind:after="@(() => required.Typed("new-note", newText))"></textarea>
+                <MissingTextNote Of="required" For="new-note">Type the note first.</MissingTextNote>
+                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@busy" @onclick="AddAsync">Add note</button>
             </div>
             @if (noteError is not null)
             {
@@ -131,6 +135,7 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
     private bool busy;
 
     private Guid? loadedFor;
+    private readonly RequiredText required = new();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -139,6 +144,7 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
         loadedFor = PersonId;
         newText = editText = noteError = null;
         editingId = null;
+        required.Clear();
         await LoadAsync();
     }
 
@@ -163,7 +169,12 @@ else if (data is not null && (data.IsProfessional || data.CanEdit))
         noteError = null;
     }
 
-    private Task AddAsync() => RunAsync(ProfessionalNoteCommand.Add, PersonId, newText ?? string.Empty, () => newText = null);
+    private async Task AddAsync()
+    {
+        if (busy || !await required.CheckAsync(JS, ("new-note", newText)))
+            return;
+        await RunAsync(ProfessionalNoteCommand.Add, PersonId, newText ?? string.Empty, () => newText = null);
+    }
 
     private Task SaveEditAsync(Guid id) => RunAsync(ProfessionalNoteCommand.Change, id, editText ?? string.Empty, () => editingId = null);
 

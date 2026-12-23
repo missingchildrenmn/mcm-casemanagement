@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = $"{McmRoles.Director},{McmRoles.Intake},{McmRoles.CaseWorker}")]
 @using Mcm.CaseManager.Business.Cases
 @inject IDataPortal<CaseLookup> LookupPortal
+@inject IJSRuntime JS
 
 @* CASE-11: the limited case lookup, run by hand. *@
 
@@ -16,9 +17,12 @@
 
 <form class="case-lookup-form d-flex flex-wrap gap-2 mb-3" @onsubmit="LookupAsync">
     <label class="visually-hidden" for="lookup-query">Case number, police case number or name</label>
-    <input id="lookup-query" class="form-control" style="max-width: 28rem" type="search" maxlength="200"
-           placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput" />
-    <button type="submit" class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(query))">Look up</button>
+    <input id="lookup-query" class="form-control @required.Css("lookup-query")" style="max-width: 28rem" type="search" maxlength="200"
+           aria-invalid="@required.AriaInvalid("lookup-query")" aria-describedby="@required.DescribedBy("lookup-query")"
+           placeholder="Case number, police case number or name" @bind="query" @bind:event="oninput"
+           @bind:after="@(() => required.Typed("lookup-query", query))" />
+    <button type="submit" class="btn btn-primary" disabled="@busy">Look up</button>
+    <MissingTextNote Of="required" For="lookup-query">Type a case number, police case number or name to look for.</MissingTextNote>
 </form>
 
 @if (error is not null)
@@ -42,10 +46,11 @@ else if (results is not null)
     private CaseLookup? results;
     private string? error;
     private bool busy;
+    private readonly RequiredText required = new();
 
     private async Task LookupAsync()
     {
-        if (busy || string.IsNullOrWhiteSpace(query))
+        if (busy || !await required.CheckAsync(JS, ("lookup-query", query)))
             return;
         busy = true;
         error = null;
