@@ -62,6 +62,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPepConsolidatedDal, PepConsolidatedDal>();
         services.AddScoped<IReportDal, ReportDal>();
         services.AddScoped<ITimeDal, TimeDal>();
+        services.AddScoped<IFeedbackDal, FeedbackDal>();
         services.AddScoped<IOrganizationDal, OrganizationDal>();
         services.AddScoped<IProfessionalDal, ProfessionalDal>();
         services.AddScoped<IProfessionalReportDal, ProfessionalReportDal>();

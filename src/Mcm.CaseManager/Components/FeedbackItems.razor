@@ -1,0 +1,41 @@
+@* Feedback with what triage did with it: status, issue link and reply. *@
+@using Mcm.CaseManager.Business.Feedback
+
+<ul class="list-unstyled feedback-items">
+    @foreach (var f in Items)
+    {
+        <li class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2 small text-body-secondary mb-2">
+                    <span>@AccessText.When(f.SubmittedAt)</span>
+                    @if (ShowUser)
+                    {
+                        <span>· @f.UserName</span>
+                    }
+                    @if (!string.IsNullOrEmpty(f.PageRoute))
+                    {
+                        <span>· <code>@f.PageRoute</code></span>
+                    }
+                    <span class="badge text-bg-secondary">@f.StatusText</span>
+                    @if (!string.IsNullOrEmpty(f.IssueUrl))
+                    {
+                        <a href="@f.IssueUrl" target="_blank" rel="noopener noreferrer">GitHub issue</a>
+                    }
+                </div>
+                <p class="mb-0 feedback-body">@f.Body</p>
+                @if (!string.IsNullOrWhiteSpace(f.Reply))
+                {
+                    <div class="border-start border-3 ps-3 mt-3">
+                        <div class="small text-body-secondary">Reply@(f.RepliedAt is { } at ? $", {AccessText.When(at)}" : "")</div>
+                        <p class="mb-0 feedback-body">@f.Reply</p>
+                    </div>
+                }
+            </div>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<FeedbackInfo> Items { get; set; } = [];
+    [Parameter] public bool ShowUser { get; set; } = true;
+}
