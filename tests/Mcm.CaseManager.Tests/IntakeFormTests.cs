@@ -263,7 +263,7 @@ public sealed class IntakeFormTests
         q.IntakeForm.Details.Hair = "brown";
         q = await q.SaveAsync();
         var intake = await DecideAsync(host, q.Id);
-        Assert.IsTrue(intake.SubjectNeeded);
+        Assert.AreEqual(IntakeDecisions.NameNeeded, intake.NameNeeded);
         Assert.IsFalse(intake.IsSavable);
 
         q.IntakeForm.GivenName = "Sample";
@@ -341,6 +341,115 @@ public sealed class IntakeFormTests
     }
 
     [TestMethod]
+    public async Task SomeoneOnTheFormTwiceIsOnePerson()
+    {
+        var user = await TestData.CreateUserAsync("intake");
+        var family = Unique("Both");
+        await using var host = HostFor(await SignInAsync(user));
+        var q = await NewIntakeAsync(host, Unique("Child"), $"Example {family}");
+        async Task AddAsync(string? phone)
+        {
+            var contact = await host.GetChildDataPortal<IntakeContactEdit>().CreateChildAsync();
+            contact.GivenName = "example";
+            contact.FamilyName = family;
+            contact.Phone = phone;
+            q.IntakeForm.Contacts.Add(contact);
+        }
+        await AddAsync("(612) 555-0142");
+        await AddAsync(null);
+        q = await q.SaveAsync();
+        var intake = await DecideAsync(host, q.Id);
+        var contacts = intake.People.Where(p => p.Kind == IntakePersonKinds.Permitted).ToList();
+        Assert.AreEqual(IntakePersonEdit.Same, contacts[0].Choice, "The name and the phone are the requester's.");
+        Assert.AreEqual(string.Empty, contacts[1].Choice);
+        Assert.IsFalse(intake.IsSavable, "The same name alone has to be decided (PER-5).");
+        contacts[1].ChooseSame();
+        intake = await intake.SaveAsync();
+        await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
+        Assert.AreEqual(1, await s.Connection.ExecuteScalarAsync<int>(s.Command("SELECT count(*) FROM mcm.person WHERE family_name = @family", new { family })));
+        Assert.AreEqual(2, await s.Connection.ExecuteScalarAsync<int>(s.Command("""
+            SELECT count(*) FROM mcm.case_participant cp JOIN mcm.person p ON p.id = cp.person_id
+             WHERE cp.case_id = @caseId AND p.family_name = @family
+            """, new { intake.CaseId, family })));
+    }
+
+    [TestMethod]
+    public async Task ADecisionIsForThePeopleAsTheyWereShown()
+    {
+        var user = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(user));
+        var q = await (await NewIntakeAsync(host, Unique("Shown"), $"Example {Unique("First")}")).SaveAsync();
+        var intake = await DecideAsync(host, q.Id);
+        q.IntakeForm.RequesterFamilyName = Unique("Second");
+        q = await q.SaveAsync();
+        var ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await intake.SaveAsync());
+        Assert.IsInstanceOfType<ConcurrencyException>(ex.BusinessException);
+
+        // And an inquiry page open since before the acceptance can't save over what it linked.
+        _ = await (await DecideAsync(host, q.Id)).SaveAsync();
+        q.HelpRequest.Priority = "high";
+        ex = await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await q.SaveAsync());
+        Assert.IsInstanceOfType<ConcurrencyException>(ex.BusinessException);
+    }
+
+    [TestMethod]
+    public async Task ChoosingTheTypeStartsTheFormAndNothingIsLeftBehind()
+    {
+        var user = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(user));
+        var q = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();
+        q.SetType(await TypeAsync(host, InquiryValues.TypeIntake));
+        q = await q.SaveAsync();
+        Assert.AreEqual(IntakeDecisions.NameNeeded, (await DecideAsync(host, q.Id)).NameNeeded, "Nobody is named anywhere.");
+        q.AboutName = "Sample " + Unique("Typed");
+        q.CallerPhone = "612-555-0144";
+        q = await q.SaveAsync();
+        Assert.AreEqual(q.AboutName, q.IntakeForm.FullName);
+        Assert.AreEqual("612-555-0144", q.IntakeForm.RequesterPhone);
+        var intake = await DecideAsync(host, q.Id);
+        Assert.AreEqual(IntakeDecisions.RequesterNameNeeded, intake.NameNeeded);
+        Assert.IsFalse(intake.IsSavable, "A phone without a name would be lost.");
+
+        // A caller linked to a person record is who the details are about.
+        var caller = await TestData.CreatePersonAsync("Example", Unique("Linked"));
+        q.SetCallerPerson(caller, "Example");
+        q = await q.SaveAsync();
+        intake = await (await DecideAsync(host, q.Id)).SaveAsync();
+        Assert.IsNotNull(intake.CaseId);
+        Assert.AreEqual("612-555-0144", (await host.GetDataPortal<PersonEdit>().PortalFetchAsync(caller)).ContactMethods.Single().Value);
+    }
+
+    [TestMethod]
+    public async Task ProtectingTheSourceLaterHidesTheRequester()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var family = Unique("Hidden");
+        await using var host = HostFor(await SignInAsync(director));
+        var q = await (await NewIntakeAsync(host, Unique("Known"), $"Example {family}")).SaveAsync();
+        _ = await (await DecideAsync(host, q.Id)).SaveAsync();
+        q = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(q.Id);
+        q.Tip.SourceProtected = true;
+        _ = await q.SaveAsync();
+        q = await host.GetDataPortal<InquiryEdit>().PortalFetchAsync(q.Id);
+        Assert.IsTrue(string.IsNullOrEmpty(q.IntakeForm.RequesterFamilyName));
+
+        // The history still has the name for a Director, and not for one who can't see the source.
+        async Task<string> HistoryAsync(Guid user) => string.Join(' ',
+            ((await new Mcm.CaseManager.Dal.Postgres.AuditReportDal(TestDatabase.SessionsFor(user)).GetHistoryAsync(HistoryKinds.Inquiry, q.Id)) ?? [])
+                .Select(e => e.OldValues + e.NewValues));
+        Assert.Contains(family, await HistoryAsync(director));
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            // Past the window in which the intake team sees a protected source.
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.inquiry SET recorded_at = now() - interval '5 days' WHERE id = @id", new { id = q.Id }));
+            await s.CommitAsync();
+        }
+        var seen = await HistoryAsync(await TestData.CreateUserAsync("intake"));
+        Assert.AreNotEqual(string.Empty, seen, "The inquiry itself can be seen.");
+        Assert.DoesNotContain(family, seen);
+    }
+
+    [TestMethod]
     public async Task OpenIntakesHaveTheirOwnList()
     {
         var user = await TestData.CreateUserAsync("intake");
@@ -357,6 +466,9 @@ public sealed class IntakeFormTests
     [DataRow("Sample Person", "Sample", "", "Person")]
     [DataRow("Sample Ann Marie Person", "Sample", "Ann Marie", "Person")]
     [DataRow("Person, Sample", "Sample", "", "Person")]
+    [DataRow("Sample Person, Jr.", "Sample", "", "Person Jr.")]
+    [DataRow("Sample Lee Person III", "Sample", "Lee", "Person III")]
+    [DataRow("Person, Sample Lee, Jr.", "Sample", "Lee", "Person Jr.")]
     public async Task NamesAreSplitAsPeopleGiveThem(string name, string given, string middle, string family)
     {
         var user = await TestData.CreateUserAsync("intake");

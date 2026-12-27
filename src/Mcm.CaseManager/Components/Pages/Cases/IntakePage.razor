@@ -66,10 +66,10 @@ else
                 <div class="form-text">The opening category stays as chosen; the current category can change later with a reason.</div>
                 <FieldMessages Property="category" />
             </div>
-            @if (m.SubjectNeeded)
+            @if (!string.IsNullOrEmpty(m.NameNeeded))
             {
                 <div class="alert alert-warning" role="alert">
-                    @IntakeDecisions.NameNeeded <a href="inquiries/@InquiryId/edit?tab=intake">Open the intake form</a>
+                    @m.NameNeeded <a href="inquiries/@InquiryId/edit?tab=intake">Open the intake form</a>
                 </div>
             }
             @if (m.People.Count > 0)

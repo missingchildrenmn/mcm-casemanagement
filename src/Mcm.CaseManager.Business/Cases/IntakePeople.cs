@@ -14,6 +14,7 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
 {
     public const string New = "new";
     public const string Existing = "existing";
+    public const string Same = "same";
 
     public partial string Kind { get; private set; }
     public partial Guid? ContactId { get; private set; }
@@ -22,7 +23,13 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
     /// <summary>What the form says besides the name, to tell who they are.</summary>
     public partial string Details { get; private set; }
 
-    /// <summary>"new", "existing", or empty while it still has to be chosen.</summary>
+    /// <summary>Who has the same name earlier on the form, such as "the reporting party"; null when nobody does.</summary>
+    public partial string? EarlierRole { get; private set; }
+
+    /// <summary>Says which form entry the choice is about, as it was read.</summary>
+    public partial string Key { get; private set; }
+
+    /// <summary>"new", "existing", "same", or empty while it still has to be chosen.</summary>
     public partial string Choice { get; private set; }
 
     public partial Guid? PersonId { get; private set; }
@@ -49,8 +56,18 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
         Choice = New;
     }
 
-    internal IntakePersonChoice ToChoice() => new(ReadProperty(KindProperty), ReadProperty(ContactIdProperty),
-        ReadProperty(ChoiceProperty) == Existing ? ReadProperty(PersonIdProperty) : null);
+    /// <summary>They are the person with the same name earlier on the form.</summary>
+    public void ChooseSame()
+    {
+        if (string.IsNullOrEmpty(EarlierRole))
+            throw new InvalidOperationException("Nobody earlier on the form has this name.");
+        LoadProperty(PersonNameProperty, null);
+        PersonId = null;
+        Choice = Same;
+    }
+
+    internal IntakePersonChoice ToChoice() => new(ReadProperty(KeyProperty),
+        ReadProperty(ChoiceProperty) == Existing ? ReadProperty(PersonIdProperty) : null, ReadProperty(ChoiceProperty) == Same);
 
     [CreateChild]
     private async Task CreateChild([Inject] IChildDataPortal<IntakeMatchList> matchPortal)
@@ -67,6 +84,8 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
 
         LoadProperty(KindProperty, data.Kind);
         LoadProperty(ContactIdProperty, data.ContactId);
+        LoadProperty(KeyProperty, data.Key);
+        LoadProperty(EarlierRoleProperty, data.Earlier is { } earlier ? ParticipantRoles.DisplayName(IntakePersonKinds.Role(earlier.Kind)).ToLowerInvariant() : null);
         LoadProperty(FullNameProperty, name);
         LoadProperty(DetailsProperty, string.Join(" · ", new[]
         {
@@ -81,18 +100,30 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
             matches.RemoveAll(m => m.Id == caller);
             matches.Insert(0, new PersonDuplicateData(caller, data.CallerPersonName ?? "The caller", string.Empty, null, null, 1, "linked as the caller"));
         }
-        if (data.CallerPersonId is { } same && string.Equals(data.CallerPersonName, name, StringComparison.OrdinalIgnoreCase))
+        if (data.CallerPersonId is { } same && string.Equals(data.CallerPersonName, name, StringComparison.OrdinalIgnoreCase)
+            && data.Earlier is null)
         {
             LoadProperty(PersonIdProperty, same);
             LoadProperty(PersonNameProperty, data.CallerPersonName);
             LoadProperty(ChoiceProperty, Existing);
         }
-        else if (matches.Count > 0)
+        else if (data.Earlier is { } first && SharesContact(first, data))
+        {
+            LoadProperty(ChoiceProperty, Same);
+        }
+        else if (matches.Count > 0 || data.Earlier is not null)
         {
             LoadProperty(ChoiceProperty, string.Empty);
         }
         LoadProperty(MatchesProperty, await matchPortal.FetchChildAsync(matches));
         await BusinessRules.CheckRulesAsync();
+    }
+
+    private static bool SharesContact(IntakePersonData one, IntakePersonData other)
+    {
+        static string Digits(string? phone) => string.Concat((phone ?? string.Empty).Where(char.IsAsciiDigit));
+        return (Digits(one.Phone).Length >= 7 && Digits(one.Phone) == Digits(other.Phone))
+            || (one.Email is not null && string.Equals(one.Email, other.Email, StringComparison.OrdinalIgnoreCase));
     }
 
     // The intake stores the choices with its decision.

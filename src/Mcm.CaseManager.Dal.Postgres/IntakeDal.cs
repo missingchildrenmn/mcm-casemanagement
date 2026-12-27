@@ -28,28 +28,30 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
         await s.CommitAsync(ct);
         return new IntakeInquiryData(row.Id, row.Number, row.TakesDecision, row.AboutName,
             row.PoliceAgency, row.PoliceCaseNumber, row.HasAcceptedIntake,
-            form.MissingOn, form.SubjectNeeded, form.People);
+            form.MissingOn, form.NameNeeded, form.People);
     }
 
     /// <summary>What accepting would put on the case from the intake form, besides the linked people.</summary>
     private sealed record Form(
-        IntakeFormData? Data, Guid? SubjectPersonId, DateOnly? MissingOn, bool SubjectNeeded, IReadOnlyList<IntakePersonData> People);
+        IntakeFormData? Data, Guid? SubjectPersonId, DateOnly? MissingOn, string? NameNeeded, IReadOnlyList<IntakePersonData> People);
 
     private static async Task<Form> FormAsync(DbSession s, Guid inquiryId, CancellationToken ct)
     {
         var linked = await s.Connection.QuerySingleAsync<LinkedRow>(s.Command("""
-            SELECT i.received_at AS "ReceivedAt", i.about_age AS "AboutAge",
+            SELECT i.received_at AS "ReceivedAt", i.about_age AS "AboutAge", coalesce(t.code = 'intake', false) AS "IsIntake",
                    (SELECT p.id FROM mcm.inquiry_help_request h JOIN mcm.person p ON p.id = h.subject_person_id AND p.merged_into IS NULL
                      WHERE h.inquiry_id = i.id) AS "SubjectPersonId",
                    CASE WHEN mcm.can_see_tip_source(@userId, i.id) AND mcm.can_see_client_data(@userId, cp.id) THEN cp.id END AS "CallerPersonId",
                    nullif(btrim(cp.given_name || ' ' || cp.family_name), '') AS "CallerPersonName"
               FROM mcm.inquiry i
+              JOIN mcm.inquiry_type t ON t.id = i.type_id
               LEFT JOIN mcm.person cp ON cp.id = i.caller_person_id AND cp.merged_into IS NULL
              WHERE i.id = @inquiryId
             """, new { inquiryId, userId = s.UserId }, ct));
         var data = await InquiryDal.GetIntakeFormAsync(s, inquiryId, ct);
         if (data is null)
-            return new Form(null, linked.SubjectPersonId, null, false, []);
+            return new Form(null, linked.SubjectPersonId, null,
+                linked.IsIntake && linked.SubjectPersonId is null ? IntakeDecisions.NameNeeded : null, []);
 
         var people = new List<IntakePersonData>();
         var given = string.Join(' ', new[] { data.GivenName, data.MiddleName }.Where(x => x is not null));
@@ -58,16 +60,32 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
         if (linked.SubjectPersonId is null && named)
             people.Add(new IntakePersonData(IntakePersonKinds.Subject, null, given, data.FamilyName ?? string.Empty,
                 data.BirthDate, birthYear, null, null, null, null));
-        if (data.RequesterGivenName is not null || data.RequesterFamilyName is not null)
-            people.Add(new IntakePersonData(IntakePersonKinds.Requester, null, data.RequesterGivenName ?? string.Empty,
+        var requesterNamed = data.RequesterGivenName is not null || data.RequesterFamilyName is not null;
+        var requesterKnown = requesterNamed
+            || new[] { data.RequesterAddress, data.RequesterPhone, data.RequesterEmail, data.RequesterRelation }.Any(v => v is not null);
+        // Without a name on the form, a caller linked to a person record is who it is.
+        if (requesterNamed || (requesterKnown && linked.CallerPersonId is not null))
+            people.Add(new IntakePersonData(IntakePersonKinds.Requester, null,
+                requesterNamed ? data.RequesterGivenName ?? string.Empty : linked.CallerPersonName ?? string.Empty,
                 data.RequesterFamilyName ?? string.Empty, null, null, data.RequesterAddress, data.RequesterPhone, data.RequesterEmail,
                 data.RequesterRelation, linked.CallerPersonId, linked.CallerPersonId is null ? null : linked.CallerPersonName));
         people.AddRange(data.Contacts.Select(c => new IntakePersonData(IntakePersonKinds.Permitted, c.Id, c.GivenName ?? string.Empty,
             c.FamilyName ?? string.Empty, null, null, c.Address, c.Phone, c.Email, c.Relation)));
+        // The same name twice on the form: PER-5 applies between them too.
+        for (var i = 1; i < people.Count; i++)
+        {
+            var name = NameOf(people[i]);
+            people[i] = people[i] with { Earlier = people.Take(i).FirstOrDefault(p => NameOf(p) == name) };
+        }
         var missingOn = data.MissingOn ?? (data.Details.LastSeenAt is { } seen ? McmTime.LocalDate(seen).ToDateTime(TimeOnly.MinValue) : null);
         return new Form(data, linked.SubjectPersonId, missingOn is { } day ? DateOnly.FromDateTime(day) : null,
-            linked.SubjectPersonId is null && !named, people);
+            linked.SubjectPersonId is null && !named ? IntakeDecisions.NameNeeded
+                : requesterKnown && !requesterNamed && linked.CallerPersonId is null ? IntakeDecisions.RequesterNameNeeded : null,
+            people);
     }
+
+    private static string NameOf(IntakePersonData person)
+        => string.Join(' ', $"{person.GivenName} {person.FamilyName}".Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     /// <summary>The year someone of the age given was born, when the age is just a number.</summary>
     private static int? BirthYear(string? age, DateTime asOf)
@@ -116,6 +134,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
                 throw new ChangeRefusedException("Choose the case's category (CASE-12).");
             (caseId, caseNumber) = await OpenCaseAsync(s, category, intake.MissingSince, intake.ReportedOn, ct);
             await CarryOverAsync(s, intake, inquiry.Number, caseId.Value, ct);
+            // A page that had the inquiry open before this is out of date now, and mustn't save over it.
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.inquiry SET updated_at = now() WHERE id = @id", new { id = intake.InquiryId }, ct));
         }
 
         var intakeId = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
@@ -164,12 +184,12 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
     {
         var inquiryId = intake.InquiryId;
         var form = await FormAsync(s, inquiryId, ct);
-        if (form.SubjectNeeded)
-            throw new ChangeRefusedException(IntakeDecisions.NameNeeded);
+        if (form.NameNeeded is { } needed)
+            throw new ChangeRefusedException(needed);
         // Who each person on the form is was chosen on the page: if the form changed since, choose again.
         var choices = intake.People ?? [];
         if (choices.Count != form.People.Count
-            || form.People.Any(p => choices.Count(c => c.Kind == p.Kind && c.ContactId == p.ContactId) != 1))
+            || form.People.Any(p => choices.Count(c => c.Key == p.Key) != 1))
             throw new ConcurrencyException("The people on the intake form changed after you opened this page. Reload it, then record the decision again.");
 
         await s.Connection.ExecuteAsync(s.Command("""
@@ -191,10 +211,13 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             """, new { caseId, inquiryId }, ct));
 
         var subjectId = form.SubjectPersonId;
+        var placed = new Dictionary<(string, Guid?), Guid>();
         foreach (var person in form.People)
         {
-            var choice = choices.Single(c => c.Kind == person.Kind && c.ContactId == person.ContactId);
-            var personId = await PutOnCaseAsync(s, person, choice.PersonId, form.Data!, caseId, ct);
+            var choice = choices.Single(c => c.Key == person.Key);
+            var chosen = choice.SameAsEarlier && person.Earlier is { } earlier ? placed[(earlier.Kind, earlier.ContactId)] : choice.PersonId;
+            var personId = await PutOnCaseAsync(s, person, chosen, form.Data!, caseId, ct);
+            placed[(person.Kind, person.ContactId)] = personId;
             if (person.Kind == IntakePersonKinds.Subject)
                 subjectId = personId;
         }
@@ -267,6 +290,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
                                   AND plate_match = nullif(upper(regexp_replace(@plate, '[^A-Za-z0-9]', '', 'g')), ''))
                 """, new { personId, plate = form.VehiclePlate }, ct)))
             return;
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("SELECT mcm.can_edit_person(@userId, @personId)", new { userId = s.UserId, personId }, ct)))
+            throw new ChangeRefusedException("You can't change the missing person's record, so the vehicle on the form can't be put on it. Ask a Director to record this decision.");
         // A vehicle is described by its make, model or plate; a caller may only know the color.
         var described = form.VehicleMake ?? form.VehicleModel ?? form.VehiclePlate;
         await new VehicleDal(sessions).AddAsync(new VehicleUpdate(Guid.Empty, personId, form.VehicleMake,
@@ -416,6 +441,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
     {
         public DateTime ReceivedAt { get; set; }
         public string? AboutAge { get; set; }
+        public bool IsIntake { get; set; }
         public Guid? SubjectPersonId { get; set; }
         public Guid? CallerPersonId { get; set; }
         public string? CallerPersonName { get; set; }

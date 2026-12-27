@@ -178,10 +178,21 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// <summary>The first word, the last word and what is between; "Family, Given" is turned around.</summary>
     internal static (string? Given, string? Middle, string? Family) SplitName(string name)
     {
-        var comma = name.Split(',', 2, StringSplitOptions.TrimEntries);
-        var text = comma.Length == 2 && comma[0].Length > 0 && comma[1].Length > 0 ? $"{comma[1]} {comma[0]}" : name;
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return words.Length switch
+        var parts = name.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        // "Person, Jr.": the suffix belongs with the last name, comma or not.
+        var suffix = parts.Count > 1 && IsSuffix(parts[^1]) ? parts[^1] : null;
+        if (suffix is not null)
+            parts.RemoveAt(parts.Count - 1);
+        var text = parts.Count > 1 ? $"{string.Join(' ', parts[1..])} {parts[0]}" : string.Concat(parts);
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (suffix is null && words.Count > 2 && IsSuffix(words[^1]))
+        {
+            suffix = words[^1];
+            words.RemoveAt(words.Count - 1);
+        }
+        if (suffix is not null && words.Count > 1)
+            words[^1] = $"{words[^1]} {suffix}";
+        return words.Count switch
         {
             0 => (null, null, null),
             1 => (Limit(words[0], 100), null, null),
@@ -189,6 +200,8 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
             _ => (Limit(words[0], 100), Limit(string.Join(' ', words[1..^1]), 100), Limit(words[^1], 100)),
         };
     }
+
+    private static bool IsSuffix(string word) => word.TrimEnd('.').ToUpperInvariant() is "JR" or "SR" or "II" or "III" or "IV";
 
     private static string Limit(string text, int length) => text.Length > length ? text[..length] : text;
 
@@ -397,6 +410,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     [Insert]
     private async Task Insert([Inject] IInquiryDal dal, [Inject] ITipCaseDal tipCases, [Inject] IDalSessionFactory sessions)
     {
+        StartForm();
         NameFromForm();
         await using var session = await sessions.BeginAsync();
         var result = await dal.InsertAsync(ToData());
@@ -423,6 +437,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     private async Task Update([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
     {
         // The inquiry row is always updated, so the version check covers its tabs too.
+        StartForm();
         NameFromForm();
         await using var session = await sessions.BeginAsync();
         var version = await dal.UpdateAsync(ToData(), ReadProperty(StatusChangeReasonProperty));
@@ -431,6 +446,13 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(VersionProperty, version);
         LoadProperty(StatusChangeReasonProperty, null);
         await session.CommitAsync();
+    }
+
+    /// <summary>Made an intake by choosing the type, its form starts from the call too.</summary>
+    private void StartForm()
+    {
+        if (ReadProperty(TypeCodeProperty) == InquiryValues.TypeIntake && !ReadProperty(IntakeFormProperty).IsStored)
+            CopyCallToForm();
     }
 
     /// <summary>The lists show who an inquiry is about: with only the intake form's name, that one.</summary>

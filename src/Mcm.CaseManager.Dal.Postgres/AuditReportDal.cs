@@ -148,24 +148,30 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
                         ELSE coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') <> @idText
                              AND coalesce(c.new_values ->> 'person_id', c.old_values ->> 'person_id') = ANY(@idTexts) END AS "FromMerged",
                    -- TIP-2: a protected source's earlier values are left out for one who can't see it.
-                   CASE WHEN hide.caller THEN (c.old_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                   CASE WHEN hide.caller THEN (c.old_values - @sourceFields)::text
                         -- LINK-4: only Directors see why cases are related.
                         WHEN hide.reason THEN (c.old_values - ARRAY['reason', 'unlink_note'])::text
                         ELSE c.old_values::text END AS "OldValues",
-                   CASE WHEN hide.caller THEN (c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id'])::text
+                   CASE WHEN hide.caller THEN (c.new_values - @sourceFields)::text
                         WHEN hide.reason THEN (c.new_values - ARRAY['reason', 'unlink_note'])::text
                         ELSE c.new_values::text END AS "NewValues"
               FROM audit.change_log c
               JOIN rows r ON r.table_name = c.table_name AND r.record_id = c.record_id
-              CROSS JOIN LATERAL (SELECT c.table_name = 'mcm.inquiry' AND NOT mcm.can_see_tip_source(@userId, c.record_id) AS caller,
+              CROSS JOIN LATERAL (SELECT CASE c.table_name
+                                             WHEN 'mcm.inquiry' THEN NOT mcm.can_see_tip_source(@userId, c.record_id)
+                                             -- The source may have been on the intake form before it was protected.
+                                             WHEN 'mcm.inquiry_intake_form' THEN NOT mcm.can_see_tip_source(@userId,
+                                                 (SELECT (o.new_values ->> 'inquiry_id')::uuid FROM audit.change_log o
+                                                   WHERE o.table_name = c.table_name AND o.record_id = c.record_id AND o.operation = 'insert' LIMIT 1))
+                                             ELSE false END AS caller,
                                          c.table_name = 'mcm.related_case' AND NOT mcm.user_has_role(@userId, 'director') AS reason) hide
               LEFT JOIN mcm.app_user u ON u.id = c.user_id
               -- ...and a change to nothing but the caller isn't shown at all.
              WHERE NOT (hide.caller AND c.operation = 'update'
-                        AND c.new_values - ARRAY['caller_name', 'caller_phone', 'caller_person_id', 'updated_at', 'updated_by'] = jsonb_build_object())
+                        AND c.new_values - @sourceFields - ARRAY['updated_at', 'updated_by'] = jsonb_build_object())
              ORDER BY c.id
             """, new { table = k.Table, id, idText = id.ToString(), ids, idTexts = ids.Select(i => i.ToString()).ToArray(),
-                children = k.Children, userId = s.UserId }, ct));
+                children = k.Children, userId = s.UserId, sourceFields = SourceFields }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new ChangeEntryData(r.Id, InquiryDal.Utc(r.At), r.Table, r.RecordId, r.Operation,
             r.UserName, r.DbLogin, r.OldValues, r.NewValues, kind == HistoryKinds.Person && r.FromMerged == true))];
@@ -177,6 +183,13 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
             ? [id, .. await s.Connection.QueryAsync<Guid>(s.Command(
                 "SELECT id FROM mcm.person WHERE merged_into = @id ORDER BY id", new { id }, ct))]
             : [id];
+
+    /// <summary>What names the caller on an inquiry, and the person requesting assistance on its intake form (TIP-2).</summary>
+    private static readonly string[] SourceFields =
+    [
+        "caller_name", "caller_phone", "caller_person_id", "requester_given_name", "requester_family_name",
+        "requester_address", "requester_phone", "requester_email", "requester_relation",
+    ];
 
     public async Task<IReadOnlyList<AccessEntryData>> GetViewersAsync(string kind, Guid id, CancellationToken ct = default)
     {

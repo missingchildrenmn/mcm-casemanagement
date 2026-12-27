@@ -9,6 +9,14 @@
         <div class="small text-muted">@Person.Details</div>
     }
     <div role="radiogroup" aria-label="@($"Who {Person.FullName} is")" class="mt-2">
+        @if (!string.IsNullOrEmpty(Person.EarlierRole))
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="@name" id="@($"{name}-same")"
+                       checked="@(Person.Choice == IntakePersonEdit.Same)" @onchange="() => Person.ChooseSame()" />
+                <label class="form-check-label" for="@($"{name}-same")">The same person as the @Person.EarlierRole above</label>
+            </div>
+        }
         @foreach (var match in Person.Matches)
         {
             <div class="form-check">
@@ -24,7 +32,7 @@
         <div class="form-check">
             <input class="form-check-input" type="radio" name="@name" id="@($"{name}-new")"
                    checked="@(Person.Choice == IntakePersonEdit.New)" @onchange="() => Person.ChooseNew()" />
-            <label class="form-check-label" for="@($"{name}-new")">@(Person.Matches.Count > 0 ? "None of these: add a new person" : "Add as a new person")</label>
+            <label class="form-check-label" for="@($"{name}-new")">@(Person.Matches.Count > 0 || !string.IsNullOrEmpty(Person.EarlierRole) ? "None of these: add a new person" : "Add as a new person")</label>
         </div>
     </div>
     @if (Person.PersonId is { } chosen && Person.Matches.All(x => x.Id != chosen))

@@ -129,7 +129,7 @@ else
 
     @* INQ-13: started on this call or a later one, and added to until the decision. *@
     var hasForm = !q.IntakeForm.IsEmpty;
-    @if (q.TypeCode != InquiryValues.TypeTip || hasForm)
+    @if (hasForm || (q.TypeCode != InquiryValues.TypeTip && !q.IntakeForm.IsLocked))
     {
         <section class="mt-4 intake-form-section">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">

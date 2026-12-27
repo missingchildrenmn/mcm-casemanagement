@@ -54,7 +54,7 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
     public partial IntakePersonList People { get; private set; }
 
     /// <summary>The form says something about the missing person, but not who they are.</summary>
-    public partial bool SubjectNeeded { get; private set; }
+    public partial string? NameNeeded { get; private set; }
 
     /// <summary>The case the accepted intake opened, after saving.</summary>
     public partial Guid? CaseId { get; private set; }
@@ -71,7 +71,7 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         BusinessRules.AddRule(new RequiredWhenDecision(ReferredToProperty, DecisionProperty, IntakeDecisions.Refer,
             "Say who it was referred to."));
         BusinessRules.AddRule(new Dependency(DecisionProperty, OpeningCategoryIdProperty, ReferredToProperty));
-        BusinessRules.AddRule(new PeopleKnown(DecisionProperty, SubjectNeededProperty, PeopleProperty));
+        BusinessRules.AddRule(new PeopleKnown(DecisionProperty, NameNeededProperty, PeopleProperty));
         // The dates only count for an accept: the form hides them for decline and refer.
         BusinessRules.AddRule(new ReportedAfterMissing(ReportedOnProperty, MissingSinceProperty, DecisionProperty));
         BusinessRules.AddRule(new Dependency(MissingSinceProperty, ReportedOnProperty));
@@ -112,7 +112,7 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         LoadProperty(PoliceCaseNumberProperty, inquiry.PoliceCaseNumber);
         LoadProperty(MissingSinceProperty, inquiry.MissingOn?.ToDateTime(TimeOnly.MinValue));
         // Once it opened a case, nothing is accepted (or carried over) again.
-        LoadProperty(SubjectNeededProperty, inquiry.SubjectNeeded && !inquiry.HasAcceptedIntake);
+        LoadProperty(NameNeededProperty, inquiry.HasAcceptedIntake ? null : inquiry.NameNeeded);
         LoadProperty(PeopleProperty, await peoplePortal.FetchChildAsync(inquiry.HasAcceptedIntake ? [] : inquiry.People ?? []));
         // Already opened a case: it can still be declined or referred again, never accepted twice.
         // CSLA starts string properties at "", so a new intake loads "no case yet" explicitly.
@@ -158,11 +158,11 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         {
             if (context.InputPropertyValues[PrimaryProperty!] as string != IntakeDecisions.Accept)
                 return;
-            if (context.InputPropertyValues[_needed] is true)
-                context.AddErrorResult(IntakeDecisions.NameNeeded);
+            if (context.InputPropertyValues[_needed] is string { Length: > 0 } needed)
+                context.AddErrorResult(needed);
             else if (context.InputPropertyValues[_people] is IntakePersonList people
                 && people.FirstOrDefault(p => string.IsNullOrEmpty(p.Choice)) is { } open)
-                context.AddErrorResult($"Say whether {open.FullName} is one of the people already recorded.");
+                context.AddErrorResult($"Say who {open.FullName} is: someone already recorded, or a new person.");
         }
     }
 

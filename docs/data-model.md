@@ -182,7 +182,7 @@ services need no consent; see `publicity`.
 circumstances belong to one disappearance), height, weight, build, hair, eyes, distinguishing
 features, medical or risk notes, last seen at (date/time), last seen location, circumstances. A
 second case about the same person starts from the description on their latest profile in a case
-the user may see. Photos are documents linked to the person. Migration `0050_intake_form.sql` added
+the user may see. Photos are documents linked to the person. Migration `0052_intake_form.sql` added
 the rest of what MCM's intake form asks about the missing person (sex, gender identity, complexion,
 race or ethnicity, tribal affiliation, dental, glasses, contact lenses, braces, retainer, tattoos and
 piercings, scars and birthmarks, clothing, last seen as told, who with, high-risk activity, missing
@@ -397,10 +397,11 @@ stays simple and a tab's details survive a change of type:
   verified, discounted, could not be verified), follow-up owner. The cases it is attached to are
   rows in `tip_case`.
 - **inquiry_intake_form** and **inquiry_intake_contact** (INQ-13, built in migration
-  `0050_intake_form.sql`): MCM's intake form, one per inquiry, and its additional permitted
+  `0052_intake_form.sql`): MCM's intake form, one per inquiry, and its additional permitted
   contacts. Text as the caller gives it, all optional; the age, police agency and police case number
   stay on `inquiry`. The type with code `intake` shows the tab. The data layer refuses changes once
-  the intake is accepted, and refuses a requester while the inquiry's source is protected (TIP-2).
+  the intake is accepted, and refuses a requester while the inquiry's source is protected (TIP-2); protecting the
+  source after acceptance clears the requester, and the inquiry's history hides them like the caller.
 - **tip_case** (TIP-5, TIP-8, TIP-13; built in stage 9): tip (inquiry), case, attached by, attached at. One row
   per case; detaching deletes the row, and the change log keeps the history. A tip with no rows
   is unattached. Who may attach or detach is `mcm.can_attach_tip`; attaching alerts the case's
@@ -423,7 +424,7 @@ the decision, over one call or several.
 Accepting an intake with a form (INQ-13) puts it all on the case in the same transaction. The missing
 person, the requester (reporting party) and each permitted contact are a new `person` or the one the
 intake member chose; someone who looks like a person already on record must be chosen or ruled out
-first (PER-5). A chosen person's record is only filled in where it is empty, and given contact
+first (PER-5), and so must someone named twice on the form. A chosen person's record is only filled in where it is empty, and given contact
 methods it doesn't have, marked "safety unknown". The rest goes to `missing_person_profile`,
 `person_vehicle` and `external_reference` (police, NCIC, NCMEC; the officer, address and other
 jurisdictions are the police reference's notes). If the form's people changed after the decision
@@ -700,7 +701,7 @@ views are access-logged like any person view.
 
 ### Connections between cases
 
-**person_vehicle** (built in 0028; year in 0050): person, year, make, model, color, plate, plate state, notes (LINK-1);
+**person_vehicle** (built in 0028; year in 0052): person, year, make, model, color, plate, plate state, notes (LINK-1);
 at least one of make, model or plate. A stored plate match value (letters and digits, upper case) is
 used by the match check. Client data: seen with `mcm.can_see_client_data` and changed with
 `mcm.can_edit_person`, like the person's other names.

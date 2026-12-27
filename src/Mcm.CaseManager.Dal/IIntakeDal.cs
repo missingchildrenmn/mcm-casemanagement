@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Mcm.CaseManager.Dal;
 
 /// <summary>
@@ -33,6 +35,8 @@ public static class IntakeDecisions
 
     public const string WrongType = "An intake decision is recorded on an intake or a help request (INQ-6). Change the inquiry's type first.";
 
+    public const string RequesterNameNeeded = "The intake form says how to reach the person requesting assistance, but not their name. Enter it on the form, or clear their details, before accepting.";
+
     public const string NameNeeded = "The intake form doesn't say who is missing. Enter their name on the form, or link their person record, before accepting.";
 
     public static string DisplayName(string decision) => decision switch
@@ -54,8 +58,8 @@ public sealed record IntakeInquiryData(
     bool HasAcceptedIntake,
     // The date of disappearance on the intake form.
     DateOnly? MissingOn = null,
-    // Something is known about the missing person, but not who they are.
-    bool SubjectNeeded = false,
+    // Whose name must be on the form before accepting; null when nobody's.
+    string? NameNeeded = null,
     IReadOnlyList<IntakePersonData>? People = null);
 
 /// <summary>Who a person on the intake form is to the case.</summary>
@@ -79,13 +83,23 @@ public static class IntakePersonKinds
 /// </summary>
 /// <param name="ContactId">The permitted contact's row; null for the other kinds.</param>
 /// <param name="CallerPersonId">For the requester: the person record the caller is linked to.</param>
+/// <param name="Earlier">Someone earlier on the form with the same name, who may be the same person.</param>
 public sealed record IntakePersonData(
     string Kind, Guid? ContactId, string GivenName, string FamilyName, DateTime? BirthDate, int? BirthYear,
     string? Address, string? Phone, string? Email, string? Relation,
-    Guid? CallerPersonId = null, string? CallerPersonName = null);
+    Guid? CallerPersonId = null, string? CallerPersonName = null, IntakePersonData? Earlier = null)
+{
+    /// <summary>What says who this is. A choice made for one key doesn't count once the form says something else.</summary>
+    public string Key => string.Join('\n', Kind, ContactId, GivenName, FamilyName, BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        BirthYear?.ToString(CultureInfo.InvariantCulture), Address, Phone, Email, CallerPersonId, Earlier?.Kind, Earlier?.ContactId);
+}
 
-/// <summary>Which person record someone on the form is: an existing one, or null for a new one.</summary>
-public sealed record IntakePersonChoice(string Kind, Guid? ContactId, Guid? PersonId);
+/// <summary>
+/// Which person record someone on the form is: an existing one, the same as the
+/// <see cref="IntakePersonData.Earlier"/> one on the form, or otherwise a new one.
+/// </summary>
+/// <param name="Key">The <see cref="IntakePersonData.Key"/> the choice was made for.</param>
+public sealed record IntakePersonChoice(string Key, Guid? PersonId, bool SameAsEarlier = false);
 
 public sealed record IntakeData(
     Guid InquiryId,

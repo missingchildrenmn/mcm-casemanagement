@@ -392,6 +392,17 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
     public async Task EnsureSourceNotOnFormAsync(Guid inquiryId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
+        // An accepted form can't be changed by hand, and its people are on the case: protecting the
+        // source takes them off the form here.
+        await s.Connection.ExecuteAsync(s.Command($"""
+            UPDATE mcm.inquiry_intake_form f
+               SET requester_given_name = NULL, requester_family_name = NULL, requester_address = NULL,
+                   requester_phone = NULL, requester_email = NULL, requester_relation = NULL
+             WHERE f.inquiry_id = @inquiryId AND {AcceptedSql}
+               AND EXISTS (SELECT 1 FROM mcm.inquiry_tip tp WHERE tp.inquiry_id = @inquiryId AND tp.source_protected)
+               AND num_nonnulls(f.requester_given_name, f.requester_family_name, f.requester_address,
+                                f.requester_phone, f.requester_email, f.requester_relation) > 0
+            """, new { inquiryId }, ct));
         if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.inquiry_tip tp
                                  JOIN mcm.inquiry_intake_form f ON f.inquiry_id = tp.inquiry_id
