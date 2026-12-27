@@ -140,7 +140,7 @@ Priority: **P** = in the proof of concept (POC); **M** = needed before real data
 | PER-6 | Merge two person records that turn out to be the same person, keeping all links and history. | M |
 | PER-7 | Record relationships between people (parent of, sibling of, guardian of, ...). | M |
 | PER-8 | **Do-not-disclose** flag: the person's location or contact details must not be shared (for example an estranged adult who does not want to be found). The flag is shown on every screen that shows the person. | M |
-| PER-9 | **Consent forms**: record each signed consent form: the case and subject it is for, who signed it and their relationship or authority (parent, guardian, conservator, ...), the date signed, which services it covers (CASE-27), a copy of the signed form, any legal documents behind the signer's authority (CASE-20), who checked it and when, and whether and when it was withdrawn. Most services need no consent; only the services in CASE-27 do. | M |
+| PER-9 | **Consent forms**: record each signed consent form: the case and subject it is for, who signed it and their relationship or authority (parent, guardian, conservator, ...), the date signed, which services it covers (CASE-27), how the signature was validated (CASE-32), any restrictions on media use the signer gave in writing (shown wherever publicity is recorded), a copy of the signed form, any legal documents behind the signer's authority (CASE-20), who checked it and when, and whether and when it was withdrawn. Most services need no consent; only the services in CASE-27 do. | M |
 | PER-10 | Use neutral, observable descriptions; no free-form "flags" that label people (unreliable, mentally ill, ...). Enforced by design: no such field exists. | P |
 | PER-11 | **Languages**: a person's primary language and other languages, whether they need an interpreter, and whether they can interpret in each (used for team members, TEAM-2). Shown next to safe-contact instructions (PER-3). | P |
 | PER-12 | **Affiliations**: a person can have any number of affiliations with MCM (volunteer, staff, board member, or a more specific position such as Family Support Person, from a list the Administrator maintains), each with from/to dates, at the same time or one after another. Whether someone is a client is worked out from their inquiries and cases, not entered. | M |
@@ -283,9 +283,10 @@ no separate publicity authorization.
 | ID | Requirement | Pri |
 |---|---|---|
 | CASE-27 | **Services that need signed consent**: search assistance, creating flyers or posters, putting out alerts, and posting MCM content on social media. The list is maintained by the Administrator (ADM-1), and each activity type and publicity type can name the service it belongs to. | M |
-| CASE-28 | Search assistance (activities of that type) and flyers, alerts and social media posts (publicity records, CASE-19) can't be approved or recorded as done unless a current, signed consent form covering that service is on file for the case (PER-9). A consent form stays valid until it is withdrawn; it doesn't expire. The server enforces this. Until one is on file, the case shows a clear notice ("No signed consent: no search assistance, flyers, alerts or social media"). | M |
+| CASE-28 | Search assistance (activities of that type) and flyers, alerts and social media posts (publicity records, CASE-19) can't be approved or recorded as done unless a current, signed and validated (CASE-32) consent form covering that service is on file for the case (PER-9). A consent form stays valid until it is withdrawn; it doesn't expire. The server enforces this. Until one is on file, the case shows a clear notice ("No signed and validated consent: no search assistance, flyers, alerts or social media"). | M |
 | CASE-29 | **Sharing public information needs no consent**: a case worker can share reliable public information, such as a news story or a law-enforcement press release, without a signed form. It is recorded as publicity of type "shared public information", with the source (link or copy). | M |
-| CASE-30 | **Take-down tasks**: when a consent form is withdrawn, or when the case is closed, the app creates tasks for the case's lead contact (CASE-26) to take down each active flyer, alert and social media post (publicity records with no end date) and to stop search assistance. Each task links to its publicity record; completing it records the end date. | M |
+| CASE-30 | **Take-down tasks**: when a consent form is withdrawn, or when the case is closed, the app creates tasks for the case's lead contact (CASE-26) to take down each active flyer, alert and social media post (publicity records with no end date) and to stop search assistance. Each task links to its publicity record; completing it records the end date. When a correction to a form stopped it from counting, its tasks are cancelled once the form is checked again. | M |
+| CASE-32 | **Validated signature**: a consent form, for a minor or an adult, counts as current only once its signature is validated and someone at MCM has checked it. It is validated by a **notary** (recording the notary block: date notarized, state, county, notary's name and title, commission expiry; the commission can't have expired before that date) or by a **selfie of the signer with their government ID**, which the checker compares with the form. For a selfie the app records that it was used, who checked it and when; the selfie itself isn't kept in the app, and no ID number is recorded. | M |
 
 #### Adult cases
 
@@ -310,6 +311,8 @@ Decided by MCM:
    conservatorship or power of attorney documents before relying on it.
 4. Withdrawing consent or closing the case creates take-down tasks (CASE-30).
 5. A consent form stays valid until withdrawn.
+6. MCM can't make posters or do anything else in CASE-27 until the form is signed and notarized, or
+   validated with a selfie that includes the signer's government ID (CASE-32).
 
 #### Background records on case participants
 

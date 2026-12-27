@@ -130,6 +130,9 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
     public partial string? Notes { get; set; }
 
     public partial PublicityTypeList Types { get; private set; }
+
+    /// <summary>Limits on media use from the case's consent forms (PER-9), if any.</summary>
+    public partial string? MediaRestrictions { get; private set; }
     public partial string? ApprovedBy { get; private set; }
     public partial DateTime? ApprovedAt { get; private set; }
     public partial string? RecordedBy { get; private set; }
@@ -178,6 +181,17 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         BusinessRules.AddRule(typeof(PublicityEdit), new IsInRole(AuthorizationActions.EditObject, McmRoles.Director, McmRoles.CaseWorker));
     }
 
+    /// <summary>The restrictions are client data: showing them is in the case's and each person's access report.</summary>
+    private async Task LoadRestrictionsAsync(PublicityChoicesData choices, Guid caseId, IAuditDal audit)
+    {
+        LoadProperty(MediaRestrictionsProperty, choices.MediaRestrictions.Count == 0 ? null
+            : string.Join('\n', choices.MediaRestrictions.Select(r => r.Text)));
+        Guid[] people = [.. choices.MediaRestrictions.Select(r => r.PersonId).Distinct()];
+        if (people.Length > 0)
+            await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: people, CaseId: caseId,
+                Detail: "media restrictions"));
+    }
+
     [Create]
     private async Task Create(Guid caseId, [Inject] IPublicityDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<PublicityTypeList> typesPortal)
@@ -193,6 +207,7 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         LoadProperty(CaseIdProperty, caseId);
         LoadProperty(CaseNumberProperty, choices.CaseNumber);
         LoadProperty(TypesProperty, await typesPortal.FetchChildAsync(choices.Types));
+        await LoadRestrictionsAsync(choices, caseId, audit);
         LoadProperty(TypeIdProperty, null);
         LoadProperty(WhereRanProperty, null);
         LoadProperty(StartedOnProperty, null);
@@ -200,6 +215,8 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         LoadProperty(SourceProperty, null);
         LoadProperty(NotesProperty, null);
         LoadProperty(CanChangeProperty, true);
+        await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
+            Detail: "new publicity"));
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
     }
@@ -220,6 +237,7 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         LoadProperty(CaseIdProperty, data.CaseId);
         LoadProperty(CaseNumberProperty, data.CaseNumber);
         LoadProperty(TypesProperty, await typesPortal.FetchChildAsync(data.Choices.Types));
+        await LoadRestrictionsAsync(data.Choices, data.CaseId, audit);
         LoadProperty(TypeIdProperty, data.TypeId.ToString());
         LoadProperty(WhereRanProperty, data.WhereRan);
         LoadProperty(StartedOnProperty, data.StartedOn.ToDateTime(TimeOnly.MinValue));

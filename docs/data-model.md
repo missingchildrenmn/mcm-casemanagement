@@ -163,12 +163,17 @@ the client data of everyone it is related to (`mcm.can_merge_person`).
 case, subject (one of the case's subjects), signed by (another person on the case), relationship or
 authority (parent, guardianship, conservatorship, power of attorney, court order, other, with a
 note for other), signed on, notes, recorded by, verified by, verified at, withdrawn at, withdrawn
-by, withdrawal note. Never deleted. A copy of the signed form, and for an adult the legal
+by, withdrawal note. Added in 0051 (CASE-32): validation method (notary, selfie with ID; empty until
+validated), the notary block (date notarized, state, county, name, title, commission expiry; only for
+a notarized form), and media restrictions given in writing (shown on the case and on publicity). The
+selfie isn't stored. The signer's address, phone and email are their `contact_method` rows. Never deleted. A copy of the signed form, and for an adult the legal
 documents behind the signer's authority, are documents linked to it through the record-file
 columns (`team_kind` 'consent', so a file on a form stays only there; seen with the case, added by
 whoever may change the case until the form is withdrawn) (CASE-20). It has no expiry.
 **consent_covered_service** lists the services it covers (one row per service). Changing who it
-is for, who signed it or their authority clears the check. `mcm.subject_is_adult` works out
+is for, who signed it or when, their authority, the validation method or the notary block clears
+the check, and no form counts without a validation method and a check. The take-down tasks a cleared check
+made are cancelled when the form is checked again. `mcm.subject_is_adult` works out
 adult or minor in SQL with the same rule as the business layer (CASE-18);
 `mcm.consent_is_current` and `mcm.case_has_consent(case, service)` hold the CASE-28 rule. Most
 services need no consent; see `publicity`.

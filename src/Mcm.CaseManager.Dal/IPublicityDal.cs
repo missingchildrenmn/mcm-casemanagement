@@ -59,7 +59,13 @@ public sealed record PublicityData(
     long Version,
     PublicityChoicesData Choices);
 
-public sealed record PublicityChoicesData(string CaseNumber, IReadOnlyList<PublicityTypeChoice> Types);
+/// <param name="MediaRestrictions">Limits on media use from the case's consent forms that aren't withdrawn (PER-9).</param>
+public sealed record PublicityChoicesData(string CaseNumber, IReadOnlyList<PublicityTypeChoice> Types,
+    IReadOnlyList<MediaRestrictionData> MediaRestrictions);
+
+/// <param name="PersonId">The subject whose consent form gives it.</param>
+/// <param name="Text">The restriction, starting with the subject's name when the case has several.</param>
+public sealed record MediaRestrictionData(Guid PersonId, string Text);
 
 /// <param name="Service">The service needing consent it belongs to, if any.</param>
 /// <param name="IsPublicInformation">Shared public information: keeps its source (CASE-29).</param>

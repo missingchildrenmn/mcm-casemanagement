@@ -7,7 +7,7 @@ using Mcm.CaseManager.Dal;
 
 namespace Mcm.CaseManager.Business.Cases;
 
-// Signed consent forms (PER-9, CASE-20, CASE-21, CASE-27, CASE-28). Checked again in SQL.
+// Signed consent forms (PER-9, CASE-20, CASE-21, CASE-27, CASE-28, CASE-32). Checked again in SQL.
 
 /// <summary>A consent form as the case page lists it.</summary>
 [CslaImplementProperties]
@@ -28,10 +28,17 @@ public partial class ConsentInfo : ReadOnlyBase<ConsentInfo>
     public partial DateTime? VerifiedAt { get; private set; }
     public partial DateTime? WithdrawnAt { get; private set; }
 
+    /// <summary>How the signature was validated (CASE-32), or null when that isn't recorded yet.</summary>
+    public partial string? ValidationMethod { get; private set; }
+
+    /// <summary>Limits on media use given in writing (PER-9), if any.</summary>
+    public partial string? MediaRestrictions { get; private set; }
+
     public bool IsWithdrawn => WithdrawnAt is not null;
 
-    /// <summary>What still keeps it from counting, or null when it counts (CASE-20, CASE-28).</summary>
-    public string? Missing => ConsentRules.Missing(IsCurrent, IsWithdrawn, SubjectIsAdult, Authority, FileCount, VerifiedAt is not null);
+    /// <summary>What still keeps it from counting, or null when it counts (CASE-20, CASE-28, CASE-32).</summary>
+    public string? Missing => ConsentRules.Missing(IsCurrent, IsWithdrawn, SubjectIsAdult, Authority, FileCount, VerifiedAt is not null,
+        !string.IsNullOrEmpty(ValidationMethod));
 
     [FetchChild]
     private void FetchChild(ConsentSummaryData data)
@@ -47,6 +54,8 @@ public partial class ConsentInfo : ReadOnlyBase<ConsentInfo>
         LoadProperty(FileCountProperty, data.FileCount);
         LoadProperty(VerifiedAtProperty, data.VerifiedAt);
         LoadProperty(WithdrawnAtProperty, data.WithdrawnAt);
+        LoadProperty(ValidationMethodProperty, data.ValidationMethod);
+        LoadProperty(MediaRestrictionsProperty, data.MediaRestrictions);
     }
 }
 
@@ -70,23 +79,27 @@ public static class ConsentRules
     public static readonly IReadOnlyList<(string Value, string Display)> Authorities =
         [.. ConsentAuthorities.All.Select(a => (a, ConsentAuthorities.DisplayName(a)))];
 
+    public static readonly IReadOnlyList<(string Value, string Display)> Validations =
+        [.. ConsentValidations.All.Select(v => (v, ConsentValidations.DisplayName(v)))];
+
     /// <summary>Why a form doesn't count yet, or null when it does.</summary>
-    public static string? Missing(bool isCurrent, bool withdrawn, bool adult, string authority, int fileCount, bool verified)
+    public static string? Missing(bool isCurrent, bool withdrawn, bool adult, string authority, int fileCount, bool verified, bool validated)
     {
         if (isCurrent)
             return null;
         if (withdrawn)
             return "Withdrawn";
-        if (!adult)
-            return null;
         var missing = new List<string>();
-        if (!ConsentAuthorities.IsLegal(authority))
+        if (adult && !ConsentAuthorities.IsLegal(authority))
             missing.Add("signed by someone with legal authority");
-        if (fileCount == 0)
+        if (!validated)
+            missing.Add("the signature validated by a notary or a selfie with government ID");
+        if (adult && fileCount == 0)
             missing.Add("the legal documents attached");
         if (!verified)
             missing.Add("a check by someone at MCM");
-        return missing.Count == 0 ? null : "Adult: needs " + string.Join(", ", missing) + " (CASE-20)";
+        return missing.Count == 0 ? null
+            : (adult ? "Adult: needs " : "Needs ") + string.Join(", ", missing) + (adult ? " (CASE-20, CASE-32)" : " (CASE-32)");
     }
 }
 
@@ -171,6 +184,35 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
     [Display(Name = "Services it covers")]
     public partial string ServiceIds { get; set; }
 
+    /// <summary>How the signature was validated (CASE-32); the form can be recorded before that is done.</summary>
+    [Display(Name = "Signature validated by")]
+    public partial string? ValidationMethod { get; set; }
+
+    // The form's notary block, kept for a notarized form only.
+
+    [Display(Name = "Date notarized")]
+    public partial DateTime? NotarizedOn { get; set; }
+
+    [Display(Name = "State")]
+    public partial string? NotaryState { get; set; }
+
+    [Display(Name = "County")]
+    public partial string? NotaryCounty { get; set; }
+
+    [Display(Name = "Notary's name")]
+    public partial string? NotaryName { get; set; }
+
+    [Display(Name = "Notary's title")]
+    public partial string? NotaryTitle { get; set; }
+
+    [Display(Name = "Commission expires")]
+    public partial DateTime? NotaryCommissionExpires { get; set; }
+
+    /// <summary>The form allows media use of the person's name, image and story unless restricted in writing (PER-9).</summary>
+    [Display(Name = "Restrictions on media use")]
+    [StringLength(2000)]
+    public partial string? MediaRestrictions { get; set; }
+
     public partial ConsentChoiceList Choices { get; private set; }
 
     public partial string? RecordedBy { get; private set; }
@@ -209,7 +251,10 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         && Choices.InGroup(ConsentChoiceList.SubjectGroup).Any(c => c.Id == id && c.Flag);
 
     public string? Missing => ConsentRules.Missing(IsCurrent, IsWithdrawn, SubjectIsAdult, ReadProperty(AuthorityProperty) ?? string.Empty,
-        FileCount, VerifiedAt is not null);
+        FileCount, VerifiedAt is not null, !string.IsNullOrEmpty(ReadProperty(ValidationMethodProperty)));
+
+    /// <summary>Notarized, so the notary block is kept.</summary>
+    public bool IsNotarized => ValidationMethod == ConsentValidations.Notary;
 
     protected override void AddBusinessRules()
     {
@@ -225,6 +270,19 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         BusinessRules.AddRule(new NotSamePerson(SignedByPersonIdProperty, SubjectPersonIdProperty));
         BusinessRules.AddRule(new Dependency(SubjectPersonIdProperty, SignedByPersonIdProperty));
         BusinessRules.AddRule(new NotInFuture(SignedOnProperty));
+        BusinessRules.AddRule(new NotaryBlockRule(NotarizedOnProperty, ValidationMethodProperty, SignedOnProperty,
+            "Give the date it was notarized.", "The date notarized can't be before the date signed.",
+            "The date notarized can't be in the future."));
+        BusinessRules.AddRule(new NotaryBlockRule(NotaryStateProperty, ValidationMethodProperty, null, "Give the state from the notary's block.", null));
+        // Checked only for a notarized form: otherwise the fields are hidden and couldn't be corrected.
+        foreach (var text in new Csla.Core.IPropertyInfo[] { NotaryStateProperty, NotaryCountyProperty, NotaryNameProperty, NotaryTitleProperty })
+            BusinessRules.AddRule(new NotaryTextLength(text, ValidationMethodProperty, 200));
+        BusinessRules.AddRule(new NotaryBlockRule(NotaryCommissionExpiresProperty, ValidationMethodProperty, NotarizedOnProperty,
+            null, "The commission had expired when the form was notarized."));
+        BusinessRules.AddRule(new Dependency(ValidationMethodProperty, NotarizedOnProperty, NotaryCommissionExpiresProperty,
+            NotaryStateProperty, NotaryCountyProperty, NotaryNameProperty, NotaryTitleProperty));
+        BusinessRules.AddRule(new Dependency(SignedOnProperty, NotarizedOnProperty));
+        BusinessRules.AddRule(new Dependency(NotarizedOnProperty, NotaryCommissionExpiresProperty));
     }
 
     /// <summary>"Other" says what the authority is; an adult's signer needs a legal authority (CASE-20).</summary>
@@ -268,6 +326,78 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
             if (context.InputPropertyValues[PrimaryProperty!] is string signer && signer.Length > 0
                 && signer == context.InputPropertyValues[_other] as string)
                 context.AddErrorResult("The signer is someone with authority for the person, not the person themselves.");
+        }
+    }
+
+    /// <summary>
+    /// For a notarized form, a notary block entry is given (when required), no earlier than another
+    /// date and not in the future (CASE-32). Otherwise the block is hidden and not saved, so
+    /// these rules don't keep the form from being saved.
+    /// </summary>
+    private sealed class NotaryBlockRule : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _method;
+        private readonly Csla.Core.IPropertyInfo? _notBefore;
+        private readonly string? _missing;
+        private readonly string? _tooEarly;
+        private readonly string? _inFuture;
+
+        public NotaryBlockRule(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo method, Csla.Core.IPropertyInfo? notBefore,
+            string? missing, string? tooEarly, string? inFuture = null)
+            : base(primary)
+        {
+            _method = method;
+            _notBefore = notBefore;
+            _missing = missing;
+            _tooEarly = tooEarly;
+            _inFuture = inFuture;
+            InputProperties.Add(primary);
+            InputProperties.Add(method);
+            if (notBefore is not null)
+                InputProperties.Add(notBefore);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_method] as string != ConsentValidations.Notary)
+                return;
+            var value = context.InputPropertyValues[PrimaryProperty!];
+            if (value is null || value is string text && string.IsNullOrWhiteSpace(text))
+            {
+                if (_missing is not null)
+                    context.AddErrorResult(_missing);
+            }
+            else if (_notBefore is not null && _tooEarly is not null && value is DateTime date
+                     && context.InputPropertyValues[_notBefore] is DateTime earliest && date.Date < earliest.Date)
+            {
+                context.AddErrorResult(_tooEarly);
+            }
+            else if (_inFuture is not null && value is DateTime day && DateOnly.FromDateTime(day) > McmTime.LocalDate(DateTimeOffset.UtcNow))
+            {
+                context.AddErrorResult(_inFuture);
+            }
+        }
+    }
+
+    private sealed class NotaryTextLength : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _method;
+        private readonly int _max;
+
+        public NotaryTextLength(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo method, int max)
+            : base(primary)
+        {
+            _method = method;
+            _max = max;
+            InputProperties.Add(primary);
+            InputProperties.Add(method);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_method] as string == ConsentValidations.Notary
+                && context.InputPropertyValues[PrimaryProperty!] is string text && text.Length > _max)
+                context.AddErrorResult($"{PrimaryProperty!.FriendlyName} can be at most {_max} characters.");
         }
     }
 
@@ -317,6 +447,7 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         LoadProperty(SignedOnProperty, null);
         LoadProperty(NotesProperty, null);
         LoadProperty(ServiceIdsProperty, string.Empty);
+        LoadValidation(null, null, null);
         LoadProperty(CanChangeProperty, true);
         // The form shows the case's people.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "case", RecordIds: [caseId], CaseId: caseId,
@@ -349,6 +480,7 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         LoadProperty(SignedOnProperty, data.SignedOn.ToDateTime(TimeOnly.MinValue));
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(ServiceIdsProperty, string.Join(',', data.ServiceIds));
+        LoadValidation(data.ValidationMethod, data.Notary, data.MediaRestrictions);
         LoadProperty(RecordedByProperty, data.RecordedBy);
         LoadProperty(RecordedAtProperty, data.RecordedAt);
         LoadProperty(VerifiedByProperty, data.VerifiedBy);
@@ -365,6 +497,18 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         await LogPeopleAsync(audit, data.CaseId, data.Choices);
         await session.CommitAsync();
         await BusinessRules.CheckRulesAsync();
+    }
+
+    private void LoadValidation(string? method, ConsentNotary? notary, string? mediaRestrictions)
+    {
+        LoadProperty(ValidationMethodProperty, method);
+        LoadProperty(NotarizedOnProperty, notary?.NotarizedOn.ToDateTime(TimeOnly.MinValue));
+        LoadProperty(NotaryStateProperty, notary?.State);
+        LoadProperty(NotaryCountyProperty, notary?.County);
+        LoadProperty(NotaryNameProperty, notary?.Name);
+        LoadProperty(NotaryTitleProperty, notary?.Title);
+        LoadProperty(NotaryCommissionExpiresProperty, notary?.CommissionExpires?.ToDateTime(TimeOnly.MinValue));
+        LoadProperty(MediaRestrictionsProperty, mediaRestrictions);
     }
 
     /// <summary>The form shows the names of the case's people: it shows in each person's access report.</summary>
@@ -395,10 +539,17 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
         ReadProperty(AuthorityProperty) ?? string.Empty,
         ReadProperty(AuthorityProperty) == ConsentAuthorities.Other ? ReadProperty(AuthorityNoteProperty) : null,
         DateOnly.FromDateTime(ReadProperty(SignedOnProperty) ?? DateTime.MinValue),
-        ReadProperty(NotesProperty), Services, ReadProperty(VersionProperty));
+        ReadProperty(NotesProperty), Services, ReadProperty(VersionProperty),
+        ReadProperty(ValidationMethodProperty),
+        ReadProperty(ValidationMethodProperty) == ConsentValidations.Notary && ReadProperty(NotarizedOnProperty) is { } notarized
+            ? new ConsentNotary(DateOnly.FromDateTime(notarized), ReadProperty(NotaryStateProperty) ?? string.Empty,
+                ReadProperty(NotaryCountyProperty), ReadProperty(NotaryNameProperty), ReadProperty(NotaryTitleProperty),
+                ReadProperty(NotaryCommissionExpiresProperty) is { } expires ? DateOnly.FromDateTime(expires) : null)
+            : null,
+        ReadProperty(MediaRestrictionsProperty));
 }
 
-/// <summary>Records that someone at MCM checked a form and its documents (PER-9, CASE-20).</summary>
+/// <summary>Records that someone at MCM checked a form, its validation and its documents (PER-9, CASE-20, CASE-32).</summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
 public partial class VerifyConsentCommand : CommandBase<VerifyConsentCommand>
