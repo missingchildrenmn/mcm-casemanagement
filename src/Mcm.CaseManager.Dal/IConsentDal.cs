@@ -19,13 +19,15 @@ public interface IConsentDal
     Task<(Guid Id, long Version)> AddAsync(ConsentUpdate consent, CancellationToken ct = default);
 
     /// <summary>
-    /// Changes a form that hasn't been withdrawn. Changing who it is for, who signed it or their
-    /// authority clears the check, which must then be made again (CASE-20).
+    /// Changes a form that hasn't been withdrawn. Changing who it is for, who signed it or when,
+    /// their authority, or how the signature was validated (the notary block included) clears the
+    /// check, which must then be made again (CASE-20, CASE-32).
     /// </summary>
     Task<long> UpdateAsync(ConsentUpdate consent, CancellationToken ct = default);
 
     /// <summary>
-    /// Records that someone at MCM checked the form and the documents attached to it. For an
+    /// Records that someone at MCM checked the form, how its signature was validated (which must
+    /// be recorded first, CASE-32) and the documents attached to it. For an
     /// adult, the documents behind the signer's authority must be attached first (CASE-20).
     /// </summary>
     Task VerifyAsync(Guid caseId, Guid consentId, CancellationToken ct = default);
@@ -60,6 +62,29 @@ public static class ConsentAuthorities
     };
 }
 
+/// <summary>How the signature on a consent form was validated (CASE-32).</summary>
+public static class ConsentValidations
+{
+    /// <summary>Signed before a notary: the form's notary block is recorded.</summary>
+    public const string Notary = "notary";
+
+    /// <summary>A selfie of the signer with their government ID.</summary>
+    public const string SelfieWithId = "selfie_id";
+
+    public static readonly IReadOnlyList<string> All = [Notary, SelfieWithId];
+
+    public static string DisplayName(string? method) => method switch
+    {
+        Notary => "Notarized",
+        SelfieWithId => "Selfie with government ID",
+        _ => "—",
+    };
+}
+
+/// <summary>The notary block of a form (CASE-32).</summary>
+/// <param name="CommissionExpires">Null when the notary's commission doesn't expire.</param>
+public sealed record ConsentNotary(DateOnly NotarizedOn, string State, string? County, string? Name, string? Title, DateOnly? CommissionExpires);
+
 /// <param name="HasCurrent">A current form is on file (CASE-28).</param>
 /// <param name="AdultNeedsConsent">An adult subject has no current form of their own on file (CASE-21).</param>
 /// <param name="ServicesWithoutConsent">The services still offered that no current form covers (CASE-28).</param>
@@ -79,7 +104,9 @@ public sealed record ConsentSummaryData(
     bool SubjectIsAdult,
     int FileCount,
     DateTime? VerifiedAt,
-    DateTime? WithdrawnAt);
+    DateTime? WithdrawnAt,
+    string? ValidationMethod,
+    string? MediaRestrictions);
 
 public sealed record ConsentData(
     Guid Id,
@@ -106,7 +133,10 @@ public sealed record ConsentData(
     int FileCount,
     bool CanEdit,
     long Version,
-    ConsentChoicesData Choices);
+    ConsentChoicesData Choices,
+    string? ValidationMethod,
+    ConsentNotary? Notary,
+    string? MediaRestrictions);
 
 /// <summary>The subjects a form can be for, the people who can sign it, and the services it can cover.</summary>
 public sealed record ConsentChoicesData(
@@ -130,4 +160,7 @@ public sealed record ConsentUpdate(
     DateOnly SignedOn,
     string? Notes,
     IReadOnlyList<Guid> ServiceIds,
-    long Version);
+    long Version,
+    string? ValidationMethod,
+    ConsentNotary? Notary,
+    string? MediaRestrictions);

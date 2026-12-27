@@ -405,7 +405,7 @@ public sealed class ActivityDal(DbSessionFactory sessions) : IActivityDal
             return;
         throw new ChangeRefusedException(caseId is null
             ? $"{service.Name} needs a case with a signed consent form, so it isn't recorded on an inquiry (CASE-28)."
-            : $"No signed consent form covering {service.Name.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
+            : $"No signed and validated consent form covering {service.Name.ToLowerInvariant()} is on file for this case, so it can't be recorded (CASE-28).");
     }
 
     private sealed class ServiceRow

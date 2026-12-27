@@ -71,7 +71,7 @@ public sealed class ConsentTests
     }
 
     [TestMethod]
-    public async Task AMinorsFormCountsOnceSignedAndSearchAssistanceNeedsIt()
+    public async Task AMinorsFormCountsOnceValidatedAndSearchAssistanceNeedsIt()
     {
         var editor = await TestData.CreateUserAsync("case_worker");
         var (caseId, subject, parent) = await CaseWithPeopleAsync(editor, new DateTime(2012, 5, 1));
@@ -98,9 +98,25 @@ public sealed class ConsentTests
         Assert.IsTrue(form.IsSavable);
         form = await form.SaveAsync();
 
+        // Signed, but not validated: it doesn't count yet, and can't be checked (CASE-32).
+        c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
+        Assert.IsFalse(c.HasCurrentConsent);
+        StringAssert.Contains(c.Consents.Single().Missing, "validated");
+        await Assert.ThrowsExactlyAsync<DataPortalException>(async () =>
+            await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id));
+
+        // Validated with a selfie, it still waits for the check.
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
+        form = await form.SaveAsync();
+        c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
+        Assert.IsFalse(c.HasCurrentConsent);
+        StringAssert.Contains(c.Consents.Single().Missing, "a check by someone at MCM");
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id);
+
         c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
         Assert.IsTrue(c.HasCurrentConsent);
-        Assert.IsTrue(c.Consents.Single().IsCurrent, "A minor's form counts once signed.");
+        Assert.IsTrue(c.Consents.Single().IsCurrent, "A minor's form counts once validated and checked.");
         StringAssert.Contains(c.ServicesWithoutConsent, "Search assistance", "The notice names what is still not covered.");
         Assert.DoesNotContain("Flyers", c.ServicesWithoutConsent);
         // While the form stands, its person stays a subject and its signer stays on the case.
@@ -153,6 +169,7 @@ public sealed class ConsentTests
         Assert.IsFalse(form.IsValid, "Other says what the authority is.");
         form.AuthorityNote = "Synthetic tribal court appointment.";
         form.Authority = ConsentAuthorities.Conservatorship;
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
         Assert.IsTrue(form.IsSavable);
         form = await form.SaveAsync();
 
@@ -186,6 +203,119 @@ public sealed class ConsentTests
         form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
         Assert.IsNull(form.VerifiedAt);
         Assert.IsFalse(form.IsCurrent);
+    }
+
+    [TestMethod]
+    public async Task ANotarizedFormKeepsTheNotaryBlockAndANewMethodClearsTheCheck()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var (caseId, _, parent) = await CaseWithPeopleAsync(editor, new DateTime(2012, 5, 1));
+        var services = await ServicesAsync();
+        await using var host = HostFor(await SignInAsync(editor));
+        var form = await host.GetDataPortal<ConsentEdit>().PortalCreateAsync(caseId);
+        form.SignedByPersonId = parent.ToString();
+        form.Authority = ConsentAuthorities.Parent;
+        form.SignedOn = new DateTime(2026, 3, 2);
+        form.SetCovers(services["Flyers and posters"], true);
+        form.MediaRestrictions = "No television.";
+        Assert.IsTrue(form.IsValid, "It can be recorded before it is validated.");
+
+        form.ValidationMethod = ConsentValidations.Notary;
+        Assert.IsFalse(form.IsValid, "A notarized form gives the date and state.");
+        form.NotarizedOn = new DateTime(2026, 3, 1);
+        form.NotaryState = "Minnesota";
+        Assert.IsFalse(form.IsValid, "Notarized before it was signed.");
+        form.NotarizedOn = DateTime.Today.AddDays(30);
+        Assert.IsFalse(form.IsValid, "Notarized in the future.");
+        form.NotaryName = new string('x', 201);
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
+        Assert.IsTrue(form.IsValid, "The hidden notary block doesn't block another method.");
+        form.ValidationMethod = ConsentValidations.Notary;
+        form.NotarizedOn = new DateTime(2026, 3, 3);
+        Assert.IsFalse(form.IsValid, "The notary's name is too long.");
+        form.NotaryName = null;
+        Assert.IsTrue(form.IsValid, "A commission that doesn't expire is left empty.");
+        form.NotaryCommissionExpires = new DateTime(2026, 3, 2);
+        Assert.IsFalse(form.IsValid, "The commission had expired.");
+        form.NotaryCommissionExpires = new DateTime(2030, 1, 31);
+        form.NotaryCounty = "Sample County";
+        form.NotaryName = "Sample Notary";
+        form.NotaryTitle = "Notary Public";
+        form = await form.SaveAsync();
+
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.AreEqual(new DateTime(2026, 3, 3), form.NotarizedOn);
+        Assert.AreEqual(new DateTime(2030, 1, 31), form.NotaryCommissionExpires);
+        Assert.AreEqual("Minnesota", form.NotaryState);
+        Assert.AreEqual("Sample County", form.NotaryCounty);
+        Assert.AreEqual("Sample Notary", form.NotaryName);
+        Assert.AreEqual("Notary Public", form.NotaryTitle);
+        Assert.IsFalse(form.IsCurrent, "Notarized, but not checked.");
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id);
+
+        // The restriction shows where publicity is recorded, and on the case.
+        var publicity = await host.GetDataPortal<PublicityEdit>().PortalCreateAsync(caseId);
+        Assert.AreEqual("No television.", publicity.MediaRestrictions);
+        var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
+        Assert.IsTrue(c.HasCurrentConsent);
+        Assert.AreEqual("No television.", c.Consents.Single().MediaRestrictions);
+
+        // The server refuses what the form's rules would (CASE-32).
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsTrue(form.IsCurrent);
+        var bad = new ConsentUpdate(form.Id, caseId, Guid.Parse(form.SubjectPersonId!), parent, ConsentAuthorities.Parent, null,
+            new DateOnly(2026, 3, 2), null, form.Services, form.Version, ConsentValidations.Notary,
+            new ConsentNotary(new DateOnly(2026, 3, 3), "Minnesota", null, null, null, new DateOnly(2026, 3, 1)), null);
+        await Assert.ThrowsExactlyAsync<ChangeRefusedException>(async () => await new ConsentDal(TestDatabase.SessionsFor(editor)).UpdateAsync(bad));
+
+        // Changing the notary's details clears the check; other fields don't.
+        form.Notes = "Synthetic note.";
+        form = await form.SaveAsync();
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsTrue(form.IsCurrent, "A note leaves the check alone.");
+        form.NotaryCounty = "Other County";
+        form = await form.SaveAsync();
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsNull(form.VerifiedAt);
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id);
+
+        // Another way of validating it is checked again; the notary block goes.
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsTrue(form.IsCurrent);
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
+        form = await form.SaveAsync();
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsNull(form.VerifiedAt);
+        Assert.IsFalse(form.IsCurrent);
+        Assert.IsNull(form.NotarizedOn);
+        Assert.IsTrue(string.IsNullOrEmpty(form.NotaryState));
+    }
+
+    [TestMethod]
+    public async Task ACheckMadeForAMinorIsMadeAgainOnceTheyCountAsAnAdult()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var (caseId, subject, signer) = await CaseWithPeopleAsync(editor, new DateTime(2012, 5, 1));
+        var services = await ServicesAsync();
+        await using var host = HostFor(await SignInAsync(editor));
+        var form = await host.GetDataPortal<ConsentEdit>().PortalCreateAsync(caseId);
+        form.SignedByPersonId = signer.ToString();
+        form.Authority = ConsentAuthorities.Guardianship;
+        form.SignedOn = new DateTime(2026, 3, 2);
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
+        form.SetCovers(services["Alerts"], true);
+        form = await form.SaveAsync();
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id);
+
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.person SET birth_date = DATE '1990-05-01' WHERE id = @subject", new { subject }));
+            await s.CommitAsync();
+        }
+        form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(form.Id);
+        Assert.IsFalse(form.IsCurrent);
+        Assert.IsNull(form.VerifiedAt, "The page offers the check again.");
+        StringAssert.Contains(form.Missing, "a check by someone at MCM");
     }
 
     [TestMethod]
