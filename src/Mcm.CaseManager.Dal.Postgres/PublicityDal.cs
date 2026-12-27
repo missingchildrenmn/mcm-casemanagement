@@ -55,7 +55,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
              WHERE p.id = @publicityId AND mcm.can_see_case(@userId, p.case_id)
             """, new { publicityId, userId = s.UserId }, ct));
         var types = row is null ? null : await TypesAsync(s, row.TypeId, ct);
-        var restrictions = row is null ? null : await RestrictionsAsync(s, row.CaseId, ct);
+        IReadOnlyList<MediaRestrictionData> restrictions = row is null ? [] : await RestrictionsAsync(s, row.CaseId, ct);
         await s.CommitAsync(ct);
         return row is null ? null : new PublicityData(row.Id, row.CaseId, row.CaseNumber, row.TypeId, row.WhereRan,
             DateOnly.FromDateTime(row.StartedOn), row.EndedOn is { } end ? DateOnly.FromDateTime(end) : null, row.ApprovedBy,
@@ -209,17 +209,18 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
             throw new ChangeRefusedException(NoConsent(type.Service!));
     }
 
-    private static async Task<string?> RestrictionsAsync(DbSession s, Guid caseId, CancellationToken ct)
-        => await s.Connection.ExecuteScalarAsync<string?>(s.Command("""
-            SELECT string_agg(
-                       -- With several subjects, whose restriction it is.
-                       CASE WHEN (SELECT count(DISTINCT cp.person_id) FROM mcm.case_participant cp
-                                   WHERE cp.case_id = @caseId AND cp.role = 'subject') > 1
-                            THEN concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) || ': ' ELSE '' END
-                       || k.media_restrictions, E'\n' ORDER BY k.signed_on, k.id)
+    private static async Task<IReadOnlyList<MediaRestrictionData>> RestrictionsAsync(DbSession s, Guid caseId, CancellationToken ct)
+        => [.. await s.Connection.QueryAsync<MediaRestrictionData>(s.Command("""
+            SELECT k.subject_person_id AS "PersonId",
+                   -- With several subjects, whose restriction it is.
+                   CASE WHEN (SELECT count(DISTINCT cp.person_id) FROM mcm.case_participant cp
+                               WHERE cp.case_id = @caseId AND cp.role = 'subject') > 1
+                        THEN concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) || ': ' ELSE '' END
+                   || k.media_restrictions AS "Text"
               FROM mcm.consent k JOIN mcm.person p ON p.id = k.subject_person_id
              WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND k.media_restrictions IS NOT NULL
-            """, new { caseId }, ct));
+             ORDER BY k.signed_on, k.id
+            """, new { caseId }, ct))];
 
     private static async Task<IReadOnlyList<PublicityTypeChoice>> TypesAsync(DbSession s, Guid? keep, CancellationToken ct)
         => [.. await s.Connection.QueryAsync<PublicityTypeChoice>(s.Command("""

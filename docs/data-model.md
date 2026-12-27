@@ -172,7 +172,8 @@ columns (`team_kind` 'consent', so a file on a form stays only there; seen with 
 whoever may change the case until the form is withdrawn) (CASE-20). It has no expiry.
 **consent_covered_service** lists the services it covers (one row per service). Changing who it
 is for, who signed it or when, their authority, the validation method or the notary block clears
-the check, and no form counts without a validation method and a check. `mcm.subject_is_adult` works out
+the check, and no form counts without a validation method and a check. The take-down tasks a cleared check
+made are cancelled when the form is checked again. `mcm.subject_is_adult` works out
 adult or minor in SQL with the same rule as the business layer (CASE-18);
 `mcm.consent_is_current` and `mcm.case_has_consent(case, service)` hold the CASE-28 rule. Most
 services need no consent; see `publicity`.

@@ -183,6 +183,25 @@ public sealed class PublicityTests
     }
 
     [TestMethod]
+    public async Task ACorrectedFormCheckedAgainCancelsItsTakeDownTasks()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var (caseId, formId) = await CaseWithConsentAsync(editor, "Flyers and posters");
+        var types = await IdsAsync("publicity_type");
+        await using var host = HostFor(await SignInAsync(editor));
+        await RecordAsync(host, caseId, types["Poster or flyer"]);
+
+        var form = await host.GetDataPortal<ConsentEdit>().PortalFetchAsync(formId);
+        form.SignedOn = new DateTime(2026, 3, 3);
+        form = await form.SaveAsync();
+        Assert.HasCount(1, await TakeDownTasksAsync(caseId), "It doesn't count until it is checked again.");
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, formId);
+        Assert.IsEmpty(await TakeDownTasksAsync(caseId));
+        var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(caseId);
+        Assert.IsTrue(c.Publicity.Single().IsRunning, "The flyer stays up.");
+    }
+
+    [TestMethod]
     public async Task WithdrawingAFormThatStoppedCountingStillTakesDownWhatRuns()
     {
         var editor = await TestData.CreateUserAsync("case_worker");

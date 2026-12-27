@@ -39,6 +39,45 @@ internal static class ConsentChecks
         return result;
     }
 
+    /// <summary>The note on take-down tasks made because a form was changed.</summary>
+    public const string FormChanged = "The consent form was changed and no longer covers this (CASE-30).";
+
+    /// <summary>
+    /// The services the form names that have something still running on the case: publicity that
+    /// hasn't ended, or activities recorded since the service was last stopped.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> RunningUnderAsync(DbSession s, Guid caseId, Guid consentId, CancellationToken ct)
+        => [.. await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT x.service_id FROM mcm.consent_covered_service x
+             WHERE x.consent_id = @consentId
+               AND (EXISTS (SELECT 1 FROM mcm.publicity p JOIN mcm.publicity_type pt ON pt.id = p.type_id
+                             WHERE p.case_id = @caseId AND p.ended_on IS NULL AND pt.consent_service_id = x.service_id)
+                    OR EXISTS (SELECT 1 FROM mcm.activity a JOIN mcm.activity_type at ON at.id = a.type_id
+                                WHERE a.case_id = @caseId AND at.consent_service_id = x.service_id
+                                  AND NOT EXISTS (SELECT 1 FROM mcm.task t
+                                                   WHERE t.case_id = @caseId AND t.stop_service_id = x.service_id
+                                                     AND t.status <> 'cancelled' AND t.created_at >= a.created_at)))
+            """, new { consentId, caseId }, ct))];
+
+    /// <summary>
+    /// Cancels the open tasks made only because a form was changed (a corrected detail clears its
+    /// check), once a checked form covers their service again. Tasks from a withdrawal or a
+    /// closing stay.
+    /// </summary>
+    public static async Task CancelRestoredAsync(DbSession s, Guid caseId, CancellationToken ct)
+    {
+        var covered = await CoveredServicesAsync(s, caseId, ct);
+        await s.Connection.ExecuteAsync(s.Command("""
+            UPDATE mcm.task t
+               SET status = 'cancelled', completed_at = now(), completed_by = @userId,
+                   completion_note = 'The consent form was checked again and covers this.'
+             WHERE t.case_id = @caseId AND t.status = 'open' AND t.notes = @why
+               AND (t.stop_service_id = ANY(@covered)
+                    OR EXISTS (SELECT 1 FROM mcm.publicity p JOIN mcm.publicity_type pt ON pt.id = p.type_id
+                                WHERE p.id = t.publicity_id AND pt.consent_service_id = ANY(@covered)))
+            """, new { caseId, userId = s.UserId, why = FormChanged, covered = covered.ToArray() }, ct));
+    }
+
     /// <summary>Take-down tasks for what was covered <paramref name="before"/> and isn't now (CASE-30).</summary>
     public static async Task TakeDownLostAsync(DbSession s, Guid caseId, HashSet<Guid> before, string why, CancellationToken ct)
     {

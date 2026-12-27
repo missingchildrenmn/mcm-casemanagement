@@ -194,19 +194,15 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
     public partial DateTime? NotarizedOn { get; set; }
 
     [Display(Name = "State")]
-    [StringLength(100)]
     public partial string? NotaryState { get; set; }
 
     [Display(Name = "County")]
-    [StringLength(100)]
     public partial string? NotaryCounty { get; set; }
 
     [Display(Name = "Notary's name")]
-    [StringLength(200)]
     public partial string? NotaryName { get; set; }
 
     [Display(Name = "Notary's title")]
-    [StringLength(200)]
     public partial string? NotaryTitle { get; set; }
 
     [Display(Name = "Commission expires")]
@@ -278,9 +274,13 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
             "Give the date it was notarized.", "The date notarized can't be before the date signed.",
             "The date notarized can't be in the future."));
         BusinessRules.AddRule(new NotaryBlockRule(NotaryStateProperty, ValidationMethodProperty, null, "Give the state from the notary's block.", null));
+        // Checked only for a notarized form: otherwise the fields are hidden and couldn't be corrected.
+        foreach (var text in new Csla.Core.IPropertyInfo[] { NotaryStateProperty, NotaryCountyProperty, NotaryNameProperty, NotaryTitleProperty })
+            BusinessRules.AddRule(new NotaryTextLength(text, ValidationMethodProperty, 200));
         BusinessRules.AddRule(new NotaryBlockRule(NotaryCommissionExpiresProperty, ValidationMethodProperty, NotarizedOnProperty,
             null, "The commission had expired when the form was notarized."));
-        BusinessRules.AddRule(new Dependency(ValidationMethodProperty, NotarizedOnProperty, NotaryStateProperty, NotaryCommissionExpiresProperty));
+        BusinessRules.AddRule(new Dependency(ValidationMethodProperty, NotarizedOnProperty, NotaryCommissionExpiresProperty,
+            NotaryStateProperty, NotaryCountyProperty, NotaryNameProperty, NotaryTitleProperty));
         BusinessRules.AddRule(new Dependency(SignedOnProperty, NotarizedOnProperty));
         BusinessRules.AddRule(new Dependency(NotarizedOnProperty, NotaryCommissionExpiresProperty));
     }
@@ -376,6 +376,28 @@ public partial class ConsentEdit : BusinessBase<ConsentEdit>
             {
                 context.AddErrorResult(_inFuture);
             }
+        }
+    }
+
+    private sealed class NotaryTextLength : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _method;
+        private readonly int _max;
+
+        public NotaryTextLength(Csla.Core.IPropertyInfo primary, Csla.Core.IPropertyInfo method, int max)
+            : base(primary)
+        {
+            _method = method;
+            _max = max;
+            InputProperties.Add(primary);
+            InputProperties.Add(method);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[_method] as string == ConsentValidations.Notary
+                && context.InputPropertyValues[PrimaryProperty!] is string text && text.Length > _max)
+                context.AddErrorResult($"{PrimaryProperty!.FriendlyName} can be at most {_max} characters.");
         }
     }
 

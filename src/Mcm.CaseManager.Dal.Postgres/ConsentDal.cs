@@ -32,8 +32,8 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                                   @NotaryName::text, @NotaryTitle::text, @NotaryCommissionExpires::date)
         """;
 
-    /// <summary>The check counts: one made while the person counted as a minor doesn't once they are an adult (CASE-20).</summary>
-    private const string CheckCountsSql = "(k.verified_as_adult OR NOT mcm.subject_is_adult(k.case_id, k.subject_person_id))";
+    /// <summary>The check counts: one made while the person counted as a minor doesn't once they are an adult (CASE-20). A withdrawn form keeps its record.</summary>
+    private const string CheckCountsSql = "(k.withdrawn_at IS NOT NULL OR k.verified_as_adult OR NOT mcm.subject_is_adult(k.case_id, k.subject_person_id))";
 
     public async Task<CaseConsentsData?> ListAsync(Guid caseId, CancellationToken ct = default)
     {
@@ -153,6 +153,8 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureNotWithdrawnAsync(s, clean.CaseId, clean.Id, ct);
         await CheckPeopleAsync(s, clean, ct);
         var before = await ConsentChecks.CoveredServicesAsync(s, clean.CaseId, ct);
+        // A service unticked on a form that had stopped counting still takes down what runs under it.
+        before.UnionWith((await ConsentChecks.RunningUnderAsync(s, clean.CaseId, clean.Id, ct)).Except(clean.ServiceIds));
         // Who it is for, who signed it and when, under what authority, and how the signature was
         // validated are what the check looked at.
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
@@ -181,7 +183,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             throw new ConcurrencyException("Someone else saved this consent form after you opened it. Reload to see their changes, then make yours again.");
         await SetServicesAsync(s, clean.Id, clean.ServiceIds, ct);
         // A service unticked, or the check cleared, takes down what it covered (CASE-30).
-        await ConsentChecks.TakeDownLostAsync(s, clean.CaseId, before, "The consent form was changed and no longer covers this (CASE-30).", ct);
+        await ConsentChecks.TakeDownLostAsync(s, clean.CaseId, before, ConsentChecks.FormChanged, ct);
         await s.CommitAsync(ct);
         return version.Value;
     }
@@ -215,6 +217,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await s.Connection.ExecuteAsync(s.Command(
             "UPDATE mcm.consent SET verified_by = @userId, verified_at = now(), verified_as_adult = @adult WHERE id = @consentId",
             new { consentId, userId = s.UserId, adult = state.IsAdult }, ct));
+        await ConsentChecks.CancelRestoredAsync(s, caseId, ct);
         await s.CommitAsync(ct);
     }
 
@@ -227,14 +230,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         var before = await ConsentChecks.CoveredServicesAsync(s, caseId, ct);
         // Work done under this form may outlast its counting (for example, it was recorded before
         // signatures had to be validated): what is still running under it is taken down too.
-        before.UnionWith(await s.Connection.QueryAsync<Guid>(s.Command("""
-            SELECT x.service_id FROM mcm.consent_covered_service x
-             WHERE x.consent_id = @consentId
-               AND (EXISTS (SELECT 1 FROM mcm.publicity p JOIN mcm.publicity_type pt ON pt.id = p.type_id
-                             WHERE p.case_id = @caseId AND p.ended_on IS NULL AND pt.consent_service_id = x.service_id)
-                    OR EXISTS (SELECT 1 FROM mcm.activity a JOIN mcm.activity_type at ON at.id = a.type_id
-                                WHERE a.case_id = @caseId AND at.consent_service_id = x.service_id))
-            """, new { consentId, caseId }, ct)));
+        before.UnionWith(await ConsentChecks.RunningUnderAsync(s, caseId, consentId, ct));
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.consent SET withdrawn_at = now(), withdrawn_by = @userId, withdrawal_note = @why WHERE id = @consentId
             """, new { consentId, why, userId = s.UserId }, ct));

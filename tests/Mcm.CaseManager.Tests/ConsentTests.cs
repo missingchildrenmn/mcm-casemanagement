@@ -227,10 +227,13 @@ public sealed class ConsentTests
         Assert.IsFalse(form.IsValid, "Notarized before it was signed.");
         form.NotarizedOn = DateTime.Today.AddDays(30);
         Assert.IsFalse(form.IsValid, "Notarized in the future.");
+        form.NotaryName = new string('x', 201);
         form.ValidationMethod = ConsentValidations.SelfieWithId;
         Assert.IsTrue(form.IsValid, "The hidden notary block doesn't block another method.");
         form.ValidationMethod = ConsentValidations.Notary;
         form.NotarizedOn = new DateTime(2026, 3, 3);
+        Assert.IsFalse(form.IsValid, "The notary's name is too long.");
+        form.NotaryName = null;
         Assert.IsTrue(form.IsValid, "A commission that doesn't expire is left empty.");
         form.NotaryCommissionExpires = new DateTime(2026, 3, 2);
         Assert.IsFalse(form.IsValid, "The commission had expired.");
