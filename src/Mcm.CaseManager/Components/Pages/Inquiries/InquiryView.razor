@@ -127,12 +127,42 @@ else
         </dl>
     }
 
-    @if (q.TypeCode == "help_request" || intakes is { Count: > 0 })
+    @* INQ-13: started on this call or a later one, and added to until the decision. *@
+    var hasForm = !q.IntakeForm.IsEmpty;
+    @if (hasForm || (q.TypeCode != InquiryValues.TypeTip && !q.IntakeForm.IsLocked))
+    {
+        <section class="mt-4 intake-form-section">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0 me-auto">Intake form</h2>
+                @if (!q.IntakeForm.IsLocked)
+                {
+                    @if (q.TypeCode == InquiryValues.TypeIntake || (q.TypeCode == InquiryValues.TypeTip && hasForm))
+                    {
+                        <a class="btn btn-primary btn-sm" href="inquiries/@q.Id/edit?tab=intake">Add to the intake form</a>
+                    }
+                    else if (q.TypeCode != InquiryValues.TypeTip)
+                    {
+                        <a class="btn btn-outline-primary btn-sm" href="inquiries/@q.Id/edit?tab=intake&start=true">@(hasForm ? "Continue the intake" : "Start an intake")</a>
+                    }
+                }
+            </div>
+            @if (hasForm)
+            {
+                <IntakeFormView Inquiry="q" />
+            }
+            else
+            {
+                <p class="text-muted">@(q.TypeCode == InquiryValues.TypeIntake ? "Nothing on it yet." : "Not started. Starting one makes this inquiry an intake; nothing recorded so far is lost.")</p>
+            }
+        </section>
+    }
+
+    @if (InquiryValues.TakesIntakeDecision(q.TypeCode) || intakes is { Count: > 0 })
     {
         <section class="mt-4 intakes">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <h2 class="h5 mb-0 me-auto">Intake</h2>
-                @if (q.TypeCode == "help_request")
+                <h2 class="h5 mb-0 me-auto">Intake decision</h2>
+                @if (InquiryValues.TakesIntakeDecision(q.TypeCode))
                 {
                     <AuthorizeView Roles="@McmRoles.Intake" Context="_">
                         <a class="btn btn-outline-primary btn-sm" href="inquiries/@q.Id/intake">Record the intake decision</a>
@@ -141,7 +171,7 @@ else
             </div>
             @if (intakes is null || intakes.Count == 0)
             {
-                <p class="text-muted">No intake yet.</p>
+                <p class="text-muted">No decision yet.</p>
             }
             else
             {

@@ -5,7 +5,11 @@ public static class InquiryValues
 {
     public const string TypeUnclassified = "unclassified";
     public const string TypeHelpRequest = "help_request";
+    public const string TypeIntake = "intake";
     public const string TypeTip = "tip";
+
+    /// <summary>CASE-1: the types an intake decision is recorded on.</summary>
+    public static bool TakesIntakeDecision(string? typeCode) => typeCode is TypeIntake or TypeHelpRequest;
 
     public const string StatusOpen = "open";
     public const string StatusClosed = "closed";

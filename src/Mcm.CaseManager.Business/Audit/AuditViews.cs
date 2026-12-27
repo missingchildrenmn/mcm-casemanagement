@@ -348,6 +348,8 @@ public static class AuditText
         ["mcm.inquiry_status_history"] = "status",
         ["mcm.inquiry_help_request"] = "help request details",
         ["mcm.inquiry_tip"] = "tip details",
+        ["mcm.inquiry_intake_form"] = "intake form",
+        ["mcm.inquiry_intake_contact"] = "permitted contact on the intake form",
         ["mcm.activity"] = "activity",
         ["mcm.referral"] = "referral",
         ["mcm.referral_status_history"] = "referral status",

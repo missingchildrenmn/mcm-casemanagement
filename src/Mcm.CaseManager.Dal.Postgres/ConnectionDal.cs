@@ -23,7 +23,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
             return null;
         }
         var rows = await s.Connection.QueryAsync<VehicleSummaryData>(s.Command("""
-            SELECT id AS "Id", make AS "Make", model AS "Model", color AS "Color", plate AS "Plate", plate_state AS "PlateState"
+            SELECT id AS "Id", make AS "Make", model AS "Model", color AS "Color", plate AS "Plate", plate_state AS "PlateState", year AS "Year"
               FROM mcm.person_vehicle WHERE person_id = @personId ORDER BY created_at, id
             """, new { personId }, ct));
         await s.CommitAsync(ct);
@@ -35,7 +35,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<VehicleRow>(s.Command($"""
             SELECT v.id AS "Id", v.person_id AS "PersonId", {NameSql} AS "PersonName", v.make AS "Make", v.model AS "Model",
-                   v.color AS "Color", v.plate AS "Plate", v.plate_state AS "PlateState", v.notes AS "Notes",
+                   v.color AS "Color", v.plate AS "Plate", v.plate_state AS "PlateState", v.notes AS "Notes", v.year AS "Year",
                    p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id) AS "CanEdit", v.xmin::text::bigint AS "Version"
               FROM mcm.person_vehicle v
               JOIN mcm.person p ON p.id = v.person_id
@@ -43,7 +43,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
             """, new { vehicleId, userId = s.UserId }, ct));
         await s.CommitAsync(ct);
         return row is null ? null : new VehicleData(row.Id, row.PersonId, row.PersonName, row.Make, row.Model, row.Color,
-            row.Plate, row.PlateState, row.Notes, row.CanEdit, row.Version);
+            row.Plate, row.PlateState, row.Notes, row.CanEdit, row.Version, row.Year);
     }
 
     public async Task<string?> GetPersonNameForAddAsync(Guid personId, CancellationToken ct = default)
@@ -63,8 +63,8 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         var v = Check(vehicle);
         await using var s = await sessions.BeginAsync(ct);
         var row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command("""
-            INSERT INTO mcm.person_vehicle (person_id, make, model, color, plate, plate_state, notes)
-            SELECT p.id, @Make, @Model, @Color, @Plate, @PlateState, @Notes
+            INSERT INTO mcm.person_vehicle (person_id, make, model, color, plate, plate_state, notes, year)
+            SELECT p.id, @Make, @Model, @Color, @Plate, @PlateState, @Notes, @Year
               FROM mcm.person p
              WHERE p.id = @PersonId AND p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id)
                AND mcm.can_see_client_data(@userId, p.id)
@@ -81,7 +81,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         await using var s = await sessions.BeginAsync(ct);
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.person_vehicle v
-               SET make = @Make, model = @Model, color = @Color, plate = @Plate, plate_state = @PlateState, notes = @Notes
+               SET make = @Make, model = @Model, color = @Color, plate = @Plate, plate_state = @PlateState, notes = @Notes, year = @Year
               FROM mcm.person p
              WHERE v.id = @Id AND v.person_id = @PersonId AND p.id = v.person_id AND v.xmin::text::bigint = @Version
                AND p.merged_into IS NULL AND mcm.can_edit_person(@userId, p.id) AND mcm.can_see_client_data(@userId, p.id)
@@ -130,17 +130,18 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
             Plate = Trim(v.Plate),
             PlateState = Trim(v.PlateState),
             Notes = Trim(v.Notes),
+            Year = Trim(v.Year),
         };
         if (c.Make is null && c.Model is null && c.Plate is null)
             throw new ChangeRefusedException("Give the make, the model or the plate.");
         if (c.Make?.Length > 100 || c.Model?.Length > 100 || c.Color?.Length > 100 || c.Plate?.Length > 20
-            || c.PlateState?.Length > 50 || c.Notes?.Length > 2000)
+            || c.PlateState?.Length > 50 || c.Year?.Length > 20 || c.Notes?.Length > 2000)
             throw new ChangeRefusedException("Some of the text is too long.");
         return c;
     }
 
     private static DynamicParameters Args(VehicleUpdate v, Guid? userId)
-        => new(new { v.Id, v.PersonId, v.Make, v.Model, v.Color, v.Plate, v.PlateState, v.Notes, v.Version, userId });
+        => new(new { v.Id, v.PersonId, v.Make, v.Model, v.Color, v.Plate, v.PlateState, v.Notes, v.Version, v.Year, userId });
 
     private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -160,6 +161,7 @@ public sealed class VehicleDal(DbSessionFactory sessions) : IVehicleDal
         public string? Color { get; set; }
         public string? Plate { get; set; }
         public string? PlateState { get; set; }
+        public string? Year { get; set; }
         public string? Notes { get; set; }
         public bool CanEdit { get; set; }
         public long Version { get; set; }

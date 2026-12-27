@@ -37,21 +37,7 @@ else
     }
     <form class="profile-form" @onsubmit="SaveAsync">
         <fieldset disabled="@(!m.CanEdit)">
-            <h2 class="h5">Description</h2>
-            <div class="row g-3">
-                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Height)" /></div>
-                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Weight)" /></div>
-                <div class="col-sm-4"><TextField Property="vm.GetPropertyInfo(() => m.Build)" /></div>
-                <div class="col-sm-6"><TextField Property="vm.GetPropertyInfo(() => m.Hair)" /></div>
-                <div class="col-sm-6"><TextField Property="vm.GetPropertyInfo(() => m.Eyes)" /></div>
-            </div>
-            <TextField Property="vm.GetPropertyInfo(() => m.DistinguishingFeatures)" Rows="3" Hint="Scars, tattoos, piercings, glasses, ..." />
-            <TextField Property="vm.GetPropertyInfo(() => m.RiskNotes)" Rows="3" Hint="Medication, conditions, other risks." />
-
-            <h2 class="h5 mt-3">Last seen</h2>
-            <DateTimeField Property="vm.GetPropertyInfo(() => m.LastSeenAt)" Label="When" Nullable="true" />
-            <TextField Property="vm.GetPropertyInfo(() => m.LastSeenLocation)" />
-            <TextField Property="vm.GetPropertyInfo(() => m.Circumstances)" Rows="4" />
+            <MissingPersonFields Details="m.Details" />
         </fieldset>
 
         @if (saved)
@@ -86,6 +72,8 @@ else
     {
         vm.ModelPropertyChanged -= OnModelChanged;
         vm.ModelPropertyChanged += OnModelChanged;
+        vm.ModelChildChanged -= OnChildChanged;
+        vm.ModelChildChanged += OnChildChanged;
         vm.PropertyChanged -= OnChanged;
         vm.PropertyChanged += OnChanged;
         loadError = null;
@@ -96,6 +84,12 @@ else
     }
 
     private async void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        saved = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnChildChanged(object? sender, Csla.Core.ChildChangedEventArgs e)
     {
         saved = false;
         await InvokeAsync(StateHasChanged);

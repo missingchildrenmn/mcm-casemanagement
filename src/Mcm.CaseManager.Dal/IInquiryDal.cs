@@ -25,6 +25,24 @@ public interface IInquiryDal
 
     Task UpsertTipAsync(Guid inquiryId, TipData data, CancellationToken ct = default);
 
+    /// <summary>
+    /// Saves the intake form (INQ-13), without its contacts. Refused once the intake is accepted:
+    /// what is learned after that goes on the case.
+    /// </summary>
+    Task UpsertIntakeFormAsync(Guid inquiryId, IntakeFormData data, CancellationToken ct = default);
+
+    Task<Guid> InsertIntakeContactAsync(Guid inquiryId, IntakeContactData contact, CancellationToken ct = default);
+
+    Task UpdateIntakeContactAsync(Guid inquiryId, IntakeContactData contact, CancellationToken ct = default);
+
+    Task DeleteIntakeContactAsync(Guid inquiryId, Guid contactId, CancellationToken ct = default);
+
+    /// <summary>
+    /// TIP-2: everyone who sees the inquiry sees its form, so a protected source may not be on it
+    /// as the person asking for help. Called once everything in a save is stored.
+    /// </summary>
+    Task EnsureSourceNotOnFormAsync(Guid inquiryId, CancellationToken ct = default);
+
     /// <summary>Visible inquiries for a list, newest or oldest first as the list needs.</summary>
     Task<IReadOnlyList<InquiryListItemData>> ListAsync(InquiryListCriteria criteria, CancellationToken ct = default);
 
@@ -70,7 +88,8 @@ public sealed record InquiryData(
     // TIP-2: a source-protected tip whose caller this user may not see; the caller fields are null.
     bool SourceHidden = false,
     // HIST-1: entered from a paper record, set when it is first saved; closing it uses the date received.
-    bool BackEntered = false);
+    bool BackEntered = false,
+    IntakeFormData? IntakeForm = null);
 
 public sealed record InquiryInsertResult(Guid Id, string Number, DateTimeOffset RecordedAt, long Version);
 
@@ -110,6 +129,9 @@ public enum InquiryListKind
 
     /// <summary>INQ-10: open help requests, oldest first.</summary>
     OpenHelpRequests,
+
+    /// <summary>INQ-10: open intakes that haven't opened a case, oldest first.</summary>
+    OpenIntakes,
 
     /// <summary>INQ-10, TIP-9: tips within the intake window not yet attached to a case, oldest first.</summary>
     NewTips,

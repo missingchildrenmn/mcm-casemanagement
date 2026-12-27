@@ -6,7 +6,7 @@
 @inject Csla.Blazor.ViewModel<IntakeEdit> vm
 @inject NavigationManager Navigation
 
-@* CASE-1, CASE-2, INQ-6: the intake team's decision on a help request. *@
+@* CASE-1, CASE-2, INQ-6: the intake team's decision on an intake or a help request. *@
 
 <PageTitle>Intake · MCM Case Manager</PageTitle>
 
@@ -36,7 +36,7 @@ else
     <p class="text-muted small">
         About: @(m.AboutName ?? "—")@(m.PoliceCaseNumber is null ? "" : $" · police case {m.PoliceAgency} {m.PoliceCaseNumber}".TrimEnd())
     </p>
-    <p class="small">The intake team decides together; this records the decision, who recorded it and when.</p>
+    <p class="small">Accepting opens a case with everything on <a href="inquiries/@InquiryId">the inquiry's intake form</a>. The intake team decides together; this records the decision, who recorded it and when.</p>
 
     <form class="intake-form" @onsubmit="SaveAsync">
         <ChoiceField Property="vm.GetPropertyInfo(() => m.Decision)" Items="Decisions" EmptyText="Choose…" />
@@ -66,11 +66,28 @@ else
                 <div class="form-text">The opening category stays as chosen; the current category can change later with a reason.</div>
                 <FieldMessages Property="category" />
             </div>
+            @if (!string.IsNullOrEmpty(m.NameNeeded))
+            {
+                <div class="alert alert-warning" role="alert">
+                    @m.NameNeeded <a href="inquiries/@InquiryId/edit?tab=intake">Open the intake form</a>
+                </div>
+            }
+            @if (m.People.Count > 0)
+            {
+                <fieldset class="form-section intake-people">
+                    <legend>People on the intake form</legend>
+                    <p class="form-text mt-0">They go on the case. Anyone not already recorded is added as a new person.</p>
+                    @foreach (var p in m.People)
+                    {
+                        <IntakePersonField Person="p" @key="p" />
+                    }
+                </fieldset>
+            }
             <DateField Property="vm.GetPropertyInfo(() => m.MissingSince)" Max="@Today" />
             <DateField Property="vm.GetPropertyInfo(() => m.ReportedOn)" Max="@Today" />
         }
         <TextField Property="vm.GetPropertyInfo(() => m.Assessment)" Rows="6"
-                   Hint="The assessment, as on MCM's intake form." />
+                   Hint="The team's assessment. What the caller said is on the intake form." />
 
         @if (saveError is not null)
         {
@@ -107,6 +124,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         vm.ModelPropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
+        vm.ModelChildChanged += async (_, _) => await InvokeAsync(StateHasChanged);
         vm.PropertyChanged += async (_, _) => await InvokeAsync(StateHasChanged);
         try
         {

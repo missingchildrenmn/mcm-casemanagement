@@ -1,0 +1,73 @@
+@inherits BoundFields
+@using Mcm.CaseManager.Business.Inquiries
+
+@* What MCM's intake form asks about the missing person (CASE-1, CASE-5): the same fields on an
+   inquiry's intake form and on the case's profile, where they go when the intake is accepted. *@
+
+<fieldset class="form-section">
+    <legend>Last seen</legend>
+    @if (Before is not null)
+    {
+        @Before
+    }
+    <div class="row g-3">
+        <DateTimeField Class="col-sm-6" Property="Field(D, nameof(D.LastSeenAt))" Nullable="true" Hint="When both the date and the time are known." />
+        <TextField Class="col-sm-6" Property="Field(D, nameof(D.LastSeenText))" Hint="For example: after school, about 9 at night." />
+        <TextField Class="col-12" Property="Field(D, nameof(D.LastSeenLocation))" Hint="The place and the nearest cross street." />
+        <TextField Class="col-12" Property="Field(D, nameof(D.Clothing))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.WithSomeone))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.LikelyWithNow))" Rows="2" />
+        <TextField Class="col-12" Property="Field(D, nameof(D.HighRiskActivity))" Rows="2" />
+    </div>
+    <TextField Class="mt-3" Property="Field(D, nameof(D.Circumstances))" Rows="3" />
+</fieldset>
+
+<fieldset class="form-section">
+    <legend>Description</legend>
+    <div class="row g-3">
+        <TextField Class="col-sm-6 col-md-3" Property="Field(D, nameof(D.Sex))" />
+        <TextField Class="col-sm-6 col-md-3" Property="Field(D, nameof(D.GenderIdentity))" />
+        <TextField Class="col-sm-6 col-md-3" Property="Field(D, nameof(D.RaceEthnicity))" />
+        <TextField Class="col-sm-6 col-md-3" Property="Field(D, nameof(D.TribalAffiliation))" />
+        <TextField Class="col-6 col-md-3" Property="Field(D, nameof(D.Height))" />
+        <TextField Class="col-6 col-md-3" Property="Field(D, nameof(D.Weight))" />
+        <TextField Class="col-6 col-md-3" Property="Field(D, nameof(D.Build))" />
+        <TextField Class="col-6 col-md-3" Property="Field(D, nameof(D.Complexion))" />
+        <TextField Class="col-6" Property="Field(D, nameof(D.Hair))" />
+        <TextField Class="col-6" Property="Field(D, nameof(D.Eyes))" />
+        <ChoiceField Class="col-6 col-md-4 col-lg-2" Property="Field(D, nameof(D.Glasses))" Items="MissingPersonDetailsEdit.YesNo" EmptyText="Not asked" />
+        <ChoiceField Class="col-6 col-md-4 col-lg-2" Property="Field(D, nameof(D.ContactLenses))" Items="MissingPersonDetailsEdit.YesNo" EmptyText="Not asked" />
+        <ChoiceField Class="col-6 col-md-4 col-lg-2" Property="Field(D, nameof(D.Braces))" Items="MissingPersonDetailsEdit.YesNo" EmptyText="Not asked" />
+        <ChoiceField Class="col-6 col-md-4 col-lg-2" Property="Field(D, nameof(D.Retainer))" Items="MissingPersonDetailsEdit.YesNo" EmptyText="Not asked" />
+        <TextField Class="col-lg-4" Property="Field(D, nameof(D.Dental))" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.TattoosPiercings))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.ScarsBirthmarks))" Rows="2" />
+        <TextField Class="col-12" Property="Field(D, nameof(D.DistinguishingFeatures))" Rows="2" Hint="Anything else that helps recognize them." />
+        <ChoiceField Class="col-md-6" Property="Field(D, nameof(D.PhotoAvailable))" Items="MissingPersonDetailsEdit.YesNo" EmptyText="Not asked" />
+    </div>
+</fieldset>
+
+<fieldset class="form-section">
+    <legend>History</legend>
+    <p class="form-text mt-0">As the caller reports it. Facts only, no opinions about anyone.</p>
+    <div class="row g-3">
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.MissingBefore))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.RiskNotes))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.AbuseHistory))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.DrugsAlcohol))" Rows="2" />
+        <TextField Class="col-12" Property="Field(D, nameof(D.School))" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.Associates))" Rows="2" />
+        <TextField Class="col-md-6" Property="Field(D, nameof(D.AssociatesCriminal))" Rows="2" />
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired]
+    public MissingPersonDetailsEdit Details { get; set; } = null!;
+
+    /// <summary>More fields at the top of "Last seen".</summary>
+    [Parameter]
+    public RenderFragment? Before { get; set; }
+
+    private MissingPersonDetailsEdit D => Details;
+}

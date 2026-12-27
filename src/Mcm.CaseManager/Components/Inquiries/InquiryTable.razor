@@ -24,7 +24,7 @@
                     <td class="text-nowrap">@InquiryText.DateTime(i.ReceivedAt)</td>
                     <td>
                         @i.TypeName
-                        @if (i.TypeCode == InquiryValues.TypeHelpRequest && i.Priority is "urgent" or "high")
+                        @if (InquiryValues.TakesIntakeDecision(i.TypeCode) && i.Priority is "urgent" or "high")
                         {
                             <span class="badge @(i.Priority == "urgent" ? "text-bg-danger" : "text-bg-warning") ms-1">@InquiryValues.Display(InquiryValues.Priorities, i.Priority)</span>
                         }

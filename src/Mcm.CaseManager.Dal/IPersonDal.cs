@@ -104,7 +104,9 @@ public sealed record DuplicateCheckData(
     DateTime? BirthDate,
     int? BirthYear,
     IReadOnlyList<string> Phones,
-    IReadOnlyList<string> Emails);
+    IReadOnlyList<string> Emails,
+    // Also people who only have (nearly) the same name, when little else is known.
+    bool NameAlone = false);
 
 public sealed record PersonDuplicateData(
     Guid Id,

@@ -1,0 +1,30 @@
+@using Mcm.CaseManager.Business.Inquiries
+
+@* INQ-13: what the intake form says so far, and what is still to ask on the next call. *@
+
+@{
+    var sections = IntakeFormText.Sections(Inquiry);
+    var blank = sections.SelectMany(s => s.Entries).Where(e => e.OnPaper && e.IsBlank).Select(e => e.Label).ToList();
+}
+<div class="intake-form-view">
+    @foreach (var section in sections.Where(s => s.Entries.Any(e => !e.IsBlank)))
+    {
+        <h3 class="h6 mt-3">@section.Title</h3>
+        <dl class="person-details">
+            @foreach (var entry in section.Entries.Where(e => !e.IsBlank))
+            {
+                <dt>@entry.Label</dt>
+                <dd class="person-notes">@entry.Value</dd>
+            }
+        </dl>
+    }
+    @if (blank.Count > 0 && !Inquiry.IntakeForm.IsLocked)
+    {
+        <p class="still-blank small mt-3"><strong>Still blank:</strong> @string.Join(", ", blank).</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public InquiryEdit Inquiry { get; set; } = null!;
+}

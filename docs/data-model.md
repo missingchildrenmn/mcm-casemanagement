@@ -182,7 +182,14 @@ services need no consent; see `publicity`.
 circumstances belong to one disappearance), height, weight, build, hair, eyes, distinguishing
 features, medical or risk notes, last seen at (date/time), last seen location, circumstances. A
 second case about the same person starts from the description on their latest profile in a case
-the user may see. Photos are documents linked to the person.
+the user may see. Photos are documents linked to the person. Migration `0052_intake_form.sql` added
+the rest of what MCM's intake form asks about the missing person (sex, gender identity, complexion,
+race or ethnicity, tribal affiliation, dental, glasses, contact lenses, braces, retainer, tattoos and
+piercings, scars and birthmarks, clothing, last seen as told, who with, high-risk activity, missing
+before, abuse history, drugs or alcohol, school, associates and their criminal history, photo
+available). The same columns are on `inquiry_intake_form`; `MissingPersonDetails` and `DetailsSql`
+hold the one list both use. `from_intake` marks a profile an accepted intake made: until
+someone saves it, what the form left blank is offered from the earlier case's profile as above.
 
 ### Affiliations and the team directory
 
@@ -390,25 +397,39 @@ stays simple and a tab's details survive a change of type:
   source protected (yes/no), verification status (unverified by default; corroborated,
   verified, discounted, could not be verified), follow-up owner. The cases it is attached to are
   rows in `tip_case`.
+- **inquiry_intake_form** and **inquiry_intake_contact** (INQ-13, built in migration
+  `0052_intake_form.sql`): MCM's intake form, one per inquiry, and its additional permitted
+  contacts. Text as the caller gives it, all optional; the age, police agency and police case number
+  stay on `inquiry`. The type with code `intake` shows the tab. The data layer refuses changes once
+  the intake is accepted, and refuses a requester while the inquiry's source is protected (TIP-2); protecting the
+  source after acceptance clears the requester, and the inquiry's history hides them like the caller.
 - **tip_case** (TIP-5, TIP-8, TIP-13; built in stage 9): tip (inquiry), case, attached by, attached at. One row
   per case; detaching deletes the row, and the change log keeps the history. A tip with no rows
   is unattached. Who may attach or detach is `mcm.can_attach_tip`; attaching alerts the case's
   assigned case workers and every Director not taking part in it (alert kind `new_tip`, linked to the tip) and gives the
   lead a task to review it (TIP-6). The content-free email comes with the other reminders in stage 10.
 
-**intake**: inquiry, assessed by, assessed at, assessment fields (from MCM's paper intake forms,
-to be provided), decision (accept, decline, refer), decision reason, recorded by. MCM's
+**intake**: inquiry, assessed by, assessed at, assessment, decision (accept, decline, refer), decision reason, recorded by. MCM's
 intake team decides together, so there is no separate approval step. The model allows more
 than one intake per inquiry; policy can limit it to one.
 
 Built in stage 8a (migration `0016_intakes_cases.sql`): `intake` (inquiry, assessed at, decision,
-reason, assessment, referred to, case, recorded by). Only help requests get an intake (INQ-6),
+reason, assessment, referred to, case, recorded by). Only intakes and help requests get a decision (INQ-6),
 and only the intake team records one (a case worker or Director inherits that role). Accepting
 opens the case in the same transaction; a check ties an accept to its case and a refer to the
-organization it was referred to, and a partial unique index allows one accept per inquiry, so a
-help request opens at most one case. Decline and refer can be recorded again later. MCM's paper
-intake forms haven't been provided yet, so the assessment is one text field for now; the
-structured fields come when they are.
+organization it was referred to, and a partial unique index allows one accept per inquiry, so an
+inquiry opens at most one case. Decline and refer can be recorded again later. The structured
+fields of MCM's paper form are the inquiry's `inquiry_intake_form`, since they are gathered before
+the decision, over one call or several.
+
+Accepting an intake with a form (INQ-13) puts it all on the case in the same transaction. The missing
+person, the requester (reporting party) and each permitted contact are a new `person` or the one the
+intake member chose; someone who looks like a person already on record must be chosen or ruled out
+first (PER-5), and so must someone named twice on the form. A chosen person's record is only filled in where it is empty, and given contact
+methods it doesn't have, marked "safety unknown". The rest goes to `missing_person_profile`,
+`person_vehicle` and `external_reference` (police, NCIC, NCMEC; the officer, address and other
+jurisdictions are the police reference's notes). If the form's people changed after the decision
+page was opened, the save is refused as out of date.
 
 ### Cases
 
@@ -450,7 +471,8 @@ Built in stage 8b (migration `0017_case_participants.sql`): `case_participant` (
 and role; removing a participant deletes the row, and the change log keeps it), `missing_person_profile`
 and `external_reference` (with a generated `match_key`: the number in lower case without spaces or
 dashes, for INQ-11). Accepting an intake adds the help request's subject as the subject, a linked
-caller as the reporting party, and the police case number as the law-enforcement reference. Adult or
+caller as the reporting party, the police case number as the law-enforcement reference, and the
+intake form (see "Inquiries and intakes"). Adult or
 minor is worked out as of `missing_since`, or the day the case opened when that isn't known; with
 only a birth year, someone born 18 years before that day can't be told and is set by hand. A
 hand-set value is kept only while the age can't be worked out. `mcm.can_see_case` and
@@ -680,7 +702,7 @@ views are access-logged like any person view.
 
 ### Connections between cases
 
-**person_vehicle** (built in 0028): person, make, model, color, plate, plate state, notes (LINK-1);
+**person_vehicle** (built in 0028; year in 0052): person, year, make, model, color, plate, plate state, notes (LINK-1);
 at least one of make, model or plate. A stored plate match value (letters and digits, upper case) is
 used by the match check. Client data: seen with `mcm.can_see_client_data` and changed with
 `mcm.can_edit_person`, like the person's other names.
@@ -1008,7 +1030,7 @@ any kind. Each is checked again (due, not held, visible; a Director's own team r
 Director's), one `mcm.destruction` is recorded per kind and action before anything changes, and then:
 a closed case is reduced to statistics as above; an inquiry or tip that never became a case is
 destroyed by `mcm.destroy_inquiry_records` (intakes, activities, referrals, tasks, help request, tip
-details, history, links, released holds, files only its, people no kept record links to), after
+details, intake form and its contacts, history, links, released holds, files only its, people no kept record links to), after
 `mcm.inquiry_statistic_build` has written its counts when its policy says statistics; a team
 member's screening, reference letter, incident or training record is destroyed with the files only
 its, and the team member stays. Team records have nothing the reports count, so their only action is
@@ -1269,7 +1291,7 @@ reply; Administrators see everyone's (access-logged). See `deploy/runbooks/feedb
 | MCM document | This model |
 |---|---|
 | Contact | `person` (+ `contact_method`, `person_language`, `consent`) |
-| Inquiry, Intake | `inquiry` (+ `inquiry_help_request`, `inquiry_tip`), `intake` |
+| Inquiry, Intake | `inquiry` (+ `inquiry_help_request`, `inquiry_tip`, `inquiry_intake_form`, `inquiry_intake_contact`), `intake` |
 | Case | `case` (+ `case_assignment`, `external_reference`, `status_history`) |
 | Contact-Case Role table | `case_participant` |
 | Activity, Referral, Task, Document | `activity`, `referral`, `task`, `document` + `document_link` |

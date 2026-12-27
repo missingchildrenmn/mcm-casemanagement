@@ -481,6 +481,8 @@ public sealed class RetentionTests
                 INSERT INTO mcm.activity (inquiry_id, type_id, occurred_at, narrative)
                 SELECT @inquiry, (SELECT id FROM mcm.activity_type WHERE NOT retired ORDER BY sort_order, name LIMIT 1),
                        now() - interval '8 years 1 month', 'Kestrelmoor inquiry narrative.';
+                INSERT INTO mcm.inquiry_intake_form (inquiry_id, given_name, family_name, scars_birthmarks) VALUES (@inquiry, 'Example', 'Kestrelmoor', 'Kestrelmoor scar.');
+                INSERT INTO mcm.inquiry_intake_contact (inquiry_id, given_name) VALUES (@inquiry, 'Kestrelmoor contact');
                 INSERT INTO mcm.person_affiliation (person_id, affiliation_type_id, started_on, ended_on)
                 SELECT @former, t.id, DATE '2005-01-01', DATE '2012-06-30' FROM mcm.affiliation_type t WHERE t.name = 'Volunteer';
                 """, new { inquiry, former }));
@@ -541,6 +543,7 @@ public sealed class RetentionTests
         Assert.AreEqual(3, result.Applied);
 
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry WHERE id IN (@inquiry, @tip))", new { inquiry, tip }));
+        Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.inquiry_intake_form WHERE inquiry_id = @inquiry) OR EXISTS (SELECT 1 FROM mcm.inquiry_intake_contact WHERE inquiry_id = @inquiry)", new { inquiry }));
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person WHERE id IN (@caller, @tipCaller))", new { caller, tipCaller }));
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.document WHERE id IN (@file, @certificate))", new { file, certificate }));
         Assert.IsFalse(await ExistsAsync("SELECT EXISTS (SELECT 1 FROM mcm.person_training WHERE id = @training)", new { training }));

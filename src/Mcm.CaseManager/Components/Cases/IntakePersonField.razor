@@ -1,0 +1,59 @@
+@using Mcm.CaseManager.Business.Cases
+
+@* INQ-13, PER-5: which person record someone on the intake form is, before accepting puts them on the case. *@
+
+<div class="intake-person pb-3 mb-3 border-bottom">
+    <div><strong>@Person.FullName</strong> <span class="text-muted">· @Person.RoleName</span></div>
+    @if (Person.Details.Length > 0)
+    {
+        <div class="small text-muted">@Person.Details</div>
+    }
+    <div role="radiogroup" aria-label="@($"Who {Person.FullName} is")" class="mt-2">
+        @if (!string.IsNullOrEmpty(Person.EarlierRole))
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="@name" id="@($"{name}-same")"
+                       checked="@(Person.Choice == IntakePersonEdit.Same)" @onchange="() => Person.ChooseSame()" />
+                <label class="form-check-label" for="@($"{name}-same")">The same person as the @Person.EarlierRole above</label>
+            </div>
+        }
+        @foreach (var match in Person.Matches)
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="@name" id="@($"{name}-{match.Id}")"
+                       checked="@(Person.PersonId == match.Id)" @onchange="() => Person.ChooseExisting(match.Id, match.FullName)" />
+                <label class="form-check-label" for="@($"{name}-{match.Id}")">
+                    <a href="people/@match.Id" target="_blank">@match.FullName</a>, already recorded
+                    <PepBadge IsPep="match.IsPep" /><DoNotDiscloseBadge DoNotDisclose="match.DoNotDisclose" />
+                    <span class="text-muted small">(@match.Reasons)</span>
+                </label>
+            </div>
+        }
+        @if (Person.CanBeNew)
+        {
+        <div class="form-check">
+            <input class="form-check-input" type="radio" name="@name" id="@($"{name}-new")"
+                   checked="@(Person.Choice == IntakePersonEdit.New)" @onchange="() => Person.ChooseNew()" />
+            <label class="form-check-label" for="@($"{name}-new")">@(Person.Matches.Count > 0 || !string.IsNullOrEmpty(Person.EarlierRole) ? "None of these: add a new person" : "Add as a new person")</label>
+        </div>
+        }
+    </div>
+    @if (Person.PersonId is { } chosen && Person.Matches.All(x => x.Id != chosen))
+    {
+        <div class="mt-2">Already recorded: <a href="people/@chosen" target="_blank">@(Person.PersonName ?? "person record")</a></div>
+    }
+    <PersonPicker Class="mt-2" Label="Or find someone else already recorded" OnChosen="Picked" />
+</div>
+
+@code {
+    private readonly string name = "p" + Guid.NewGuid().ToString("N")[..8];
+
+    [Parameter, EditorRequired]
+    public IntakePersonEdit Person { get; set; } = null!;
+
+    private void Picked((Guid? Id, string? Name) person)
+    {
+        if (person.Id is { } id)
+            Person.ChooseExisting(id, person.Name);
+    }
+}

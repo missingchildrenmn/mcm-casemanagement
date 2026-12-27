@@ -94,8 +94,8 @@ internal static class SyntheticInquiries
             var receivedAt = received[i];
             var recent = receivedAt > now.AddDays(-2);
             var code = f.Random.WeightedRandom(
-                ["help_request", "tip", "question", "other", "unclassified"],
-                recent ? [0.3f, 0.3f, 0.1f, 0.05f, 0.25f] : [0.45f, 0.3f, 0.15f, 0.08f, 0.02f]);
+                ["help_request", "intake", "tip", "question", "other", "unclassified"],
+                recent ? [0.2f, 0.2f, 0.3f, 0.1f, 0.05f, 0.15f] : [0.35f, 0.12f, 0.28f, 0.15f, 0.08f, 0.02f]);
             var firstCode = code != "unclassified" && f.Random.Bool(0.2f) ? "unclassified" : code;
             var day = McmTime.LocalDate(receivedAt);
             perDay[day] = perDay.GetValueOrDefault(day) + 1;
@@ -107,11 +107,12 @@ internal static class SyntheticInquiries
             var closed = !recent && f.Random.Bool(0.4f);
             var description = code switch
             {
-                "help_request" => f.Random.ArrayElement(HelpDescriptions),
+                "help_request" or "intake" => f.Random.ArrayElement(HelpDescriptions),
                 "tip" => f.Random.ArrayElement(TipDescriptions),
                 _ => f.Random.ArrayElement(OtherDescriptions),
             };
-            var hasPolice = code == "help_request" && f.Random.Bool(0.5f);
+            var hasPolice = code is "help_request" or "intake" && f.Random.Bool(0.5f);
+            string given = f.Name.FirstName(), family = f.Name.LastName();
 
             var id = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
                 """
@@ -137,8 +138,8 @@ internal static class SyntheticInquiries
                     callerName = anonymous ? null : caller == default ? f.Name.FullName() : caller.Name,
                     callerPhone = anonymous ? null : caller == default ? $"612-555-01{f.Random.Int(0, 99):00}" : caller.Phone,
                     callerPersonId = caller == default ? (Guid?)null : caller.Id,
-                    aboutName = code is "help_request" or "tip" ? f.Name.FirstName() + " " + f.Name.LastName() : null,
-                    aboutAge = code is "help_request" or "tip" && f.Random.Bool(0.6f) ? $"{f.Random.Int(11, 17)}" : null,
+                    aboutName = code is "help_request" or "intake" or "tip" ? $"{given} {family}" : null,
+                    aboutAge = code is "help_request" or "intake" or "tip" && f.Random.Bool(0.6f) ? $"{f.Random.Int(11, 17)}" : null,
                     policeAgency = hasPolice ? f.Random.ArrayElement(Agencies) : null,
                     policeCaseNumber = hasPolice ? $"{receivedAt:yy}-{f.Random.Int(100000, 999999)}" : null,
                     description,
@@ -180,6 +181,10 @@ internal static class SyntheticInquiries
                     },
                     tx, cancellationToken: ct));
             }
+            else if (code == "intake")
+            {
+                await AddFormAsync(connection, tx, f, id, given, family, receivedAt, hasPolice, ct);
+            }
             else if (code == "tip")
             {
                 await connection.ExecuteAsync(new CommandDefinition(
@@ -201,7 +206,7 @@ internal static class SyntheticInquiries
                     tx, cancellationToken: ct));
             }
 
-            var activityCount = code == "help_request" ? f.Random.Int(1, 3) : f.Random.Int(0, 1);
+            var activityCount = code is "help_request" or "intake" ? f.Random.Int(1, 3) : f.Random.Int(0, 1);
             for (var a = 0; a < activityCount; a++)
             {
                 var occurred = receivedAt.AddHours(f.Random.Double(0.5, 72));
@@ -230,5 +235,65 @@ internal static class SyntheticInquiries
         }
 
         return (received.Count, activities);
+    }
+
+    /// <summary>MCM's intake form (INQ-13), part filled in as it is after a call or two.</summary>
+    private static async Task AddFormAsync(NpgsqlConnection connection, NpgsqlTransaction tx, Faker f, Guid id,
+        string given, string family, DateTimeOffset receivedAt, bool hasPolice, CancellationToken ct)
+    {
+        string? Maybe(string value) => f.Random.Bool(0.6f) ? value : null;
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO mcm.inquiry_intake_form (inquiry_id, given_name, family_name, missing_on, last_seen_text, last_seen_location,
+                                                 height, weight, hair, eyes, glasses, braces, clothing, scars_birthmarks,
+                                                 school, missing_before, associates, photo_available,
+                                                 officer_name, officer_phone, vehicle_year, vehicle_make, vehicle_model, vehicle_color,
+                                                 requester_given_name, requester_family_name, requester_phone, requester_email, requester_relation)
+            VALUES (@id, @given, @family, @missingOn, @lastSeenText, @place, @height, @weight, @hair, @eyes, @glasses, @braces,
+                    @clothing, @scars, @school, @missingBefore, @associates, @photo, @officer, @officerPhone,
+                    @year, @make, @model, @color, @requesterGiven, @family, @requesterPhone, @requesterEmail, @relation)
+            """,
+            new
+            {
+                id,
+                given,
+                family,
+                missingOn = McmTime.LocalDate(receivedAt.AddDays(-f.Random.Int(1, 6))),
+                lastSeenText = Maybe("after school, around 3:30"),
+                place = Maybe("Example Park, by Sample Avenue"),
+                height = Maybe($"5 ft {f.Random.Int(0, 11)} in"),
+                weight = Maybe($"about {f.Random.Int(95, 180)} lb"),
+                hair = Maybe(f.Random.ArrayElement(new[] { "brown, shoulder length", "black, short", "blond, long" })),
+                eyes = Maybe(f.Random.ArrayElement(new[] { "brown", "green", "hazel" })),
+                glasses = Maybe("no"),
+                braces = Maybe("yes"),
+                clothing = Maybe("Gray hooded sweatshirt and jeans."),
+                scars = Maybe("Small scar on the left hand."),
+                school = Maybe("Example High School, 10th grade."),
+                missingBefore = Maybe("Once last year, for one night."),
+                associates = Maybe("A friend from work the family doesn't know."),
+                photo = Maybe("yes"),
+                officer = hasPolice ? "Officer Sample" : null,
+                officerPhone = hasPolice ? $"612-555-01{f.Random.Int(0, 99):00}" : null,
+                year = Maybe("2014 or 2015"),
+                make = "Sampler",
+                model = Maybe("Hatchback"),
+                color = Maybe("blue"),
+                requesterGiven = f.Name.FirstName(),
+                requesterPhone = $"612-555-01{f.Random.Int(0, 99):00}",
+                requesterEmail = Maybe("family@example.org"),
+                relation = f.Random.ArrayElement(new[] { "Mother", "Father", "Grandparent", "Aunt" }),
+            },
+            tx, cancellationToken: ct));
+        if (f.Random.Bool())
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO mcm.inquiry_intake_contact (inquiry_id, given_name, family_name, phone, relation)
+                VALUES (@id, @given, @family, @phone, 'Family friend')
+                """,
+                new { id, given = f.Name.FirstName(), family = f.Name.LastName(), phone = $"612-555-01{f.Random.Int(0, 99):00}" },
+                tx, cancellationToken: ct));
+        }
     }
 }

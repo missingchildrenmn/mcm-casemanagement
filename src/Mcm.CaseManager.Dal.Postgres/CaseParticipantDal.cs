@@ -150,7 +150,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
 
     private const string ReferenceSql = """
         SELECT r.id AS "Id", r.case_id AS "CaseId", r.kind AS "Kind", r.agency AS "Agency",
-               r.reference_number AS "ReferenceNumber", r.notes AS "Notes", r.xmin::text::bigint AS "Version"
+               coalesce(r.reference_number, '') AS "ReferenceNumber", r.notes AS "Notes", r.xmin::text::bigint AS "Version"
           FROM mcm.external_reference r
          WHERE r.case_id = @caseId AND mcm.can_see_case(@userId, r.case_id)
         """;
@@ -182,7 +182,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await EnsureCanEditAsync(s, reference.CaseId, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""
             INSERT INTO mcm.external_reference (case_id, kind, agency, reference_number, notes)
-            VALUES (@CaseId, @Kind, @Agency, @ReferenceNumber, @Notes)
+            VALUES (@CaseId, @Kind, @Agency, nullif(@ReferenceNumber, ''), @Notes)
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
             """, clean, ct));
         await s.CommitAsync(ct);
@@ -197,7 +197,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await EnsureCanEditAsync(s, reference.CaseId, ct);
         var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
             UPDATE mcm.external_reference
-               SET kind = @Kind, agency = @Agency, reference_number = @ReferenceNumber, notes = @Notes
+               SET kind = @Kind, agency = @Agency, reference_number = nullif(@ReferenceNumber, ''), notes = @Notes
              WHERE id = @Id AND case_id = @CaseId AND xmin::text::bigint = @Version
             RETURNING xmin::text::bigint
             """, clean, ct));
@@ -228,21 +228,15 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     public async Task<MissingPersonProfileData?> GetProfileAsync(Guid caseId, Guid personId, CancellationToken ct = default)
     {
         await using var s = await sessions.BeginAsync(ct);
-        var row = await s.Connection.QuerySingleOrDefaultAsync<ProfileRow>(s.Command($"""
+        // One query for both, so the values always go with their version.
+        await using var reader = await s.Connection.ExecuteReaderAsync(s.Command($"""
             SELECT m.id AS "Id", p.id AS "PersonId", {NameSql} AS "PersonName",
+                   mcm.can_edit_case(@userId, @caseId) AS "CanEdit",
+                   coalesce({DetailsSql.TakesEarlier("m", "prev")}, false) AS "FromEarlierCase",
+                   coalesce(m.xmin::text::bigint, 0) AS "Version",
                    -- A first profile on this case starts from the description in their latest profile on
                    -- another case the user may see; last seen and circumstances start empty.
-                   CASE WHEN m.id IS NULL THEN prev.height ELSE m.height END AS "Height",
-                   CASE WHEN m.id IS NULL THEN prev.weight ELSE m.weight END AS "Weight",
-                   CASE WHEN m.id IS NULL THEN prev.build ELSE m.build END AS "Build",
-                   CASE WHEN m.id IS NULL THEN prev.hair ELSE m.hair END AS "Hair",
-                   CASE WHEN m.id IS NULL THEN prev.eyes ELSE m.eyes END AS "Eyes",
-                   CASE WHEN m.id IS NULL THEN prev.distinguishing_features ELSE m.distinguishing_features END AS "DistinguishingFeatures",
-                   CASE WHEN m.id IS NULL THEN prev.risk_notes ELSE m.risk_notes END AS "RiskNotes",
-                   m.last_seen_at AS "LastSeenAt", m.last_seen_location AS "LastSeenLocation",
-                   m.circumstances AS "Circumstances", mcm.can_edit_case(@userId, @caseId) AS "CanEdit",
-                   m.id IS NULL AND prev.id IS NOT NULL AS "FromEarlierCase",
-                   coalesce(m.xmin::text::bigint, 0) AS "Version"
+                   {DetailsSql.SelectOrEarlier("m", "prev")}
               FROM mcm.person p
               LEFT JOIN mcm.missing_person_profile m ON m.person_id = p.id AND m.case_id = @caseId
               LEFT JOIN LATERAL (
@@ -253,59 +247,46 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
                AND EXISTS (SELECT 1 FROM mcm.case_participant cp
                             WHERE cp.case_id = @caseId AND cp.person_id = p.id AND cp.role = 'subject')
             """, new { caseId, personId, userId = s.UserId }, ct));
+        MissingPersonProfileData? result = null;
+        var toRow = reader.GetRowParser<ProfileRow>();
+        var toDetails = reader.GetRowParser<MissingPersonDetails>();
+        if (await reader.ReadAsync(ct))
+        {
+            var row = toRow(reader);
+            result = new MissingPersonProfileData(row.Id, row.PersonId, row.PersonName, toDetails(reader), row.CanEdit, row.FromEarlierCase, row.Version);
+        }
+        await reader.CloseAsync();
         await s.CommitAsync(ct);
-        return row is null ? null : new MissingPersonProfileData(row.Id, row.PersonId, row.PersonName, row.Height, row.Weight,
-            row.Build, row.Hair, row.Eyes, row.DistinguishingFeatures, row.RiskNotes, Utc(row.LastSeenAt), row.LastSeenLocation,
-            row.Circumstances, row.CanEdit, row.FromEarlierCase, row.Version);
+        return result;
     }
 
     public async Task<(Guid Id, long Version)> SaveProfileAsync(MissingPersonProfileUpdate profile, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        if (profile.LastSeenAt > DateTimeOffset.UtcNow.AddMinutes(5))
-            throw new ChangeRefusedException("The last-seen time can't be in the future.");
+        var values = new DynamicParameters(new { profile.CaseId, profile.PersonId, profile.Version });
+        DetailsSql.AddTo(values, profile.Details);
         await using var s = await sessions.BeginAsync(ct);
         await EnsureCanEditAsync(s, profile.CaseId, ct);
         if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
                 SELECT EXISTS (SELECT 1 FROM mcm.case_participant WHERE case_id = @CaseId AND person_id = @PersonId AND role = 'subject')
                 """, profile, ct)))
             throw new ChangeRefusedException("A profile is for one of the case's subjects (CASE-5).");
-        var values = new
-        {
-            profile.CaseId,
-            profile.PersonId,
-            Height = Trim(profile.Height),
-            Weight = Trim(profile.Weight),
-            Build = Trim(profile.Build),
-            Hair = Trim(profile.Hair),
-            Eyes = Trim(profile.Eyes),
-            DistinguishingFeatures = Trim(profile.DistinguishingFeatures),
-            RiskNotes = Trim(profile.RiskNotes),
-            LastSeenAt = profile.LastSeenAt?.UtcDateTime,
-            LastSeenLocation = Trim(profile.LastSeenLocation),
-            Circumstances = Trim(profile.Circumstances),
-            profile.Version,
-        };
         IdVersionRow? row;
         if (profile.Version is null)
         {
             // A new profile; if someone else added one meanwhile, the unique case and person make this a conflict.
-            row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command("""
-                INSERT INTO mcm.missing_person_profile (case_id, person_id, height, weight, build, hair, eyes, distinguishing_features,
-                                                       risk_notes, last_seen_at, last_seen_location, circumstances)
-                VALUES (@CaseId, @PersonId, @Height, @Weight, @Build, @Hair, @Eyes, @DistinguishingFeatures,
-                        @RiskNotes, @LastSeenAt, @LastSeenLocation, @Circumstances)
+            row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command($"""
+                INSERT INTO mcm.missing_person_profile (case_id, person_id, {DetailsSql.Columns})
+                VALUES (@CaseId, @PersonId, {DetailsSql.Values})
                 ON CONFLICT (case_id, person_id) DO NOTHING
                 RETURNING id AS "Id", xmin::text::bigint AS "Version"
                 """, values, ct));
         }
         else
         {
-            row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command("""
+            row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command($"""
                 UPDATE mcm.missing_person_profile
-                   SET height = @Height, weight = @Weight, build = @Build, hair = @Hair, eyes = @Eyes,
-                       distinguishing_features = @DistinguishingFeatures, risk_notes = @RiskNotes, last_seen_at = @LastSeenAt,
-                       last_seen_location = @LastSeenLocation, circumstances = @Circumstances
+                   SET {DetailsSql.Assignments}, from_intake = false
                  WHERE case_id = @CaseId AND person_id = @PersonId AND xmin::text::bigint = @Version
                 RETURNING id AS "Id", xmin::text::bigint AS "Version"
                 """, values, ct));
@@ -508,7 +489,11 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
     {
         if (!ExternalReferenceKinds.All.Contains(r.Kind))
             throw new ChangeRefusedException("Choose the kind of reference.");
-        var number = Trim(r.ReferenceNumber) ?? throw new ChangeRefusedException("Give the reference number.");
+        // The police may be on it before anyone has their case number: the agency alone will do.
+        var number = Trim(r.ReferenceNumber) ?? string.Empty;
+        if (number.Length == 0 && (r.Kind != ExternalReferenceKinds.LawEnforcement || Trim(r.Agency) is null))
+            throw new ChangeRefusedException(r.Kind == ExternalReferenceKinds.LawEnforcement
+                ? "Give the reference number, or at least the agency." : "Give the reference number.");
         if (number.Length > 100)
             throw new ChangeRefusedException("A reference number is at most 100 characters.");
         return r with { ReferenceNumber = number, Agency = Trim(r.Agency), Notes = Trim(r.Notes) };
@@ -569,16 +554,6 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         public Guid? Id { get; set; }
         public Guid PersonId { get; set; }
         public string PersonName { get; set; } = string.Empty;
-        public string? Height { get; set; }
-        public string? Weight { get; set; }
-        public string? Build { get; set; }
-        public string? Hair { get; set; }
-        public string? Eyes { get; set; }
-        public string? DistinguishingFeatures { get; set; }
-        public string? RiskNotes { get; set; }
-        public DateTime? LastSeenAt { get; set; }
-        public string? LastSeenLocation { get; set; }
-        public string? Circumstances { get; set; }
         public bool CanEdit { get; set; }
         public bool FromEarlierCase { get; set; }
         public long Version { get; set; }

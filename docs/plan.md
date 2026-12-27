@@ -228,7 +228,7 @@ installing and managing VPN software on every personal device. The POC stays tai
 | Ownership | MCM owns it; Rocky and other volunteers run it; runbooks and docs are essential. | Section 1; MNT-3, MNT-5, MNT-6 |
 | VOCA funding | None, but MCM is very strict about confidentiality. | research.md; design unchanged |
 | Current records | Almost entirely paper. | HIST-1–3; DOC-8 (photograph documents) |
-| Intake forms | Scans to be provided when needed. | Stage 8 |
+| Intake forms | Provided December 2026. An intake is a type of inquiry; the form is filled in over one or more calls and goes on the case when accepted. | INQ-13, CASE-1 |
 | Board access | Aggregate reports only. | Reporter role |
 | Languages | English-only interface. Record clients' primary and other languages and interpreter needs; also the languages of case workers, board members and volunteers, since they sometimes interpret. | PER-11, TEAM-1–3, ACT-4, RPT-1 |
 | Hosting | To be determined; must be able to run on Kubernetes, Azure, Docker Compose or other clouds. | Section 6; MNT-4 |
@@ -238,5 +238,4 @@ Still open:
 1. Case closure approval (recommendation in section 8).
 2. Retention policy (when adopted, stage "Later").
 3. Whether to back-enter historical paper records, and how far back.
-4. MCM's intake forms (needed for stage 8).
-5. Production host.
+4. Production host.

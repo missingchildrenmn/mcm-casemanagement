@@ -20,8 +20,9 @@ public partial class VehicleInfo : ReadOnlyBase<VehicleInfo>
     public partial string? Color { get; private set; }
     public partial string? Plate { get; private set; }
     public partial string? PlateState { get; private set; }
+    public partial string? Year { get; private set; }
 
-    public string Description => VehicleText.Describe(Color, Make, Model);
+    public string Description => VehicleText.Describe(Year, Color, Make, Model);
 
     [FetchChild]
     private void FetchChild(VehicleSummaryData data)
@@ -32,14 +33,15 @@ public partial class VehicleInfo : ReadOnlyBase<VehicleInfo>
         LoadProperty(ColorProperty, data.Color);
         LoadProperty(PlateProperty, data.Plate);
         LoadProperty(PlateStateProperty, data.PlateState);
+        LoadProperty(YearProperty, data.Year);
     }
 }
 
 public static class VehicleText
 {
-    public static string Describe(string? color, string? make, string? model)
+    public static string Describe(string? year, string? color, string? make, string? model)
     {
-        var text = string.Join(' ', new[] { color, make, model }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var text = string.Join(' ', new[] { year, color, make, model }.Where(x => !string.IsNullOrWhiteSpace(x)));
         return text.Length == 0 ? "Vehicle" : text;
     }
 }
@@ -100,6 +102,10 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
     public partial Guid Id { get; private set; }
     public partial Guid PersonId { get; private set; }
     public partial string PersonName { get; private set; }
+
+    [Display(Name = "Year")]
+    [StringLength(20)]
+    public partial string? Year { get; set; }
 
     [Display(Name = "Make")]
     [StringLength(100)]
@@ -181,6 +187,7 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
         LoadProperty(ColorProperty, null);
         LoadProperty(PlateProperty, null);
         LoadProperty(PlateStateProperty, null);
+        LoadProperty(YearProperty, null);
         LoadProperty(NotesProperty, null);
         LoadProperty(CanChangeProperty, true);
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "person", RecordIds: [personId], Detail: "add vehicle"));
@@ -207,6 +214,7 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
         LoadProperty(ColorProperty, data.Color);
         LoadProperty(PlateProperty, data.Plate);
         LoadProperty(PlateStateProperty, data.PlateState);
+        LoadProperty(YearProperty, data.Year);
         LoadProperty(NotesProperty, data.Notes);
         LoadProperty(CanChangeProperty, data.CanEdit);
         LoadProperty(VersionProperty, data.Version);
@@ -237,5 +245,5 @@ public partial class VehicleEdit : BusinessBase<VehicleEdit>
     private VehicleUpdate ToUpdate() => new(
         ReadProperty(IdProperty), ReadProperty(PersonIdProperty), ReadProperty(MakeProperty), ReadProperty(ModelProperty),
         ReadProperty(ColorProperty), ReadProperty(PlateProperty), ReadProperty(PlateStateProperty), ReadProperty(NotesProperty),
-        ReadProperty(VersionProperty));
+        ReadProperty(VersionProperty), ReadProperty(YearProperty));
 }
