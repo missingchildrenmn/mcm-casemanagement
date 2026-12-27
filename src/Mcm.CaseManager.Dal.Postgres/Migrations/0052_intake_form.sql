@@ -36,7 +36,10 @@ ALTER TABLE mcm.missing_person_profile
     ADD COLUMN drugs_alcohol        text CHECK (char_length(drugs_alcohol) <= 4000),
     ADD COLUMN school               text CHECK (char_length(school) <= 4000),
     ADD COLUMN associates           text CHECK (char_length(associates) <= 4000),
-    ADD COLUMN associates_criminal  text CHECK (char_length(associates_criminal) <= 4000);
+    ADD COLUMN associates_criminal  text CHECK (char_length(associates_criminal) <= 4000),
+    -- Made when an intake was accepted and not saved by anyone since: what the form left blank is
+    -- still offered from the person's profile on an earlier case.
+    ADD COLUMN from_intake          boolean NOT NULL DEFAULT false;
 
 -- The intake form of an inquiry: one at most, kept whatever the type becomes (INQ-2). The age as
 -- given, the police agency and the police case number stay on the inquiry itself. What it says is

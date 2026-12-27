@@ -117,6 +117,9 @@ public partial class IntakeFormEdit : BusinessBase<IntakeFormEdit>
     /// <summary>Whether the form has a stored row; an empty form without one is never written.</summary>
     public partial bool IsStored { get; private set; }
 
+    /// <summary>The name the form had when it was last read or saved.</summary>
+    public partial string StoredName { get; private set; }
+
     /// <summary>The missing person's name as on the form.</summary>
     public string FullName => string.Join(' ', new[] { GivenName, MiddleName, FamilyName }
         .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
@@ -169,6 +172,7 @@ public partial class IntakeFormEdit : BusinessBase<IntakeFormEdit>
         LoadProperty(BirthDateProperty, data.BirthDate);
         LoadProperty(MissingOnProperty, data.MissingOn);
         LoadProperty(IsLockedProperty, data.Locked);
+        LoadProperty(StoredNameProperty, FullName);
         LoadProperty(DetailsProperty, await detailsPortal.FetchChildAsync(data.Details));
         LoadProperty(ContactsProperty, await contactsPortal.FetchChildAsync(data.Contacts));
         await BusinessRules.CheckRulesAsync();
@@ -186,6 +190,7 @@ public partial class IntakeFormEdit : BusinessBase<IntakeFormEdit>
         await dal.UpsertIntakeFormAsync(inquiryId, ToData());
         await FieldManager.UpdateChildrenAsync(inquiryId);
         LoadProperty(IsStoredProperty, true);
+        LoadProperty(StoredNameProperty, FullName);
     }
 
     private IntakeFormData ToData() => new()

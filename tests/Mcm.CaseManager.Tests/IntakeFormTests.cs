@@ -414,7 +414,11 @@ public sealed class IntakeFormTests
         var caller = await TestData.CreatePersonAsync("Example", Unique("Linked"));
         q.SetCallerPerson(caller, "Example");
         q = await q.SaveAsync();
-        intake = await (await DecideAsync(host, q.Id)).SaveAsync();
+        intake = await DecideAsync(host, q.Id);
+        var asker = intake.People.Single(p => p.Kind == IntakePersonKinds.Requester);
+        Assert.IsFalse(asker.CanBeNew);
+        Assert.ThrowsExactly<InvalidOperationException>(asker.ChooseNew);
+        intake = await intake.SaveAsync();
         Assert.IsNotNull(intake.CaseId);
         Assert.AreEqual("612-555-0144", (await host.GetDataPortal<PersonEdit>().PortalFetchAsync(caller)).ContactMethods.Single().Value);
     }
@@ -447,6 +451,83 @@ public sealed class IntakeFormTests
         var seen = await HistoryAsync(await TestData.CreateUserAsync("intake"));
         Assert.AreNotEqual(string.Empty, seen, "The inquiry itself can be seen.");
         Assert.DoesNotContain(family, seen);
+    }
+
+    [TestMethod]
+    public async Task TheFormKeepsWhatTheUserTookOffAndNeverMixesPeopleUp()
+    {
+        var user = await TestData.CreateUserAsync("intake");
+        await using var host = HostFor(await SignInAsync(user));
+        // The caller only passes on a message: taken off the form, they stay off.
+        var q = await NewIntakeAsync(host, Unique("Cleared"), "Example Caller");
+        (q.IntakeForm.RequesterGivenName, q.IntakeForm.RequesterFamilyName, q.IntakeForm.RequesterPhone) = (null, null, null);
+        q = await q.SaveAsync();
+        Assert.IsTrue(string.IsNullOrEmpty(q.IntakeForm.RequesterGivenName));
+        Assert.IsTrue(string.IsNullOrEmpty(q.IntakeForm.RequesterPhone));
+
+        // Someone else asks for assistance: the caller's phone isn't theirs.
+        q = await host.GetDataPortal<InquiryEdit>().PortalCreateAsync();
+        q.SetType(await TypeAsync(host, InquiryValues.TypeIntake));
+        (q.CallerName, q.CallerPhone) = ("Example Neighbor", "612-555-0142");
+        (q.IntakeForm.RequesterGivenName, q.IntakeForm.RequesterFamilyName) = ("Example", "Mother");
+        (q.IntakeForm.GivenName, q.IntakeForm.FamilyName) = ("Sample", "Persn");
+        q = await q.SaveAsync();
+        Assert.IsTrue(string.IsNullOrEmpty(q.IntakeForm.RequesterPhone));
+
+        // A name corrected on the form is corrected in the lists.
+        Assert.AreEqual("Sample Persn", q.AboutName);
+        q.IntakeForm.FamilyName = "Person";
+        q = await q.SaveAsync();
+        Assert.AreEqual("Sample Person", q.AboutName);
+        q.AboutName = "Sam";
+        q.IntakeForm.FamilyName = "Personn";
+        q = await q.SaveAsync();
+        Assert.AreEqual("Sam", q.AboutName);
+    }
+
+    [TestMethod]
+    public async Task ALaterIntakeBuildsOnWhatIsAlreadyRecorded()
+    {
+        var director = await TestData.CreateUserAsync("director");
+        var family = Unique("Again");
+        await using var host = HostFor(await SignInAsync(director));
+        var q = await NewIntakeAsync(host, family);
+        q.AboutAge = null;
+        q.IntakeForm.Details.Height = "5 ft 4 in";
+        q.IntakeForm.Details.Clothing = "Red jacket";
+        q = await q.SaveAsync();
+        var first = await (await DecideAsync(host, q.Id)).SaveAsync();
+        var c = await host.GetDataPortal<CaseEdit>().PortalFetchAsync(first.CaseId!.Value);
+        var subject = c.Participants.Subjects.Single().PersonId;
+
+        // The name alone is enough to ask (PER-5).
+        q = await NewIntakeAsync(host, family);
+        q.AboutAge = null;
+        q = await q.SaveAsync();
+        var intake = await DecideAsync(host, q.Id);
+        Assert.AreEqual(subject, intake.People.Single().Matches.Single().Id);
+        Assert.IsFalse(intake.IsSavable);
+
+        // Linked on the inquiry, with an age: their record gets the birth year it lacks.
+        q.HelpRequest.SetSubject(subject, family);
+        q.AboutAge = "15";
+        q.IntakeForm.Details.Weight = "120 lb";
+        q = await q.SaveAsync();
+        intake = await (await DecideAsync(host, q.Id)).SaveAsync();
+        Assert.IsNotNull((await host.GetDataPortal<PersonEdit>().PortalFetchAsync(subject)).BirthYear);
+
+        // The new case's profile offers the earlier description until someone saves it (CASE-5).
+        async Task<MissingPersonProfileEdit> ProfileAsync() => await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(intake.CaseId!.Value, subject);
+        var profile = await ProfileAsync();
+        Assert.IsTrue(profile.FromEarlierCase);
+        Assert.AreEqual("5 ft 4 in", profile.Details.Height);
+        Assert.AreEqual("120 lb", profile.Details.Weight);
+        Assert.IsTrue(string.IsNullOrEmpty(profile.Details.Clothing), "What they wore belongs to one disappearance.");
+        profile.Details.Height = null;
+        _ = await profile.SaveAsync();
+        profile = await ProfileAsync();
+        Assert.IsFalse(profile.FromEarlierCase);
+        Assert.IsTrue(string.IsNullOrEmpty(profile.Details.Height), "Cleared on purpose stays cleared.");
     }
 
     [TestMethod]

@@ -188,7 +188,8 @@ race or ethnicity, tribal affiliation, dental, glasses, contact lenses, braces, 
 piercings, scars and birthmarks, clothing, last seen as told, who with, high-risk activity, missing
 before, abuse history, drugs or alcohol, school, associates and their criminal history, photo
 available). The same columns are on `inquiry_intake_form`; `MissingPersonDetails` and `DetailsSql`
-hold the one list both use.
+hold the one list both use. `from_intake` marks a profile an accepted intake made: until
+someone saves it, what the form left blank is offered from the earlier case's profile as above.
 
 ### Affiliations and the team directory
 

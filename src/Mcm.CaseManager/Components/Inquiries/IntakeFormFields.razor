@@ -122,7 +122,7 @@ else
     private bool CanCopy => (F.FullName.Length == 0 && !string.IsNullOrWhiteSpace(Q.AboutName))
         || (Q.CallerCanGoOnForm
             && ((string.IsNullOrWhiteSpace(F.RequesterGivenName) && string.IsNullOrWhiteSpace(F.RequesterFamilyName) && !string.IsNullOrWhiteSpace(Q.CallerName))
-                || (string.IsNullOrWhiteSpace(F.RequesterPhone) && !string.IsNullOrWhiteSpace(Q.CallerPhone))));
+                || (Q.CallerIsRequester && string.IsNullOrWhiteSpace(F.RequesterPhone) && !string.IsNullOrWhiteSpace(Q.CallerPhone))));
 
     private async Task CopyAsync()
     {

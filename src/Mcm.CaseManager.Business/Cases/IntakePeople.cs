@@ -48,9 +48,14 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
         Choice = Existing;
     }
 
+    /// <summary>False when the form doesn't say their name.</summary>
+    public partial bool CanBeNew { get; private set; }
+
     /// <summary>They aren't on record yet: accepting adds them.</summary>
     public void ChooseNew()
     {
+        if (!CanBeNew)
+            throw new InvalidOperationException("Someone without a name on the form can't be added as a new person.");
         LoadProperty(PersonNameProperty, null);
         PersonId = null;
         Choice = New;
@@ -78,13 +83,20 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
     {
         var name = PersonValues.FullName(data.GivenName, data.FamilyName);
         var matches = (await people.FindDuplicatesAsync(new DuplicateCheckData(null, [name], data.BirthDate, data.BirthYear,
-            data.Phone is null ? [] : [data.Phone], data.Email is null ? [] : [data.Email]))).ToList();
+            data.Phone is null ? [] : [data.Phone], data.Email is null ? [] : [data.Email], NameAlone: true))).ToList();
+        // The caller's own person record is the likeliest one for whoever asks for help.
+        if (data.CallerPersonId is { } caller)
+        {
+            matches.RemoveAll(m => m.Id == caller);
+            matches.Insert(0, new PersonDuplicateData(caller, data.CallerPersonName ?? "The caller", string.Empty, null, null, 1, "linked as the caller"));
+        }
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.Search, RecordType: "person", RecordIds: [.. matches.Select(m => m.Id)],
             Detail: "duplicate check"));
 
         LoadProperty(KindProperty, data.Kind);
         LoadProperty(ContactIdProperty, data.ContactId);
         LoadProperty(KeyProperty, data.Key);
+        LoadProperty(CanBeNewProperty, !data.Unnamed);
         LoadProperty(EarlierRoleProperty, data.Earlier is { } earlier ? ParticipantRoles.DisplayName(IntakePersonKinds.Role(earlier.Kind)).ToLowerInvariant() : null);
         LoadProperty(FullNameProperty, name);
         LoadProperty(DetailsProperty, string.Join(" · ", new[]
@@ -94,12 +106,6 @@ public partial class IntakePersonEdit : BusinessBase<IntakePersonEdit>
         }.Where(x => !string.IsNullOrWhiteSpace(x))));
         LoadProperty(ChoiceProperty, New);
         LoadProperty(PersonNameProperty, null);
-        // The caller's own person record is the likeliest one for whoever asks for help.
-        if (data.CallerPersonId is { } caller)
-        {
-            matches.RemoveAll(m => m.Id == caller);
-            matches.Insert(0, new PersonDuplicateData(caller, data.CallerPersonName ?? "The caller", string.Empty, null, null, 1, "linked as the caller"));
-        }
         if (data.CallerPersonId is { } same && string.Equals(data.CallerPersonName, name, StringComparison.OrdinalIgnoreCase)
             && data.Earlier is null)
         {

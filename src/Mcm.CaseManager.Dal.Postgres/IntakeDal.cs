@@ -33,7 +33,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
 
     /// <summary>What accepting would put on the case from the intake form, besides the linked people.</summary>
     private sealed record Form(
-        IntakeFormData? Data, Guid? SubjectPersonId, DateOnly? MissingOn, string? NameNeeded, IReadOnlyList<IntakePersonData> People);
+        IntakeFormData? Data, Guid? SubjectPersonId, int? BirthYear, DateOnly? MissingOn, string? NameNeeded, IReadOnlyList<IntakePersonData> People);
 
     private static async Task<Form> FormAsync(DbSession s, Guid inquiryId, CancellationToken ct)
     {
@@ -50,11 +50,13 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             """, new { inquiryId, userId = s.UserId }, ct));
         var data = await InquiryDal.GetIntakeFormAsync(s, inquiryId, ct);
         if (data is null)
-            return new Form(null, linked.SubjectPersonId, null,
+            return new Form(null, linked.SubjectPersonId, null, null,
                 linked.IsIntake && linked.SubjectPersonId is null ? IntakeDecisions.NameNeeded : null, []);
 
         var people = new List<IntakePersonData>();
         var given = string.Join(' ', new[] { data.GivenName, data.MiddleName }.Where(x => x is not null));
+        // As long as a first name on a person record may be.
+        given = given.Length > 100 ? given[..100].TrimEnd() : given;
         var named = given.Length > 0 || data.FamilyName is not null;
         var birthYear = data.BirthDate is null ? BirthYear(linked.AboutAge, data.MissingOn ?? linked.ReceivedAt) : null;
         if (linked.SubjectPersonId is null && named)
@@ -68,7 +70,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             people.Add(new IntakePersonData(IntakePersonKinds.Requester, null,
                 requesterNamed ? data.RequesterGivenName ?? string.Empty : linked.CallerPersonName ?? string.Empty,
                 data.RequesterFamilyName ?? string.Empty, null, null, data.RequesterAddress, data.RequesterPhone, data.RequesterEmail,
-                data.RequesterRelation, linked.CallerPersonId, linked.CallerPersonId is null ? null : linked.CallerPersonName));
+                data.RequesterRelation, linked.CallerPersonId, linked.CallerPersonId is null ? null : linked.CallerPersonName, Unnamed: !requesterNamed));
         people.AddRange(data.Contacts.Select(c => new IntakePersonData(IntakePersonKinds.Permitted, c.Id, c.GivenName ?? string.Empty,
             c.FamilyName ?? string.Empty, null, null, c.Address, c.Phone, c.Email, c.Relation)));
         // The same name twice on the form: PER-5 applies between them too.
@@ -78,7 +80,7 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
             people[i] = people[i] with { Earlier = people.Take(i).FirstOrDefault(p => NameOf(p) == name) };
         }
         var missingOn = data.MissingOn ?? (data.Details.LastSeenAt is { } seen ? McmTime.LocalDate(seen).ToDateTime(TimeOnly.MinValue) : null);
-        return new Form(data, linked.SubjectPersonId, missingOn is { } day ? DateOnly.FromDateTime(day) : null,
+        return new Form(data, linked.SubjectPersonId, birthYear, missingOn is { } day ? DateOnly.FromDateTime(day) : null,
             linked.SubjectPersonId is null && !named ? IntakeDecisions.NameNeeded
                 : requesterKnown && !requesterNamed && linked.CallerPersonId is null ? IntakeDecisions.RequesterNameNeeded : null,
             people);
@@ -232,10 +234,10 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
                         ON CONFLICT (inquiry_id) DO UPDATE SET subject_person_id = excluded.subject_person_id
                         """, new { inquiryId, subject }, ct));
                 else
-                    await FillInAsync(s, subject, SubjectOf(data), ct);
+                    await FillInAsync(s, subject, SubjectOf(data) with { BirthYear = form.BirthYear }, ct);
                 await s.Connection.ExecuteAsync(s.Command($"""
-                    INSERT INTO mcm.missing_person_profile (case_id, person_id, {DetailsSql.Columns})
-                    SELECT @caseId, @subject, {DetailsSql.Columns}
+                    INSERT INTO mcm.missing_person_profile (case_id, person_id, from_intake, {DetailsSql.Columns})
+                    SELECT @caseId, @subject, true, {DetailsSql.Columns}
                       FROM mcm.inquiry_intake_form f WHERE f.inquiry_id = @inquiryId AND {DetailsSql.AnyFilled("f")}
                     """, new { caseId, subject, inquiryId }, ct));
                 await AddVehicleAsync(s, subject, data, inquiryNumber, ct);
@@ -333,6 +335,8 @@ public sealed class IntakeDal(DbSessionFactory sessions) : IIntakeDal
                     .Select(c => new ContactMethodData(Guid.Empty, c.Item1, c.Item2!, "unknown", null, false, true)),
             ],
         };
+        if (chosen is null && person.Unnamed)
+            throw new ChangeRefusedException(IntakeDecisions.RequesterNameNeeded);
         Guid personId;
         if (chosen is { } existing)
         {

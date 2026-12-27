@@ -232,7 +232,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         await using var reader = await s.Connection.ExecuteReaderAsync(s.Command($"""
             SELECT m.id AS "Id", p.id AS "PersonId", {NameSql} AS "PersonName",
                    mcm.can_edit_case(@userId, @caseId) AS "CanEdit",
-                   m.id IS NULL AND prev.id IS NOT NULL AS "FromEarlierCase",
+                   coalesce({DetailsSql.TakesEarlier("m", "prev")}, false) AS "FromEarlierCase",
                    coalesce(m.xmin::text::bigint, 0) AS "Version",
                    -- A first profile on this case starts from the description in their latest profile on
                    -- another case the user may see; last seen and circumstances start empty.
@@ -286,7 +286,7 @@ public sealed class CaseParticipantDal(DbSessionFactory sessions) : ICasePartici
         {
             row = await s.Connection.QuerySingleOrDefaultAsync<IdVersionRow>(s.Command($"""
                 UPDATE mcm.missing_person_profile
-                   SET {DetailsSql.Assignments}
+                   SET {DetailsSql.Assignments}, from_intake = false
                  WHERE case_id = @CaseId AND person_id = @PersonId AND xmin::text::bigint = @Version
                 RETURNING id AS "Id", xmin::text::bigint AS "Version"
                 """, values, ct));

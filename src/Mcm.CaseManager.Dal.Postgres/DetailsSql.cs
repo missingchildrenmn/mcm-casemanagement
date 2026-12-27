@@ -62,10 +62,17 @@ internal static class DetailsSql
 
     public static string Select(string alias) => string.Join(", ", Fields.Select(f => $"{alias}.{f.Column} AS \"{f.Property}\""));
 
-    /// <summary>The profile's own values, or before it exists the description in an earlier one.</summary>
+    /// <summary>
+    /// The profile's own values. Until someone has saved it, what it lacks of the description comes
+    /// from an earlier one.
+    /// </summary>
     public static string SelectOrEarlier(string profile, string earlier) => string.Join(", ", Fields.Select(f => f.Describes
-        ? $"CASE WHEN {profile}.id IS NULL THEN {earlier}.{f.Column} ELSE {profile}.{f.Column} END AS \"{f.Property}\""
+        ? $"CASE WHEN {profile}.id IS NULL OR {profile}.from_intake THEN coalesce({profile}.{f.Column}, {earlier}.{f.Column}) ELSE {profile}.{f.Column} END AS \"{f.Property}\""
         : $"{profile}.{f.Column} AS \"{f.Property}\""));
+
+    /// <summary>True when an earlier profile's description fills something the profile lacks.</summary>
+    public static string TakesEarlier(string profile, string earlier) => $"(({profile}.id IS NULL AND {earlier}.id IS NOT NULL) OR ({profile}.from_intake AND ("
+        + string.Join(" OR ", Fields.Where(f => f.Describes).Select(f => $"({profile}.{f.Column} IS NULL AND {earlier}.{f.Column} IS NOT NULL)")) + ")))";
 
     /// <summary>True when anything is filled in.</summary>
     public static string AnyFilled(string alias) => "num_nonnulls(" + string.Join(", ", Fields.Select(f => $"{alias}.{f.Column}")) + ") > 0";

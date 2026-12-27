@@ -359,7 +359,8 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                            CASE WHEN EXISTS (SELECT 1 FROM mcm.contact_method cm JOIN emails ON emails.e = cm.match_value
                                               WHERE cm.person_id = p.id AND cm.kind = 'email'
                                                 AND (mcm.can_see_client_data(@userId, p.id) OR (cm.is_current AND cm.safety <> 'unsafe' AND cm.kind IN ('phone', 'email'))))
-                                THEN 'same email' END) AS reasons
+                                THEN 'same email' END,
+                           CASE WHEN @nameAlone AND c.name_score >= 0.9 THEN 'same name' END) AS reasons
                   FROM cand c
                   JOIN mcm.person p ON p.id = c.id
                  WHERE c.name_score >= @threshold
@@ -385,6 +386,7 @@ public sealed class PersonDal(DbSessionFactory sessions) : IPersonDal
                 birthDate = DateOnlyArg(candidate.BirthDate),
                 birthYear = candidate.BirthYear,
                 threshold = DuplicateNameThreshold,
+                nameAlone = candidate.NameAlone,
             }, ct));
         await s.CommitAsync(ct);
         return [.. rows.Select(r => new PersonDuplicateData(r.Id, r.GivenName, r.FamilyName, AsDate(r.BirthDate),

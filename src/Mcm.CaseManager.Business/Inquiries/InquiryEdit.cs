@@ -121,6 +121,9 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// <summary>MCM's intake form (INQ-13), filled in on this call or a later one.</summary>
     public partial IntakeFormEdit IntakeForm { get; private set; }
 
+    /// <summary>The form was started on this page, so saving doesn't start it again.</summary>
+    public partial bool FormStarted { get; private set; }
+
     public partial LinkedInquiryList Linked { get; private set; }
 
     public bool IsClosed => Status == InquiryValues.StatusClosed;
@@ -157,6 +160,23 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// </summary>
     public void CopyCallToForm()
     {
+        // From here on the page shows what was copied: a save mustn't put back what the user takes off again.
+        LoadProperty(FormStartedProperty, true);
+        CopyToForm();
+    }
+
+    /// <summary>The caller's phone belongs on the form only when the caller is who asks for assistance.</summary>
+    public bool CallerIsRequester => CallerCanGoOnForm && !string.IsNullOrWhiteSpace(CallerName)
+        && SplitRequester(CallerName) == (IntakeForm.RequesterGivenName ?? string.Empty, IntakeForm.RequesterFamilyName ?? string.Empty);
+
+    private static (string Given, string Family) SplitRequester(string name)
+    {
+        var (given, middle, family) = SplitName(name);
+        return (middle is null ? given ?? string.Empty : Limit($"{given} {middle}", 100), family ?? string.Empty);
+    }
+
+    private void CopyToForm()
+    {
         var form = IntakeForm;
         if (form.IsLocked)
             return;
@@ -164,14 +184,10 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
             (form.GivenName, form.MiddleName, form.FamilyName) = SplitName(AboutName);
         if (!CallerCanGoOnForm)
             return;
-        if (string.IsNullOrWhiteSpace(form.RequesterGivenName) && string.IsNullOrWhiteSpace(form.RequesterFamilyName)
-            && !string.IsNullOrWhiteSpace(CallerName))
-        {
-            var (given, middle, family) = SplitName(CallerName);
-            form.RequesterGivenName = middle is null ? given : Limit($"{given} {middle}", 100);
-            form.RequesterFamilyName = family;
-        }
-        if (string.IsNullOrWhiteSpace(form.RequesterPhone) && !string.IsNullOrWhiteSpace(CallerPhone))
+        var nobody = string.IsNullOrWhiteSpace(form.RequesterGivenName) && string.IsNullOrWhiteSpace(form.RequesterFamilyName);
+        if (nobody && !string.IsNullOrWhiteSpace(CallerName))
+            (form.RequesterGivenName, form.RequesterFamilyName) = SplitRequester(CallerName);
+        if ((nobody || CallerIsRequester) && string.IsNullOrWhiteSpace(form.RequesterPhone) && !string.IsNullOrWhiteSpace(CallerPhone))
             form.RequesterPhone = CallerPhone.Trim();
     }
 
@@ -451,15 +467,18 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     /// <summary>Made an intake by choosing the type, its form starts from the call too.</summary>
     private void StartForm()
     {
-        if (ReadProperty(TypeCodeProperty) == InquiryValues.TypeIntake && !ReadProperty(IntakeFormProperty).IsStored)
-            CopyCallToForm();
+        if (ReadProperty(TypeCodeProperty) == InquiryValues.TypeIntake && !ReadProperty(FormStartedProperty) && !ReadProperty(IntakeFormProperty).IsStored)
+            CopyToForm();
     }
 
     /// <summary>The lists show who an inquiry is about: with only the intake form's name, that one.</summary>
     private void NameFromForm()
     {
-        if (string.IsNullOrWhiteSpace(ReadProperty(AboutNameProperty)) && ReadProperty(IntakeFormProperty).FullName is { Length: > 0 } name)
-            LoadProperty(AboutNameProperty, name.Length > 200 ? name[..200] : name);
+        var form = ReadProperty(IntakeFormProperty);
+        var about = ReadProperty(AboutNameProperty)?.Trim();
+        // Corrected on the form, it is corrected here too, unless the inquiry says something else.
+        if ((string.IsNullOrEmpty(about) || about == Limit(form.StoredName, 200)) && form.FullName is { Length: > 0 } name)
+            LoadProperty(AboutNameProperty, Limit(name, 200));
     }
 
     private InquiryData ToData() => new(

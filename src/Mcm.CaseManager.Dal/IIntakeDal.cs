@@ -83,11 +83,12 @@ public static class IntakePersonKinds
 /// </summary>
 /// <param name="ContactId">The permitted contact's row; null for the other kinds.</param>
 /// <param name="CallerPersonId">For the requester: the person record the caller is linked to.</param>
+/// <param name="Unnamed">The form doesn't name them; the name is the linked caller's, so they are never a new person.</param>
 /// <param name="Earlier">Someone earlier on the form with the same name, who may be the same person.</param>
 public sealed record IntakePersonData(
     string Kind, Guid? ContactId, string GivenName, string FamilyName, DateTime? BirthDate, int? BirthYear,
     string? Address, string? Phone, string? Email, string? Relation,
-    Guid? CallerPersonId = null, string? CallerPersonName = null, IntakePersonData? Earlier = null)
+    Guid? CallerPersonId = null, string? CallerPersonName = null, IntakePersonData? Earlier = null, bool Unnamed = false)
 {
     /// <summary>What says who this is. A choice made for one key doesn't count once the form says something else.</summary>
     public string Key => string.Join('\n', Kind, ContactId, GivenName, FamilyName, BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
