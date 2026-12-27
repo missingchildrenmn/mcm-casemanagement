@@ -35,6 +35,14 @@ else
     <h1>@(m.IsNew ? "Record publicity" : m.Type?.Name ?? "Publicity")</h1>
     <p class="text-muted">Case <a href="cases/@m.CaseId">@m.CaseNumber</a></p>
 
+    @if (!string.IsNullOrEmpty(m.MediaRestrictions))
+    {
+        @* PER-9: the consent form allows media use unless restricted in writing. *@
+        <div class="alert alert-warning media-restrictions" role="note">
+            <strong>Restrictions on media use:</strong> <span style="white-space: pre-line">@m.MediaRestrictions</span>
+        </div>
+    }
+
     <form class="publicity-form" @onsubmit="SaveAsync">
         <fieldset disabled="@(!m.CanChange)">
             <div class="row g-3">
@@ -46,7 +54,7 @@ else
             {
                 @if (type.Service is not null)
                 {
-                    <p class="small text-muted">Needs a current signed consent form covering @type.Service.ToLowerInvariant() (CASE-28).</p>
+                    <p class="small text-muted">Needs a signed and validated consent form covering @type.Service.ToLowerInvariant() (CASE-28).</p>
                 }
                 else if (type.IsPublicInformation)
                 {

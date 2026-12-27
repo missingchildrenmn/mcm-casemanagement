@@ -18,11 +18,22 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                mcm.consent_is_current(k.id) AS "IsCurrent",
                mcm.subject_is_adult(k.case_id, k.subject_person_id) AS "SubjectIsAdult",
                (SELECT count(*) FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id)::int AS "FileCount",
-               k.verified_at AS "VerifiedAt", k.withdrawn_at AS "WithdrawnAt"
+               CASE WHEN {CheckCountsSql} THEN k.verified_at END AS "VerifiedAt", k.withdrawn_at AS "WithdrawnAt",
+               k.validation_method AS "ValidationMethod", k.media_restrictions AS "MediaRestrictions"
           FROM mcm.consent k
           JOIN mcm.person sp ON sp.id = k.subject_person_id
           JOIN mcm.person sb ON sb.id = k.signed_by_person_id
         """;
+
+    /// <summary>The signing date, the way the signature was validated and the notary block are as they were when checked (CASE-32).</summary>
+    private const string SameValidationSql = """
+        (signed_on, validation_method, notarized_on, notary_state, notary_county, notary_name, notary_title, notary_commission_expires)
+            IS NOT DISTINCT FROM (@SignedOn::date, @ValidationMethod::text, @NotarizedOn::date, @NotaryState::text, @NotaryCounty::text,
+                                  @NotaryName::text, @NotaryTitle::text, @NotaryCommissionExpires::date)
+        """;
+
+    /// <summary>The check counts: one made while the person counted as a minor doesn't once they are an adult (CASE-20).</summary>
+    private const string CheckCountsSql = "(k.verified_as_adult OR NOT mcm.subject_is_adult(k.case_id, k.subject_person_id))";
 
     public async Task<CaseConsentsData?> ListAsync(Guid caseId, CancellationToken ct = default)
     {
@@ -60,13 +71,17 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                    k.authority AS "Authority", k.authority_note AS "AuthorityNote", k.signed_on AS "SignedOn", k.notes AS "Notes",
                    coalesce((SELECT array_agg(x.service_id) FROM mcm.consent_covered_service x WHERE x.consent_id = k.id), '{"{}"}') AS "ServiceIds",
                    r.display_name AS "RecordedBy", k.created_at AS "RecordedAt",
-                   v.display_name AS "VerifiedBy", k.verified_at AS "VerifiedAt",
+                   CASE WHEN {CheckCountsSql} THEN v.display_name END AS "VerifiedBy",
+                   CASE WHEN {CheckCountsSql} THEN k.verified_at END AS "VerifiedAt",
                    k.withdrawn_at AS "WithdrawnAt", w.display_name AS "WithdrawnBy", k.withdrawal_note AS "WithdrawalNote",
                    mcm.consent_is_current(k.id) AS "IsCurrent",
                    mcm.subject_is_adult(k.case_id, k.subject_person_id) AS "SubjectIsAdult",
                    (SELECT count(*) FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id)::int AS "FileCount",
                    k.withdrawn_at IS NULL AND mcm.can_edit_case(@userId, k.case_id) AS "CanEdit",
-                   k.xmin::text::bigint AS "Version"
+                   k.xmin::text::bigint AS "Version",
+                   k.validation_method AS "ValidationMethod", k.notarized_on AS "NotarizedOn", k.notary_state AS "NotaryState",
+                   k.notary_county AS "NotaryCounty", k.notary_name AS "NotaryName", k.notary_title AS "NotaryTitle",
+                   k.notary_commission_expires AS "NotaryCommissionExpires", k.media_restrictions AS "MediaRestrictions"
               FROM mcm.consent k
               JOIN mcm.case_file c ON c.id = k.case_id
               JOIN mcm.person sp ON sp.id = k.subject_person_id
@@ -91,7 +106,13 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         return new ConsentData(row.Id, row.CaseId, row.CaseNumber, row.SubjectPersonId, row.SubjectName, row.SignedByPersonId,
             row.SignedByName, row.Authority, row.AuthorityNote, DateOnly.FromDateTime(row.SignedOn), row.Notes, row.ServiceIds,
             row.RecordedBy, InquiryDal.Utc(row.RecordedAt).UtcDateTime, row.VerifiedBy, Utc(row.VerifiedAt), Utc(row.WithdrawnAt),
-            row.WithdrawnBy, row.WithdrawalNote, row.IsCurrent, row.SubjectIsAdult, row.FileCount, row.CanEdit, row.Version, choices);
+            row.WithdrawnBy, row.WithdrawalNote, row.IsCurrent, row.SubjectIsAdult, row.FileCount, row.CanEdit, row.Version, choices,
+            row.ValidationMethod,
+            row.NotarizedOn is { } notarized
+                ? new ConsentNotary(DateOnly.FromDateTime(notarized), row.NotaryState ?? string.Empty, row.NotaryCounty, row.NotaryName,
+                    row.NotaryTitle, row.NotaryCommissionExpires is { } expires ? DateOnly.FromDateTime(expires) : null)
+                : null,
+            row.MediaRestrictions);
     }
 
     public async Task<ConsentChoicesData?> GetChoicesAsync(Guid caseId, CancellationToken ct = default)
@@ -111,8 +132,12 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureCanEditAsync(s, clean.CaseId, ct);
         await CheckPeopleAsync(s, clean, ct);
         var row = await s.Connection.QuerySingleAsync<IdVersionRow>(s.Command("""
-            INSERT INTO mcm.consent (case_id, subject_person_id, signed_by_person_id, authority, authority_note, signed_on, notes, recorded_by)
-            VALUES (@CaseId, @SubjectPersonId, @SignedByPersonId, @Authority, @AuthorityNote, @SignedOn::date, @Notes, @userId)
+            INSERT INTO mcm.consent (case_id, subject_person_id, signed_by_person_id, authority, authority_note, signed_on, notes, recorded_by,
+                                     validation_method, notarized_on, notary_state, notary_county, notary_name, notary_title,
+                                     notary_commission_expires, media_restrictions)
+            VALUES (@CaseId, @SubjectPersonId, @SignedByPersonId, @Authority, @AuthorityNote, @SignedOn::date, @Notes, @userId,
+                    @ValidationMethod, @NotarizedOn::date, @NotaryState, @NotaryCounty, @NotaryName, @NotaryTitle,
+                    @NotaryCommissionExpires::date, @MediaRestrictions)
             RETURNING id AS "Id", xmin::text::bigint AS "Version"
             """, Args(clean, s.UserId), ct));
         await SetServicesAsync(s, row.Id, clean.ServiceIds, ct);
@@ -128,20 +153,27 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureNotWithdrawnAsync(s, clean.CaseId, clean.Id, ct);
         await CheckPeopleAsync(s, clean, ct);
         var before = await ConsentChecks.CoveredServicesAsync(s, clean.CaseId, ct);
-        // Who it is for, who signed it and under what authority are what the check looked at.
-        var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command("""
+        // Who it is for, who signed it and when, under what authority, and how the signature was
+        // validated are what the check looked at.
+        var version = await s.Connection.QuerySingleOrDefaultAsync<long?>(s.Command($"""
             UPDATE mcm.consent
                SET verified_by = CASE WHEN subject_person_id = @SubjectPersonId AND signed_by_person_id = @SignedByPersonId
                                            AND authority = @Authority AND authority_note IS NOT DISTINCT FROM @AuthorityNote
+                                           AND {SameValidationSql}
                                       THEN verified_by END,
                    verified_at = CASE WHEN subject_person_id = @SubjectPersonId AND signed_by_person_id = @SignedByPersonId
                                            AND authority = @Authority AND authority_note IS NOT DISTINCT FROM @AuthorityNote
+                                           AND {SameValidationSql}
                                       THEN verified_at END,
                    verified_as_adult = CASE WHEN subject_person_id = @SubjectPersonId AND signed_by_person_id = @SignedByPersonId
                                                  AND authority = @Authority AND authority_note IS NOT DISTINCT FROM @AuthorityNote
+                                                 AND {SameValidationSql}
                                             THEN verified_as_adult ELSE false END,
                    subject_person_id = @SubjectPersonId, signed_by_person_id = @SignedByPersonId, authority = @Authority,
-                   authority_note = @AuthorityNote, signed_on = @SignedOn::date, notes = @Notes
+                   authority_note = @AuthorityNote, signed_on = @SignedOn::date, notes = @Notes,
+                   validation_method = @ValidationMethod, notarized_on = @NotarizedOn::date, notary_state = @NotaryState,
+                   notary_county = @NotaryCounty, notary_name = @NotaryName, notary_title = @NotaryTitle,
+                   notary_commission_expires = @NotaryCommissionExpires::date, media_restrictions = @MediaRestrictions
              WHERE id = @Id AND case_id = @CaseId AND xmin::text::bigint = @Version
             RETURNING xmin::text::bigint
             """, Args(clean, s.UserId), ct));
@@ -161,6 +193,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureNotWithdrawnAsync(s, caseId, consentId, ct);
         var state = await s.Connection.QuerySingleAsync<VerifyRow>(s.Command("""
             SELECT mcm.subject_is_adult(k.case_id, k.subject_person_id) AS "IsAdult", k.authority AS "Authority",
+                   k.validation_method IS NOT NULL AS "HasValidation",
                    EXISTS (SELECT 1 FROM mcm.document_link l WHERE l.team_kind = 'consent' AND l.team_record_id = k.id) AS "HasFiles",
                    k.verified_at IS NOT NULL
                    AND (k.verified_as_adult OR NOT mcm.subject_is_adult(k.case_id, k.subject_person_id)) AS "Verified",
@@ -168,6 +201,9 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
                             WHERE cp.case_id = k.case_id AND cp.person_id = k.subject_person_id AND cp.role = 'subject') AS "IsSubject"
               FROM mcm.consent k WHERE k.id = @consentId
             """, new { consentId }, ct));
+        // Before "already checked": a check from before signatures were validated doesn't count.
+        if (!state.HasValidation)
+            throw new ChangeRefusedException("Record how the signature was validated first: by a notary, or a selfie with the signer's government ID (CASE-32).");
         if (state.Verified)
             throw new ChangeRefusedException("This form has already been checked.");
         if (!state.IsSubject)
@@ -189,6 +225,16 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         await EnsureCanEditAsync(s, caseId, ct);
         await EnsureNotWithdrawnAsync(s, caseId, consentId, ct);
         var before = await ConsentChecks.CoveredServicesAsync(s, caseId, ct);
+        // Work done under this form may outlast its counting (for example, it was recorded before
+        // signatures had to be validated): what is still running under it is taken down too.
+        before.UnionWith(await s.Connection.QueryAsync<Guid>(s.Command("""
+            SELECT x.service_id FROM mcm.consent_covered_service x
+             WHERE x.consent_id = @consentId
+               AND (EXISTS (SELECT 1 FROM mcm.publicity p JOIN mcm.publicity_type pt ON pt.id = p.type_id
+                             WHERE p.case_id = @caseId AND p.ended_on IS NULL AND pt.consent_service_id = x.service_id)
+                    OR EXISTS (SELECT 1 FROM mcm.activity a JOIN mcm.activity_type at ON at.id = a.type_id
+                                WHERE a.case_id = @caseId AND at.consent_service_id = x.service_id))
+            """, new { consentId, caseId }, ct)));
         await s.Connection.ExecuteAsync(s.Command("""
             UPDATE mcm.consent SET withdrawn_at = now(), withdrawn_by = @userId, withdrawal_note = @why WHERE id = @consentId
             """, new { consentId, why, userId = s.UserId }, ct));
@@ -235,7 +281,34 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             throw new ChangeRefusedException("Choose the services the form covers (CASE-27).");
         if (consent.SubjectPersonId == consent.SignedByPersonId)
             throw new ChangeRefusedException("The form is signed by someone with authority for the person, not by the person themselves.");
-        return consent with { AuthorityNote = note, Notes = Trim(consent.Notes), ServiceIds = [.. consent.ServiceIds.Distinct()] };
+        return consent with
+        {
+            AuthorityNote = note,
+            Notes = Trim(consent.Notes),
+            ServiceIds = [.. consent.ServiceIds.Distinct()],
+            ValidationMethod = Trim(consent.ValidationMethod),
+            Notary = CheckNotary(consent),
+            MediaRestrictions = Trim(consent.MediaRestrictions),
+        };
+    }
+
+    /// <summary>The notary block, for a notarized form only (CASE-32).</summary>
+    private static ConsentNotary? CheckNotary(ConsentUpdate consent)
+    {
+        var method = Trim(consent.ValidationMethod);
+        if (method is not null && !ConsentValidations.All.Contains(method))
+            throw new ChangeRefusedException("Choose how the signature was validated.");
+        if (method != ConsentValidations.Notary)
+            return null;
+        if (consent.Notary is not { } notary || Trim(notary.State) is not { } state)
+            throw new ChangeRefusedException("Give the date and state from the notary's block (CASE-32).");
+        if (notary.NotarizedOn > McmTime.LocalDate(DateTimeOffset.UtcNow))
+            throw new ChangeRefusedException("The date notarized can't be in the future.");
+        if (notary.NotarizedOn < consent.SignedOn)
+            throw new ChangeRefusedException("The date notarized can't be before the date signed.");
+        if (notary.CommissionExpires < notary.NotarizedOn)
+            throw new ChangeRefusedException("The notary's commission had expired when the form was notarized, so it doesn't validate the signature.");
+        return notary with { State = state, County = Trim(notary.County), Name = Trim(notary.Name), Title = Trim(notary.Title) };
     }
 
     /// <summary>The form is for a subject of the case and signed by someone else on the case; an adult needs a legal authority (CASE-20).</summary>
@@ -309,6 +382,14 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
             SignedOn = c.SignedOn.ToDateTime(TimeOnly.MinValue),
             c.Notes,
             c.Version,
+            c.ValidationMethod,
+            NotarizedOn = c.Notary?.NotarizedOn.ToDateTime(TimeOnly.MinValue),
+            NotaryState = c.Notary?.State,
+            NotaryCounty = c.Notary?.County,
+            NotaryName = c.Notary?.Name,
+            NotaryTitle = c.Notary?.Title,
+            NotaryCommissionExpires = c.Notary?.CommissionExpires?.ToDateTime(TimeOnly.MinValue),
+            c.MediaRestrictions,
         });
         args.Add("userId", userId);
         return args;
@@ -337,9 +418,11 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         public int FileCount { get; set; }
         public DateTime? VerifiedAt { get; set; }
         public DateTime? WithdrawnAt { get; set; }
+        public string? ValidationMethod { get; set; }
+        public string? MediaRestrictions { get; set; }
 
         public ConsentSummaryData ToData() => new(Id, SubjectName, SignedByName, Authority, DateOnly.FromDateTime(SignedOn), Services,
-            IsCurrent, SubjectIsAdult, FileCount, Utc(VerifiedAt), Utc(WithdrawnAt));
+            IsCurrent, SubjectIsAdult, FileCount, Utc(VerifiedAt), Utc(WithdrawnAt), ValidationMethod, MediaRestrictions);
     }
 
     private sealed class DetailRow
@@ -368,6 +451,14 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         public int FileCount { get; set; }
         public bool CanEdit { get; set; }
         public long Version { get; set; }
+        public string? ValidationMethod { get; set; }
+        public DateTime? NotarizedOn { get; set; }
+        public string? NotaryState { get; set; }
+        public string? NotaryCounty { get; set; }
+        public string? NotaryName { get; set; }
+        public string? NotaryTitle { get; set; }
+        public DateTime? NotaryCommissionExpires { get; set; }
+        public string? MediaRestrictions { get; set; }
     }
 
     private sealed class PersonRow
@@ -391,6 +482,7 @@ public sealed class ConsentDal(DbSessionFactory sessions) : IConsentDal
         public bool IsAdult { get; set; }
         public string Authority { get; set; } = string.Empty;
         public bool HasFiles { get; set; }
+        public bool HasValidation { get; set; }
         public bool Verified { get; set; }
         public bool IsSubject { get; set; }
     }

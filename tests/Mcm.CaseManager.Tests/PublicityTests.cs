@@ -66,7 +66,9 @@ public sealed class PublicityTests
         form.SignedOn = new DateTime(2026, 3, 2);
         foreach (var name in services)
             form.SetCovers(ids[name], true);
+        form.ValidationMethod = ConsentValidations.SelfieWithId;
         form = await form.SaveAsync();
+        await host.GetDataPortal<VerifyConsentCommand>().PortalExecuteAsync(caseId, form.Id);
         return (caseId, form.Id);
     }
 
@@ -178,6 +180,26 @@ public sealed class PublicityTests
         Assert.IsEmpty(await TakeDownTasksAsync(caseId), "Ending it by hand completes its take-down task.");
         p.EndedOn = null;
         await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await p.SaveAsync());
+    }
+
+    [TestMethod]
+    public async Task WithdrawingAFormThatStoppedCountingStillTakesDownWhatRuns()
+    {
+        var editor = await TestData.CreateUserAsync("case_worker");
+        var (caseId, formId) = await CaseWithConsentAsync(editor, "Flyers and posters");
+        var types = await IdsAsync("publicity_type");
+        await using var host = HostFor(await SignInAsync(editor));
+        var flyer = await RecordAsync(host, caseId, types["Poster or flyer"]);
+
+        // As a form recorded before signatures had to be validated (CASE-32).
+        await using (var s = await TestDatabase.SessionsFor(null).BeginAsync())
+        {
+            await s.Connection.ExecuteAsync(s.Command("UPDATE mcm.consent SET validation_method = NULL WHERE id = @formId", new { formId }));
+            await s.CommitAsync();
+        }
+        Assert.IsEmpty(await TakeDownTasksAsync(caseId));
+        await host.GetDataPortal<WithdrawConsentCommand>().PortalExecuteAsync(caseId, formId, "Synthetic letter of 3/9.");
+        Assert.AreEqual(flyer.Id, (await TakeDownTasksAsync(caseId)).Single().PublicityId);
     }
 
     [TestMethod]

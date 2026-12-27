@@ -6,9 +6,9 @@ namespace Mcm.CaseManager.SyntheticData;
 /// <summary>
 /// Synthetic tags on cases (CASE-15), so the tag picker's most-used order and the tag history
 /// have something to show, an approved closure request for each closed case (CASE-7), and a
-/// signed consent form on every other open case (PER-9): a parent's for a minor, which counts at
-/// once, and a conservator's for an adult, which waits for its documents (CASE-20); a flyer where
-/// the form counts, and shared public information on some other open cases (CASE-19, CASE-29).
+/// signed consent form on every other open case (PER-9): a parent's for a minor, which counts
+/// once its signature is validated and checked (CASE-32), and a conservator's for an adult,
+/// which waits for its documents (CASE-20); a flyer where the form counts, and shared public information on some other open cases (CASE-19, CASE-29).
 /// </summary>
 internal static class SyntheticCaseTags
 {
@@ -40,12 +40,28 @@ internal static class SyntheticCaseTags
                          g AS (SELECT cp.person_id FROM mcm.case_participant cp
                                 WHERE cp.case_id = @caseId AND cp.role <> 'subject'
                                   AND cp.person_id NOT IN (SELECT person_id FROM s) ORDER BY cp.id LIMIT 1),
-                         k AS (INSERT INTO mcm.consent (case_id, subject_person_id, signed_by_person_id, authority, signed_on, notes)
+                         k AS (INSERT INTO mcm.consent (case_id, subject_person_id, signed_by_person_id, authority, signed_on, notes,
+                                                       validation_method, notarized_on, notary_state, notary_county, notary_commission_expires,
+                                                       verified_by, verified_at)
                                SELECT @caseId, s.person_id, g.person_id,
                                       CASE WHEN mcm.subject_is_adult(@caseId, s.person_id) THEN 'conservatorship' ELSE 'parent' END,
                                       (SELECT (opened_at AT TIME ZONE 'America/Chicago')::date FROM mcm.case_file WHERE id = @caseId),
-                                      'Synthetic consent form.'
-                                 FROM s, g
+                                      'Synthetic consent form.',
+                                      -- A minor's is notarized and checked (CASE-32); an adult's still waits for its check.
+                                      x.method,
+                                      CASE WHEN x.method = 'notary' THEN x.opened END,
+                                      CASE WHEN x.method = 'notary' THEN 'Minnesota' END,
+                                      CASE WHEN x.method = 'notary' THEN 'Sample County' END,
+                                      CASE WHEN x.method = 'notary' THEN x.opened + 700 END,
+                                      CASE WHEN x.checked THEN x.checker END,
+                                      CASE WHEN x.checked THEN now() END
+                                 FROM s, g,
+                                      LATERAL (SELECT y.*, y.checker IS NOT NULL AND y.method = 'notary' AS checked
+                                                 FROM (SELECT CASE WHEN mcm.subject_is_adult(@caseId, s.person_id) THEN 'selfie_id' ELSE 'notary' END AS method,
+                                                              (c.opened_at AT TIME ZONE 'America/Chicago')::date AS opened,
+                                                              (SELECT a.user_id FROM mcm.case_assignment a WHERE a.case_id = c.id
+                                                                ORDER BY a.is_lead DESC, a.id LIMIT 1) AS checker
+                                                         FROM mcm.case_file c WHERE c.id = @caseId) y) x
                                 WHERE NOT EXISTS (SELECT 1 FROM mcm.consent WHERE case_id = @caseId)
                                RETURNING id)
                     INSERT INTO mcm.consent_covered_service (consent_id, service_id)

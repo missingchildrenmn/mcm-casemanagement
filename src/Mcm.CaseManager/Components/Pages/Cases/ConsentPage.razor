@@ -13,7 +13,8 @@
 @inject IJSRuntime JS
 
 @* PER-9: a signed consent form. CASE-20: for an adult, the signer's legal authority, with the
-   documents behind it attached and checked. CASE-27, CASE-28: the services it covers. *@
+   documents behind it attached and checked. CASE-27, CASE-28: the services it covers.
+   CASE-32: the signature validated by a notary or a selfie with government ID. *@
 
 <PageTitle>Consent form · MCM Case Manager</PageTitle>
 
@@ -104,6 +105,34 @@ else
                 <FieldMessages Property="vm.GetPropertyInfo(() => m.ServiceIds)" />
             </fieldset>
 
+            <fieldset class="mb-3 consent-validation">
+                <legend class="form-label fs-6">Signature</legend>
+                <ChoiceField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.ValidationMethod)" EmptyText="Not validated yet"
+                             Items="ConsentRules.Validations" />
+                @if (m.IsNotarized)
+                {
+                    <div class="row g-3">
+                        <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotarizedOn)" />
+                        <DateField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotaryCommissionExpires)" />
+                    </div>
+                    <p class="small text-muted">Leave the commission date empty only if the notary's commission doesn't expire.</p>
+                    <div class="row g-3">
+                        <TextField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotaryState)" />
+                        <TextField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotaryCounty)" />
+                    </div>
+                    <div class="row g-3">
+                        <TextField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotaryName)" Hint="As printed or on the seal." />
+                        <TextField Class="col-sm-6 col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.NotaryTitle)" />
+                    </div>
+                }
+                else if (m.ValidationMethod == ConsentValidations.SelfieWithId)
+                {
+                    <p class="small text-muted selfie-note">Look at the selfie and compare the face and name with the ID and the form. Don't attach the selfie or write down the ID number: everyone on the case can open the files here.</p>
+                }
+            </fieldset>
+
+            <TextField Property="vm.GetPropertyInfo(() => m.MediaRestrictions)" Rows="2"
+                       Hint="The form allows media use of the person's name, image and story unless restricted in writing. Shown wherever publicity is recorded." />
             <TextField Property="vm.GetPropertyInfo(() => m.Notes)" Rows="2" />
         </fieldset>
 
@@ -149,14 +178,19 @@ else
             <h2 class="h5">Checked</h2>
             @if (m.VerifiedAt is { } verified)
             {
-                <p>Checked by @(m.VerifiedBy ?? "—") @AccessText.When(verified).</p>
+                <p>Checked by @(m.VerifiedBy ?? "—") @AccessText.When(verified).
+                    @if (m.CanChange)
+                    {
+                        <span class="small text-muted">Changing who signed, the date, the authority or the notary details clears this check: the form stops counting until it is checked again.</span>
+                    }
+                </p>
             }
             else
             {
-                <p class="text-muted">Not checked yet.@(m.SubjectIsAdult ? " For an adult, the form counts only once the legal documents are attached and checked." : "")</p>
+                <p class="text-muted">Not checked yet. The form counts only once its signature is validated and someone at MCM has checked it.@(m.SubjectIsAdult ? " For an adult, the legal documents must be attached too." : "")</p>
                 @if (m.CanChange)
                 {
-                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || m.IsDirty)" @onclick="VerifyAsync">I've checked the form and its documents</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(busy || m.IsDirty)" @onclick="VerifyAsync">I've checked the form, its signature and documents</button>
                     @if (m.IsDirty)
                     {
                         <span class="text-muted small ms-2 save-first">Save your changes first.</span>
@@ -177,7 +211,7 @@ else
                 else
                 {
                     <div class="alert alert-warning">
-                        <p class="mb-2">The form stops counting at once (CASE-28).</p>
+                        <p class="mb-2">The form stops counting at once (CASE-28). The agreement asks for this in writing: attach the letter or message above first, since files can't be added afterwards.</p>
                         <label class="form-label" for="withdraw-note">How and when it was withdrawn</label>
                         <textarea id="withdraw-note" class="form-control mb-2 @required.Css("withdraw-note")" rows="2"
                                   aria-invalid="@required.AriaInvalid("withdraw-note")" aria-describedby="@required.DescribedBy("withdraw-note")"

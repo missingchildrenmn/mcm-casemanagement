@@ -130,6 +130,9 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
     public partial string? Notes { get; set; }
 
     public partial PublicityTypeList Types { get; private set; }
+
+    /// <summary>Limits on media use from the case's consent forms (PER-9), if any.</summary>
+    public partial string? MediaRestrictions { get; private set; }
     public partial string? ApprovedBy { get; private set; }
     public partial DateTime? ApprovedAt { get; private set; }
     public partial string? RecordedBy { get; private set; }
@@ -193,6 +196,7 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         LoadProperty(CaseIdProperty, caseId);
         LoadProperty(CaseNumberProperty, choices.CaseNumber);
         LoadProperty(TypesProperty, await typesPortal.FetchChildAsync(choices.Types));
+        LoadProperty(MediaRestrictionsProperty, choices.MediaRestrictions);
         LoadProperty(TypeIdProperty, null);
         LoadProperty(WhereRanProperty, null);
         LoadProperty(StartedOnProperty, null);
@@ -220,6 +224,7 @@ public partial class PublicityEdit : BusinessBase<PublicityEdit>
         LoadProperty(CaseIdProperty, data.CaseId);
         LoadProperty(CaseNumberProperty, data.CaseNumber);
         LoadProperty(TypesProperty, await typesPortal.FetchChildAsync(data.Choices.Types));
+        LoadProperty(MediaRestrictionsProperty, data.Choices.MediaRestrictions);
         LoadProperty(TypeIdProperty, data.TypeId.ToString());
         LoadProperty(WhereRanProperty, data.WhereRan);
         LoadProperty(StartedOnProperty, data.StartedOn.ToDateTime(TimeOnly.MinValue));

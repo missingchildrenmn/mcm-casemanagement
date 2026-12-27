@@ -55,11 +55,12 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
              WHERE p.id = @publicityId AND mcm.can_see_case(@userId, p.case_id)
             """, new { publicityId, userId = s.UserId }, ct));
         var types = row is null ? null : await TypesAsync(s, row.TypeId, ct);
+        var restrictions = row is null ? null : await RestrictionsAsync(s, row.CaseId, ct);
         await s.CommitAsync(ct);
         return row is null ? null : new PublicityData(row.Id, row.CaseId, row.CaseNumber, row.TypeId, row.WhereRan,
             DateOnly.FromDateTime(row.StartedOn), row.EndedOn is { } end ? DateOnly.FromDateTime(end) : null, row.ApprovedBy,
             Utc(row.ApprovedAt), row.Source, row.Notes, row.RecordedBy, DateTime.SpecifyKind(row.RecordedAt, DateTimeKind.Utc),
-            row.FileCount, row.CanEdit, row.CanApprove, row.Version, new PublicityChoicesData(row.CaseNumber, types!));
+            row.FileCount, row.CanEdit, row.CanApprove, row.Version, new PublicityChoicesData(row.CaseNumber, types!, restrictions));
     }
 
     public async Task<PublicityChoicesData?> GetChoicesAsync(Guid caseId, CancellationToken ct = default)
@@ -67,7 +68,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         await using var s = await sessions.BeginAsync(ct);
         var number = await s.Connection.QuerySingleOrDefaultAsync<string>(s.Command(
             "SELECT number FROM mcm.case_file WHERE id = @caseId AND mcm.can_edit_case(@userId, id)", new { caseId, userId = s.UserId }, ct));
-        var choices = number is null ? null : new PublicityChoicesData(number, await TypesAsync(s, null, ct));
+        var choices = number is null ? null : new PublicityChoicesData(number, await TypesAsync(s, null, ct), await RestrictionsAsync(s, caseId, ct));
         await s.CommitAsync(ct);
         return choices;
     }
@@ -183,7 +184,7 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
     }
 
     private static string NoConsent(string service)
-        => $"No signed consent form covering {service.ToLowerInvariant()} is on file for this case (CASE-28).";
+        => $"No signed and validated consent form covering {service.ToLowerInvariant()} is on file for this case (CASE-28).";
 
     /// <summary>
     /// The type is one still offered (or the record's own), shared public information gives its
@@ -207,6 +208,18 @@ public sealed class PublicityDal(DbSessionFactory sessions) : IPublicityDal
         if (storedType != p.TypeId && type.ServiceId is { } service && !await ConsentChecks.CoveredAsync(s, p.CaseId, service, ct))
             throw new ChangeRefusedException(NoConsent(type.Service!));
     }
+
+    private static async Task<string?> RestrictionsAsync(DbSession s, Guid caseId, CancellationToken ct)
+        => await s.Connection.ExecuteScalarAsync<string?>(s.Command("""
+            SELECT string_agg(
+                       -- With several subjects, whose restriction it is.
+                       CASE WHEN (SELECT count(DISTINCT cp.person_id) FROM mcm.case_participant cp
+                                   WHERE cp.case_id = @caseId AND cp.role = 'subject') > 1
+                            THEN concat_ws(' ', nullif(p.given_name, ''), nullif(p.family_name, '')) || ': ' ELSE '' END
+                       || k.media_restrictions, E'\n' ORDER BY k.signed_on, k.id)
+              FROM mcm.consent k JOIN mcm.person p ON p.id = k.subject_person_id
+             WHERE k.case_id = @caseId AND k.withdrawn_at IS NULL AND k.media_restrictions IS NOT NULL
+            """, new { caseId }, ct));
 
     private static async Task<IReadOnlyList<PublicityTypeChoice>> TypesAsync(DbSession s, Guid? keep, CancellationToken ct)
         => [.. await s.Connection.QueryAsync<PublicityTypeChoice>(s.Command("""
