@@ -57,11 +57,14 @@ public static class ParticipantRoles
     public const string ParentGuardian = "parent_guardian";
     public const string Relative = "relative";
     public const string Friend = "friend";
+
+    /// <summary>Someone the family lets MCM talk to about the case, from the intake form.</summary>
+    public const string PermittedContact = "permitted_contact";
     public const string LawEnforcement = "law_enforcement";
     public const string Other = "other";
 
     public static readonly IReadOnlyList<string> All =
-        [Subject, ReportingParty, ParentGuardian, Relative, Friend, LawEnforcement, Other];
+        [Subject, ReportingParty, ParentGuardian, Relative, Friend, PermittedContact, LawEnforcement, Other];
 
     public static string DisplayName(string role) => role switch
     {
@@ -70,6 +73,7 @@ public static class ParticipantRoles
         ParentGuardian => "Parent or guardian",
         Relative => "Relative",
         Friend => "Friend",
+        PermittedContact => "Permitted contact",
         LawEnforcement => "Law-enforcement contact",
         Other => "Other",
         _ => role,
@@ -120,14 +124,9 @@ public sealed record ExternalReferenceUpdate(
     Guid Id, Guid CaseId, string Kind, string? Agency, string ReferenceNumber, string? Notes, long Version);
 
 public sealed record MissingPersonProfileData(
-    Guid? Id, Guid PersonId, string PersonName, string? Height, string? Weight, string? Build, string? Hair, string? Eyes,
-    string? DistinguishingFeatures, string? RiskNotes, DateTimeOffset? LastSeenAt, string? LastSeenLocation,
-    string? Circumstances, bool CanEdit, bool FromEarlierCase, long Version);
+    Guid? Id, Guid PersonId, string PersonName, MissingPersonDetails Details, bool CanEdit, bool FromEarlierCase, long Version);
 
-public sealed record MissingPersonProfileUpdate(
-    Guid CaseId, Guid PersonId, string? Height, string? Weight, string? Build, string? Hair, string? Eyes,
-    string? DistinguishingFeatures, string? RiskNotes, DateTimeOffset? LastSeenAt, string? LastSeenLocation,
-    string? Circumstances, long? Version);
+public sealed record MissingPersonProfileUpdate(Guid CaseId, Guid PersonId, MissingPersonDetails Details, long? Version);
 
 /// <summary>A case a person takes part in, as their page lists it.</summary>
 public sealed record PersonCaseData(Guid CaseId, string Number, string Status, string Role, string? LeadName);

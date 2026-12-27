@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Csla;
 using Csla.Rules;
 using Csla.Rules.CommonRules;
+using Mcm.CaseManager.Business.Inquiries;
 using Mcm.CaseManager.Business.Security;
 using Mcm.CaseManager.Dal;
 
@@ -446,8 +447,41 @@ public partial class ExternalReferenceEdit : BusinessBase<ExternalReferenceEdit>
     {
         base.AddBusinessRules();
         BusinessRules.AddRule(new Required(KindProperty) { MessageText = "Choose the kind of reference." });
-        BusinessRules.AddRule(new Required(ReferenceNumberProperty) { MessageText = "Give the reference number." });
+        BusinessRules.AddRule(new NumberOrAgency(ReferenceNumberProperty, KindProperty, AgencyProperty));
+        BusinessRules.AddRule(new Dependency(KindProperty, ReferenceNumberProperty));
+        BusinessRules.AddRule(new Dependency(AgencyProperty, ReferenceNumberProperty));
         BusinessRules.AddRule(new TrimmedMaxLength(ReferenceNumberProperty, 100));
+    }
+
+    /// <summary>
+    /// A reference is a number; only a law-enforcement one may name the agency alone, while nobody
+    /// has its case number yet.
+    /// </summary>
+    private sealed class NumberOrAgency : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _kind;
+        private readonly Csla.Core.IPropertyInfo _agency;
+
+        public NumberOrAgency(Csla.Core.IPropertyInfo number, Csla.Core.IPropertyInfo kind, Csla.Core.IPropertyInfo agency)
+            : base(number)
+        {
+            _kind = kind;
+            _agency = agency;
+            InputProperties.Add(number);
+            InputProperties.Add(kind);
+            InputProperties.Add(agency);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (!string.IsNullOrWhiteSpace(context.InputPropertyValues[PrimaryProperty!] as string))
+                return;
+            var police = context.InputPropertyValues[_kind] as string == ExternalReferenceKinds.LawEnforcement;
+            if (!police)
+                context.AddErrorResult("Give the reference number.");
+            else if (string.IsNullOrWhiteSpace(context.InputPropertyValues[_agency] as string))
+                context.AddErrorResult("Give the reference number, or at least the agency.");
+        }
     }
 
     /// <summary>The length the data layer stores: without spaces around it.</summary>
@@ -559,35 +593,8 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
     public partial string PersonName { get; private set; }
     public partial Guid? ProfileId { get; private set; }
 
-    [Display(Name = "Height")]
-    public partial string? Height { get; set; }
-
-    [Display(Name = "Weight")]
-    public partial string? Weight { get; set; }
-
-    [Display(Name = "Build")]
-    public partial string? Build { get; set; }
-
-    [Display(Name = "Hair")]
-    public partial string? Hair { get; set; }
-
-    [Display(Name = "Eyes")]
-    public partial string? Eyes { get; set; }
-
-    [Display(Name = "Distinguishing features")]
-    public partial string? DistinguishingFeatures { get; set; }
-
-    [Display(Name = "Medical and risk notes")]
-    public partial string? RiskNotes { get; set; }
-
-    [Display(Name = "Last seen")]
-    public partial DateTimeOffset? LastSeenAt { get; set; }
-
-    [Display(Name = "Last seen where")]
-    public partial string? LastSeenLocation { get; set; }
-
-    [Display(Name = "Circumstances")]
-    public partial string? Circumstances { get; set; }
+    /// <summary>The description, the last-seen details and the history, as on the intake form (CASE-1).</summary>
+    public partial MissingPersonDetailsEdit Details { get; private set; }
 
     /// <summary>Whether the current user may change it (edit access to the case).</summary>
     public partial bool CanEdit { get; private set; }
@@ -604,12 +611,6 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
 
     public partial long Version { get; private set; }
 
-    protected override void AddBusinessRules()
-    {
-        base.AddBusinessRules();
-        BusinessRules.AddRule(new NotInFuture(LastSeenAtProperty));
-    }
-
     [ObjectAuthorizationRules]
     public static void AddObjectAuthorizationRules()
     {
@@ -618,7 +619,8 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
     }
 
     [Fetch]
-    private async Task Fetch(Guid caseId, Guid personId, [Inject] ICaseParticipantDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions)
+    private async Task Fetch(Guid caseId, Guid personId, [Inject] ICaseParticipantDal dal, [Inject] IAuditDal audit, [Inject] IDalSessionFactory sessions,
+        [Inject] IChildDataPortal<MissingPersonDetailsEdit> detailsPortal)
     {
         await using var session = await sessions.BeginAsync();
         var data = await dal.GetProfileAsync(caseId, personId);
@@ -632,16 +634,7 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
         LoadProperty(PersonIdProperty, data.PersonId);
         LoadProperty(PersonNameProperty, data.PersonName);
         LoadProperty(ProfileIdProperty, data.Id);
-        LoadProperty(HeightProperty, data.Height);
-        LoadProperty(WeightProperty, data.Weight);
-        LoadProperty(BuildProperty, data.Build);
-        LoadProperty(HairProperty, data.Hair);
-        LoadProperty(EyesProperty, data.Eyes);
-        LoadProperty(DistinguishingFeaturesProperty, data.DistinguishingFeatures);
-        LoadProperty(RiskNotesProperty, data.RiskNotes);
-        LoadProperty(LastSeenAtProperty, data.LastSeenAt);
-        LoadProperty(LastSeenLocationProperty, data.LastSeenLocation);
-        LoadProperty(CircumstancesProperty, data.Circumstances);
+        LoadProperty(DetailsProperty, await detailsPortal.FetchChildAsync(data.Details));
         LoadProperty(CanEditProperty, data.CanEdit);
         LoadProperty(FromEarlierCaseProperty, data.FromEarlierCase);
         LoadProperty(VersionProperty, data.Version);
@@ -655,28 +648,12 @@ public partial class MissingPersonProfileEdit : BusinessBase<MissingPersonProfil
     private async Task Update([Inject] ICaseParticipantDal dal)
     {
         var (id, version) = await dal.SaveProfileAsync(new MissingPersonProfileUpdate(ReadProperty(CaseIdProperty), ReadProperty(PersonIdProperty),
-            ReadProperty(HeightProperty), ReadProperty(WeightProperty), ReadProperty(BuildProperty), ReadProperty(HairProperty),
-            ReadProperty(EyesProperty), ReadProperty(DistinguishingFeaturesProperty), ReadProperty(RiskNotesProperty),
-            ReadProperty(LastSeenAtProperty), ReadProperty(LastSeenLocationProperty), ReadProperty(CircumstancesProperty),
+            ReadProperty(DetailsProperty).ToData(),
             ReadProperty(ProfileIdProperty) is null ? null : ReadProperty(VersionProperty)));
+        await FieldManager.UpdateChildrenAsync(id);
         LoadProperty(ProfileIdProperty, id);
         LoadProperty(FromEarlierCaseProperty, false);
         LoadProperty(VersionProperty, version);
-    }
-
-    private sealed class NotInFuture : BusinessRule
-    {
-        public NotInFuture(Csla.Core.IPropertyInfo property)
-            : base(property)
-        {
-            InputProperties.Add(property);
-        }
-
-        protected override void Execute(IRuleContext context)
-        {
-            if (context.InputPropertyValues[PrimaryProperty!] is DateTimeOffset at && at > DateTimeOffset.UtcNow.AddMinutes(5))
-                context.AddErrorResult("The last-seen time can't be in the future.");
-        }
     }
 }
 

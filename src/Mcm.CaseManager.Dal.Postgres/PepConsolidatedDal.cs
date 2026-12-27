@@ -81,7 +81,7 @@ public sealed class PepConsolidatedDal(DbSessionFactory sessions) : IPepConsolid
                          CASE WHEN NOT m.is_current THEN 'no longer current' END, nullif(btrim(m.instructions), '')), NULL, 2, m.created_at
           FROM mcm.contact_method m WHERE m.person_id = @personId
         UNION ALL
-        SELECT 'vehicle', coalesce(nullif(concat_ws(' ', nullif(v.color, ''), nullif(v.make, ''), nullif(v.model, '')), ''), 'vehicle'),
+        SELECT 'vehicle', coalesce(nullif(concat_ws(' ', nullif(v.year, ''), nullif(v.color, ''), nullif(v.make, ''), nullif(v.model, '')), ''), 'vehicle'),
                coalesce(nullif(concat_ws(' ', nullif(v.plate, ''), nullif(v.plate_state, '')), ''), 'no plate'),
                nullif(btrim(v.notes), ''), NULL, 3, v.created_at
           FROM mcm.person_vehicle v WHERE v.person_id = @personId

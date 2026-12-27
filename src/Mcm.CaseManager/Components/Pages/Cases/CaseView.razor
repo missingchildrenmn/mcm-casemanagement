@@ -283,7 +283,7 @@ else
                 @foreach (var r in m.References)
                 {
                     <li @key="r.Id" class="mb-1">
-                        <span class="fw-semibold">@r.KindName:</span> @r.ReferenceNumber
+                        <span class="fw-semibold">@r.KindName:</span> @(r.ReferenceNumber.Length == 0 ? "no number yet" : r.ReferenceNumber)
                         @if (r.Agency is not null)
                         {
                             <span class="text-muted">&nbsp;(@r.Agency)</span>

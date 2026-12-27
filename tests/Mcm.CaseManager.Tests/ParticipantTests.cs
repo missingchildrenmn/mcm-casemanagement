@@ -175,25 +175,25 @@ public sealed class ParticipantTests
             var profile = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, subject);
             Assert.IsNull(profile.ProfileId);
             Assert.IsTrue(profile.CanEdit);
-            profile.Height = "5 ft 2 in";
-            profile.LastSeenLocation = "Example Park";
+            profile.Details.Height = "5 ft 2 in";
+            profile.Details.LastSeenLocation = "Example Park";
             profile = await profile.SaveAsync();
             Assert.IsNotNull(profile.ProfileId);
-            profile.Eyes = "brown";
+            profile.Details.Eyes = "brown";
             profile = await profile.SaveAsync();
 
             // Another case about the same person starts from the description, not the last-seen details.
             var again = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(secondCase, subject);
             Assert.IsTrue(again.FromEarlierCase);
             Assert.IsNull(again.ProfileId);
-            Assert.AreEqual("5 ft 2 in", again.Height);
-            Assert.AreEqual("brown", again.Eyes);
-            Assert.IsNull(again.LastSeenLocation);
+            Assert.AreEqual("5 ft 2 in", again.Details.Height);
+            Assert.AreEqual("brown", again.Details.Eyes);
+            Assert.IsNull(again.Details.LastSeenLocation);
             again.KeepEarlierDescription();
-            again.LastSeenLocation = "A bus stop";
+            again.Details.LastSeenLocation = "A bus stop";
             again = await again.SaveAsync();
             var first = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, subject);
-            Assert.AreEqual("Example Park", first.LastSeenLocation, "Each case keeps its own last-seen details.");
+            Assert.AreEqual("Example Park", first.Details.LastSeenLocation, "Each case keeps its own last-seen details.");
 
             // Only subjects have a profile.
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, parent));
@@ -202,7 +202,7 @@ public sealed class ParticipantTests
         {
             var profile = await host.GetDataPortal<MissingPersonProfileEdit>().PortalFetchAsync(caseId, subject);
             Assert.IsFalse(profile.CanEdit);
-            profile.Build = "slim";
+            profile.Details.Build = "slim";
             await Assert.ThrowsExactlyAsync<DataPortalException>(async () => await profile.SaveAsync());
         }
     }

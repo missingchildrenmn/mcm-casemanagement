@@ -8,9 +8,9 @@ using Mcm.CaseManager.Dal;
 namespace Mcm.CaseManager.Business.Cases;
 
 /// <summary>
-/// An intake: the intake team's assessment of a help request and its decision (CASE-1, CASE-2,
-/// INQ-6). Accepting opens a case with the next case number and its opening category. MCM's paper
-/// intake forms haven't been provided yet, so the assessment is one text field for now.
+/// The intake team's decision on an intake or a help request (CASE-1, CASE-2, INQ-6). Accepting
+/// opens a case with the next case number and its opening category, and puts everything on the
+/// inquiry's intake form on it (INQ-13).
 /// </summary>
 [CslaImplementProperties]
 [DataPortalExtensions(Prefix = "Portal")]
@@ -47,6 +47,15 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
     [Display(Name = "Reported to police on")]
     public partial DateTime? ReportedOn { get; set; }
 
+    /// <summary>
+    /// The people on the intake form who aren't linked to a person record yet, and who each one is:
+    /// accepting puts them on the case.
+    /// </summary>
+    public partial IntakePersonList People { get; private set; }
+
+    /// <summary>The form says something about the missing person, but not who they are.</summary>
+    public partial bool SubjectNeeded { get; private set; }
+
     /// <summary>The case the accepted intake opened, after saving.</summary>
     public partial Guid? CaseId { get; private set; }
 
@@ -62,10 +71,18 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         BusinessRules.AddRule(new RequiredWhenDecision(ReferredToProperty, DecisionProperty, IntakeDecisions.Refer,
             "Say who it was referred to."));
         BusinessRules.AddRule(new Dependency(DecisionProperty, OpeningCategoryIdProperty, ReferredToProperty));
+        BusinessRules.AddRule(new PeopleKnown(DecisionProperty, SubjectNeededProperty, PeopleProperty));
         // The dates only count for an accept: the form hides them for decline and refer.
         BusinessRules.AddRule(new ReportedAfterMissing(ReportedOnProperty, MissingSinceProperty, DecisionProperty));
         BusinessRules.AddRule(new Dependency(MissingSinceProperty, ReportedOnProperty));
         BusinessRules.AddRule(new Dependency(DecisionProperty, ReportedOnProperty));
+    }
+
+    protected override void OnChildChanged(Csla.Core.ChildChangedEventArgs e)
+    {
+        base.OnChildChanged(e);
+        // Who someone on the form is decides whether the intake can be accepted.
+        BusinessRules.CheckRules(DecisionProperty);
     }
 
     [ObjectAuthorizationRules]
@@ -76,7 +93,7 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
     }
 
     [Create]
-    private async Task Create(Guid inquiryId, [Inject] IIntakeDal dal, [Inject] IAuditDal audit)
+    private async Task Create(Guid inquiryId, [Inject] IIntakeDal dal, [Inject] IAuditDal audit, [Inject] IChildDataPortal<IntakePersonList> peoplePortal)
     {
         var inquiry = await dal.GetInquiryAsync(inquiryId);
         if (inquiry is null)
@@ -86,13 +103,17 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         }
         // The form shows the inquiry's subject and police case number.
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "inquiry", RecordIds: [inquiryId]));
-        if (!inquiry.IsHelpRequest)
-            throw new ChangeRefusedException("An intake starts from a help request (INQ-6).");
+        if (!inquiry.TakesDecision)
+            throw new ChangeRefusedException(IntakeDecisions.WrongType);
         LoadProperty(InquiryIdProperty, inquiry.Id);
         LoadProperty(InquiryNumberProperty, inquiry.Number);
         LoadProperty(AboutNameProperty, inquiry.AboutName);
         LoadProperty(PoliceAgencyProperty, inquiry.PoliceAgency);
         LoadProperty(PoliceCaseNumberProperty, inquiry.PoliceCaseNumber);
+        LoadProperty(MissingSinceProperty, inquiry.MissingOn?.ToDateTime(TimeOnly.MinValue));
+        // Once it opened a case, nothing is accepted (or carried over) again.
+        LoadProperty(SubjectNeededProperty, inquiry.SubjectNeeded && !inquiry.HasAcceptedIntake);
+        LoadProperty(PeopleProperty, await peoplePortal.FetchChildAsync(inquiry.HasAcceptedIntake ? [] : inquiry.People ?? []));
         // Already opened a case: it can still be declined or referred again, never accepted twice.
         // CSLA starts string properties at "", so a new intake loads "no case yet" explicitly.
         LoadProperty(CaseNumberProperty, null);
@@ -106,10 +127,43 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
         var result = await dal.RecordAsync(new IntakeData(
             ReadProperty(InquiryIdProperty), ReadProperty(DecisionProperty), ReadProperty(ReasonProperty),
             ReadProperty(AssessmentProperty), ReadProperty(ReferredToProperty), ReadProperty(OpeningCategoryIdProperty),
-            CaseDates.ToDate(ReadProperty(MissingSinceProperty)), CaseDates.ToDate(ReadProperty(ReportedOnProperty))));
+            CaseDates.ToDate(ReadProperty(MissingSinceProperty)), CaseDates.ToDate(ReadProperty(ReportedOnProperty)),
+            [.. ReadProperty(PeopleProperty).Select(p => p.ToChoice())]));
+        await FieldManager.UpdateChildrenAsync();
         LoadProperty(IdProperty, result.IntakeId);
         LoadProperty(CaseIdProperty, result.CaseId);
         LoadProperty(CaseNumberProperty, result.CaseNumber);
+    }
+
+    /// <summary>
+    /// A case is about someone, so without a name on the form it can't be accepted yet; and everyone
+    /// on the form who may already be on record is chosen or ruled out first.
+    /// </summary>
+    private sealed class PeopleKnown : BusinessRule
+    {
+        private readonly Csla.Core.IPropertyInfo _needed;
+        private readonly Csla.Core.IPropertyInfo _people;
+
+        public PeopleKnown(Csla.Core.IPropertyInfo decision, Csla.Core.IPropertyInfo needed, Csla.Core.IPropertyInfo people)
+            : base(decision)
+        {
+            _needed = needed;
+            _people = people;
+            InputProperties.Add(decision);
+            InputProperties.Add(needed);
+            InputProperties.Add(people);
+        }
+
+        protected override void Execute(IRuleContext context)
+        {
+            if (context.InputPropertyValues[PrimaryProperty!] as string != IntakeDecisions.Accept)
+                return;
+            if (context.InputPropertyValues[_needed] is true)
+                context.AddErrorResult(IntakeDecisions.NameNeeded);
+            else if (context.InputPropertyValues[_people] is IntakePersonList people
+                && people.FirstOrDefault(p => string.IsNullOrEmpty(p.Choice)) is { } open)
+                context.AddErrorResult($"Say whether {open.FullName} is one of the people already recorded.");
+        }
     }
 
     /// <summary>A value required only for one decision.</summary>

@@ -1,0 +1,138 @@
+@inherits BoundFields
+@using Mcm.CaseManager.Business.Inquiries
+@inject IChildDataPortal<IntakeContactEdit> ContactPortal
+
+@* INQ-13, CASE-1: MCM's intake form, filled in over one call or several. *@
+
+@if (F.IsLocked)
+{
+    <div class="alert alert-info" role="note">
+        This intake was accepted, so the form is on the case and stays here as it was. Add what's new to the case.
+    </div>
+}
+else
+{
+    <p class="text-muted small">
+        Everything is optional: fill in what the caller knows and save. The rest can be added on a later call.
+        When the intake is accepted, all of it goes on the case.
+        @if (CanCopy)
+        {
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline copy-call" @onclick="CopyAsync">Copy the names and phone from the Main tab</button>
+        }
+    </p>
+}
+<fieldset disabled="@F.IsLocked" class="intake-form-fields">
+    <fieldset class="form-section">
+        <legend>Missing person</legend>
+        <div class="row g-3">
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.GivenName))" />
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.MiddleName))" />
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.FamilyName))" />
+            <DateField Class="col-sm-6 col-md-4" Property="Field(F, nameof(F.BirthDate))" Max="@Today" />
+            <TextField Class="col-sm-6 col-md-4" Property="Field(Q, nameof(Q.AboutAge))" Label="Age, if the date of birth isn't known" />
+        </div>
+        @ChildContent
+    </fieldset>
+
+    <MissingPersonFields Details="F.Details">
+        <Before>
+            <DateField Property="Field(F, nameof(F.MissingOn))" Max="@Today" />
+        </Before>
+    </MissingPersonFields>
+
+    <fieldset class="form-section">
+        <legend>Reporting law enforcement</legend>
+        <div class="row g-3">
+            <TextField Class="col-md-6" Property="Field(Q, nameof(Q.PoliceAgency))" />
+            <TextField Class="col-md-6" Property="Field(Q, nameof(Q.PoliceCaseNumber))" />
+            <TextField Class="col-md-6" Property="Field(F, nameof(F.OfficerName))" />
+            <TextField Class="col-md-6" Property="Field(F, nameof(F.OfficerPhone))" Type="tel" />
+            <TextField Class="col-12" Property="Field(F, nameof(F.AgencyAddress))" />
+            <TextField Class="col-12" Property="Field(F, nameof(F.AdditionalJurisdictions))" />
+            <TextField Class="col-sm-6" Property="Field(F, nameof(F.NcicNumber))" />
+            <TextField Class="col-sm-6" Property="Field(F, nameof(F.NcmecNumber))" />
+        </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+        <legend>Vehicle</legend>
+        <div class="row g-3">
+            <TextField Class="col-4 col-md-2" Property="Field(F, nameof(F.VehicleYear))" />
+            <TextField Class="col-8 col-md-3" Property="Field(F, nameof(F.VehicleMake))" />
+            <TextField Class="col-8 col-md-4" Property="Field(F, nameof(F.VehicleModel))" />
+            <TextField Class="col-4 col-md-3" Property="Field(F, nameof(F.VehicleColor))" />
+            <TextField Class="col-6" Property="Field(F, nameof(F.VehiclePlate))" />
+            <TextField Class="col-6" Property="Field(F, nameof(F.VehiclePlateState))" />
+        </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+        <legend>Person requesting assistance</legend>
+        @if (!Q.CallerCanGoOnForm)
+        {
+            <p class="form-text mt-0">The source of this inquiry is protected, and everyone who sees the inquiry sees this form: leave this part empty.</p>
+        }
+        <div class="row g-3">
+            <TextField Class="col-md-6" Property="Field(F, nameof(F.RequesterGivenName))" />
+            <TextField Class="col-md-6" Property="Field(F, nameof(F.RequesterFamilyName))" />
+            <TextField Class="col-12" Property="Field(F, nameof(F.RequesterAddress))" />
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.RequesterPhone))" Type="tel" />
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.RequesterEmail))" Type="email" />
+            <TextField Class="col-md-4" Property="Field(F, nameof(F.RequesterRelation))" />
+        </div>
+    </fieldset>
+
+    <fieldset class="form-section permitted-contacts">
+        <legend>Additional permitted contacts</legend>
+        <p class="form-text mt-0">Others MCM may talk to about this.</p>
+        @foreach (var c in F.Contacts)
+        {
+            <div class="row g-3 pb-3 mb-3 border-bottom" @key="c">
+                <TextField Class="col-md-6" Property="Field(c, nameof(c.GivenName))" />
+                <TextField Class="col-md-6" Property="Field(c, nameof(c.FamilyName))" />
+                <TextField Class="col-12" Property="Field(c, nameof(c.Address))" />
+                <TextField Class="col-md-4" Property="Field(c, nameof(c.Phone))" Type="tel" />
+                <TextField Class="col-md-4" Property="Field(c, nameof(c.Email))" Type="email" />
+                <TextField Class="col-md-4" Property="Field(c, nameof(c.Relation))" />
+                <div class="col-12">
+                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => F.Contacts.Remove(c)">Remove this contact</button>
+                </div>
+            </div>
+        }
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AddContactAsync">Add a permitted contact</button>
+    </fieldset>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired]
+    public InquiryEdit Inquiry { get; set; } = null!;
+
+    /// <summary>The link to the missing person's record and the matching cases, which the page has.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    private InquiryEdit Q => Inquiry;
+    private IntakeFormEdit F => Inquiry.IntakeForm;
+
+    private static string Today => McmTime.LocalDate(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private bool CanCopy => (F.FullName.Length == 0 && !string.IsNullOrWhiteSpace(Q.AboutName))
+        || (Q.CallerCanGoOnForm
+            && ((string.IsNullOrWhiteSpace(F.RequesterGivenName) && string.IsNullOrWhiteSpace(F.RequesterFamilyName) && !string.IsNullOrWhiteSpace(Q.CallerName))
+                || (string.IsNullOrWhiteSpace(F.RequesterPhone) && !string.IsNullOrWhiteSpace(Q.CallerPhone))));
+
+    private async Task CopyAsync()
+    {
+        Q.CopyCallToForm();
+        await Changed.InvokeAsync();
+    }
+
+    private async Task AddContactAsync()
+    {
+        F.Contacts.Add(await ContactPortal.CreateChildAsync());
+        await Changed.InvokeAsync();
+    }
+}

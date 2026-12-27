@@ -141,6 +141,24 @@ else
             </section>
         }
 
+        @* INTAKE FORM *@
+        <button type="button" class="@SectionClass("intake")" @onclick="@(() => activeTab = "intake")" aria-expanded="@Expanded("intake")">Intake form@(TypeMark("intake"))</button>
+        @if (activeTab == "intake")
+        {
+            var h = q.HelpRequest;
+            <section class="tab-panel" id="panel-intake" role="tabpanel" aria-labelledby="tab-intake">
+                <IntakeFormFields Inquiry="q" Changed="StateHasChanged">
+                    <div class="mt-3">
+                        <PersonPicker Label="The missing person's record" SelectedId="h.SubjectPersonId" SelectedName="@h.SubjectPersonName"
+                                      Disabled="!vm.GetPropertyInfo(() => h.LastContact, HelpKey).CanWrite || q.IntakeForm.IsLocked"
+                                      Hint="Optional; if they are already recorded. If not, accepting the intake adds them."
+                                      OnChosen="c => h.SetSubject(c.Id, c.Name)" />
+                    </div>
+                    @MatchPanel
+                </IntakeFormFields>
+            </section>
+        }
+
         @* TIP *@
         <button type="button" class="@SectionClass("tip")" @onclick="@(() => activeTab = "tip")" aria-expanded="@Expanded("tip")">Tip@(TypeMark("tip"))</button>
         @if (activeTab == "tip")
@@ -195,10 +213,18 @@ else
     [SupplyParameterFromQuery(Name = "case")]
     public Guid? ForCase { get; set; }
 
+    /// <summary>The tab to open first, for example the intake form's.</summary>
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? FirstTab { get; set; }
+
+    /// <summary>INQ-13: start an intake from this inquiry, with its form filled in from the call.</summary>
+    [SupplyParameterFromQuery(Name = "start")]
+    public bool Start { get; set; }
+
     private const string HelpKey = "help";
     private const string TipKey = "tip";
 
-    private static readonly (string Key, string Title)[] Tabs = [("main", "Main"), ("help", "Help request"), ("tip", "Tip")];
+    private static readonly (string Key, string Title)[] Tabs = [("main", "Main"), ("help", "Help request"), ("intake", "Intake form"), ("tip", "Tip")];
 
     private LookupList? types;
     private LookupList? users;
@@ -287,7 +313,8 @@ else
     // Choosing the help request's subject sets its id (the name is loaded with it).
     private async void OnModelChildChanged(object? sender, Csla.Core.ChildChangedEventArgs e)
     {
-        if (e.PropertyChangedArgs?.PropertyName is nameof(HelpRequestEdit.SubjectPersonId) or nameof(HelpRequestEdit.SubjectPersonName))
+        if (e.PropertyChangedArgs?.PropertyName is nameof(HelpRequestEdit.SubjectPersonId) or nameof(HelpRequestEdit.SubjectPersonName)
+            || (e.ChildObject is IntakeFormEdit && e.PropertyChangedArgs?.PropertyName is nameof(IntakeFormEdit.GivenName) or nameof(IntakeFormEdit.FamilyName)))
             MatchCasesSoon();
         await InvokeAsync(StateHasChanged);
     }
@@ -298,7 +325,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         loadError = null;
-        activeTab = "main";
+        activeTab = Tabs.Any(t => t.Key == FirstTab) ? FirstTab! : "main";
         matches = null;
         matchError = null;
         matchedFor = (string.Empty, string.Empty);
@@ -325,6 +352,10 @@ else
             vm.Model.SetType(tipType);
             vm.Model.RecordForCase(caseForTip);
         }
+
+        if (Start && vm.Model is { IntakeForm.IsLocked: false } toStart && toStart.TypeCode != InquiryValues.TypeTip
+            && types?.FirstOrDefault(t => t.Code == InquiryValues.TypeIntake) is { } intakeType)
+            toStart.StartIntake(intakeType);
 
         attachedHere.Clear();
         savedTip = vm.Model is { IsNew: false, TypeCode: InquiryValues.TypeTip };
@@ -401,7 +432,8 @@ else
             return;
         // A subject chosen from a person record is the more reliable name; else the name as given.
         var name = !string.IsNullOrWhiteSpace(model.HelpRequest.SubjectPersonName) ? model.HelpRequest.SubjectPersonName.Trim()
-            : model.AboutName?.Trim() ?? string.Empty;
+            : !string.IsNullOrWhiteSpace(model.AboutName) ? model.AboutName.Trim()
+            : model.IntakeForm.FullName;
         var reference = model.PoliceCaseNumber?.Trim() ?? string.Empty;
         if ((name, reference) == matchedFor)
             return;
@@ -430,6 +462,7 @@ else
     private string? TypeTab => vm.Model?.TypeCode switch
     {
         InquiryValues.TypeHelpRequest => "help",
+        InquiryValues.TypeIntake => "intake",
         InquiryValues.TypeTip => "tip",
         _ => null,
     };

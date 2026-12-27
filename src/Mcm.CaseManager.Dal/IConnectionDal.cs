@@ -21,14 +21,15 @@ public interface IVehicleDal
 
 public sealed record PersonVehiclesData(bool CanEdit, IReadOnlyList<VehicleSummaryData> Vehicles);
 
-public sealed record VehicleSummaryData(Guid Id, string? Make, string? Model, string? Color, string? Plate, string? PlateState);
+public sealed record VehicleSummaryData(Guid Id, string? Make, string? Model, string? Color, string? Plate, string? PlateState, string? Year = null);
 
 public sealed record VehicleData(
     Guid Id, Guid PersonId, string PersonName, string? Make, string? Model, string? Color, string? Plate, string? PlateState,
-    string? Notes, bool CanEdit, long Version);
+    string? Notes, bool CanEdit, long Version, string? Year = null);
 
 public sealed record VehicleUpdate(
-    Guid Id, Guid PersonId, string? Make, string? Model, string? Color, string? Plate, string? PlateState, string? Notes, long Version);
+    Guid Id, Guid PersonId, string? Make, string? Model, string? Color, string? Plate, string? PlateState, string? Notes, long Version,
+    string? Year = null);
 
 /// <summary>
 /// Related cases (LINK-4): a Director links two cases with a reason. Whoever can see either case

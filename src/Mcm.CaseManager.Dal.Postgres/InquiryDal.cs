@@ -69,6 +69,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
              WHERE i.id = @inquiryId AND o.id <> i.id AND mcm.can_see_inquiry(@userId, o.id)
              ORDER BY o.received_at
             """, args, ct));
+        var form = await GetIntakeFormAsync(s, inquiryId, ct);
         await s.CommitAsync(ct);
 
         return new InquiryData(row.Id, row.Number, Utc(row.ReceivedAt), row.Channel, row.TypeId, row.TypeCode,
@@ -79,7 +80,7 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
                 help.LastContactSource, help.EvidenceStatus, help.Priority, help.AssignedUserId, help.Disposition),
             tip is null ? null : new TipData(tip.InformationAt is { } at ? Utc(at) : null, tip.InformationApproximate,
                 tip.InformationWhenText, tip.InformationWhere, tip.SourceProtected, tip.Verification, tip.FollowUpUserId),
-            [.. linked], row.SourceHidden, row.BackEntered);
+            [.. linked], row.SourceHidden, row.BackEntered, form);
     }
 
     public async Task<InquiryInsertResult> InsertAsync(InquiryData inquiry, CancellationToken ct = default)
@@ -253,6 +254,169 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
         await s.CommitAsync(ct);
     }
 
+    // --- The intake form (INQ-13, CASE-1) ---
+
+    private const string AcceptedSql =
+        "EXISTS (SELECT 1 FROM mcm.intake x WHERE x.inquiry_id = @inquiryId AND x.decision = 'accept')";
+
+    /// <summary>The form of an inquiry the caller has checked the user may see; null when nothing was entered.</summary>
+    internal static async Task<IntakeFormData?> GetIntakeFormAsync(DbSession s, Guid inquiryId, CancellationToken ct)
+    {
+        var form = await s.Connection.QuerySingleOrDefaultAsync<IntakeFormData>(s.Command($"""
+            SELECT f.given_name AS "GivenName", f.middle_name AS "MiddleName", f.family_name AS "FamilyName",
+                   f.additional_jurisdictions AS "AdditionalJurisdictions", f.officer_name AS "OfficerName",
+                   f.officer_phone AS "OfficerPhone", f.agency_address AS "AgencyAddress", f.ncic_number AS "NcicNumber",
+                   f.ncmec_number AS "NcmecNumber", f.vehicle_year AS "VehicleYear", f.vehicle_make AS "VehicleMake",
+                   f.vehicle_model AS "VehicleModel", f.vehicle_color AS "VehicleColor", f.vehicle_plate AS "VehiclePlate",
+                   f.vehicle_plate_state AS "VehiclePlateState", f.requester_given_name AS "RequesterGivenName",
+                   f.requester_family_name AS "RequesterFamilyName", f.requester_address AS "RequesterAddress",
+                   f.requester_phone AS "RequesterPhone", f.requester_email AS "RequesterEmail",
+                   f.requester_relation AS "RequesterRelation",
+                   f.birth_date AS "BirthDate", f.missing_on AS "MissingOn", {AcceptedSql} AS "Locked"
+              FROM mcm.inquiry_intake_form f WHERE f.inquiry_id = @inquiryId
+            """, new { inquiryId }, ct));
+        if (form is null)
+            return await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {AcceptedSql}", new { inquiryId }, ct))
+                ? new IntakeFormData { Locked = true } : null;
+        var details = await s.Connection.QuerySingleAsync<MissingPersonDetails>(s.Command(
+            $"SELECT {DetailsSql.Select("f")} FROM mcm.inquiry_intake_form f WHERE f.inquiry_id = @inquiryId", new { inquiryId }, ct));
+        var contacts = await s.Connection.QueryAsync<IntakeContactData>(s.Command("""
+            SELECT id AS "Id", given_name AS "GivenName", family_name AS "FamilyName", address AS "Address",
+                   phone AS "Phone", email AS "Email", relation AS "Relation"
+              FROM mcm.inquiry_intake_contact WHERE inquiry_id = @inquiryId ORDER BY created_at, id
+            """, new { inquiryId }, ct));
+        return form with { Details = details, Contacts = [.. contacts] };
+    }
+
+    /// <summary>
+    /// The form changes only while the user may edit the inquiry and its intake isn't accepted. The
+    /// lock makes an acceptance at the same moment wait, or be seen here.
+    /// </summary>
+    private static async Task EnsureFormOpenAsync(DbSession s, Guid inquiryId, CancellationToken ct)
+    {
+        await s.Connection.ExecuteAsync(s.Command("SELECT 1 FROM mcm.inquiry WHERE id = @inquiryId FOR UPDATE", new { inquiryId }, ct));
+        if (!await s.Connection.ExecuteScalarAsync<bool>(s.Command(
+                "SELECT mcm.can_edit_inquiry(@userId, @inquiryId)", new { inquiryId, userId = s.UserId }, ct)))
+            throw new RecordNotFoundException(NotEditable);
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command($"SELECT {AcceptedSql}", new { inquiryId }, ct)))
+            throw new ChangeRefusedException("This intake was accepted and its case is open, so the form stays as it was. Add what's new to the case.");
+    }
+
+    public async Task UpsertIntakeFormAsync(Guid inquiryId, IntakeFormData data, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureFormOpenAsync(s, inquiryId, ct);
+        var args = new DynamicParameters(new
+            {
+                inquiryId, data.BirthDate, data.MissingOn,
+                GivenName = Trim(data.GivenName), MiddleName = Trim(data.MiddleName), FamilyName = Trim(data.FamilyName),
+                AdditionalJurisdictions = Trim(data.AdditionalJurisdictions), OfficerName = Trim(data.OfficerName),
+                OfficerPhone = Trim(data.OfficerPhone), AgencyAddress = Trim(data.AgencyAddress),
+                NcicNumber = Trim(data.NcicNumber), NcmecNumber = Trim(data.NcmecNumber),
+                VehicleYear = Trim(data.VehicleYear), VehicleMake = Trim(data.VehicleMake),
+                VehicleModel = Trim(data.VehicleModel), VehicleColor = Trim(data.VehicleColor),
+                VehiclePlate = Trim(data.VehiclePlate), VehiclePlateState = Trim(data.VehiclePlateState),
+                RequesterGivenName = Trim(data.RequesterGivenName), RequesterFamilyName = Trim(data.RequesterFamilyName),
+                RequesterAddress = Trim(data.RequesterAddress), RequesterPhone = Trim(data.RequesterPhone),
+                RequesterEmail = Trim(data.RequesterEmail), RequesterRelation = Trim(data.RequesterRelation),
+            });
+        DetailsSql.AddTo(args, data.Details);
+        await s.Connection.ExecuteAsync(s.Command($"""
+            INSERT INTO mcm.inquiry_intake_form (
+                    inquiry_id, birth_date, missing_on,
+                    given_name, middle_name, family_name, additional_jurisdictions, officer_name, officer_phone, agency_address,
+                    ncic_number, ncmec_number, vehicle_year, vehicle_make, vehicle_model, vehicle_color, vehicle_plate,
+                    vehicle_plate_state, requester_given_name, requester_family_name, requester_address, requester_phone,
+                    requester_email, requester_relation,
+                    {DetailsSql.Columns})
+            VALUES (@inquiryId, @BirthDate::date, @MissingOn::date,
+                    @GivenName, @MiddleName, @FamilyName, @AdditionalJurisdictions, @OfficerName, @OfficerPhone, @AgencyAddress,
+                    @NcicNumber, @NcmecNumber, @VehicleYear, @VehicleMake, @VehicleModel, @VehicleColor, @VehiclePlate,
+                    @VehiclePlateState, @RequesterGivenName, @RequesterFamilyName, @RequesterAddress, @RequesterPhone,
+                    @RequesterEmail, @RequesterRelation,
+                    {DetailsSql.Values})
+            ON CONFLICT (inquiry_id) DO UPDATE
+               SET birth_date = excluded.birth_date, missing_on = excluded.missing_on,
+                   given_name = excluded.given_name, middle_name = excluded.middle_name, family_name = excluded.family_name,
+                   additional_jurisdictions = excluded.additional_jurisdictions, officer_name = excluded.officer_name,
+                   officer_phone = excluded.officer_phone, agency_address = excluded.agency_address,
+                   ncic_number = excluded.ncic_number, ncmec_number = excluded.ncmec_number,
+                   vehicle_year = excluded.vehicle_year, vehicle_make = excluded.vehicle_make,
+                   vehicle_model = excluded.vehicle_model, vehicle_color = excluded.vehicle_color,
+                   vehicle_plate = excluded.vehicle_plate, vehicle_plate_state = excluded.vehicle_plate_state,
+                   requester_given_name = excluded.requester_given_name, requester_family_name = excluded.requester_family_name,
+                   requester_address = excluded.requester_address, requester_phone = excluded.requester_phone,
+                   requester_email = excluded.requester_email, requester_relation = excluded.requester_relation,
+                   {DetailsSql.ExcludedAssignments}
+            """, args, ct));
+        await s.CommitAsync(ct);
+    }
+
+    public async Task<Guid> InsertIntakeContactAsync(Guid inquiryId, IntakeContactData contact, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureFormOpenAsync(s, inquiryId, ct);
+        var id = await s.Connection.ExecuteScalarAsync<Guid>(s.Command("""
+            INSERT INTO mcm.inquiry_intake_contact (inquiry_id, given_name, family_name, address, phone, email, relation)
+            VALUES (@inquiryId, @GivenName, @FamilyName, @Address, @Phone, @Email, @Relation)
+            RETURNING id
+            """, ContactArgs(inquiryId, contact), ct));
+        await s.CommitAsync(ct);
+        return id;
+    }
+
+    public async Task UpdateIntakeContactAsync(Guid inquiryId, IntakeContactData contact, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureFormOpenAsync(s, inquiryId, ct);
+        if (await s.Connection.ExecuteAsync(s.Command("""
+                UPDATE mcm.inquiry_intake_contact
+                   SET given_name = @GivenName, family_name = @FamilyName, address = @Address, phone = @Phone,
+                       email = @Email, relation = @Relation
+                 WHERE id = @Id AND inquiry_id = @inquiryId
+                """, ContactArgs(inquiryId, contact), ct)) != 1)
+            throw new RecordNotFoundException("That contact isn't on the form any more.");
+        await s.CommitAsync(ct);
+    }
+
+    public async Task DeleteIntakeContactAsync(Guid inquiryId, Guid contactId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        await EnsureFormOpenAsync(s, inquiryId, ct);
+        await s.Connection.ExecuteAsync(s.Command(
+            "DELETE FROM mcm.inquiry_intake_contact WHERE id = @contactId AND inquiry_id = @inquiryId", new { contactId, inquiryId }, ct));
+        await s.CommitAsync(ct);
+    }
+
+    public async Task EnsureSourceNotOnFormAsync(Guid inquiryId, CancellationToken ct = default)
+    {
+        await using var s = await sessions.BeginAsync(ct);
+        if (await s.Connection.ExecuteScalarAsync<bool>(s.Command("""
+                SELECT EXISTS (SELECT 1 FROM mcm.inquiry_tip tp
+                                 JOIN mcm.inquiry_intake_form f ON f.inquiry_id = tp.inquiry_id
+                                WHERE tp.inquiry_id = @inquiryId AND tp.source_protected
+                                  AND num_nonnulls(f.requester_given_name, f.requester_family_name, f.requester_address,
+                                                   f.requester_phone, f.requester_email, f.requester_relation) > 0)
+                """, new { inquiryId }, ct)))
+            throw new ChangeRefusedException("The source of this inquiry is protected, but everyone who sees it sees its intake form. Clear the person requesting assistance on the form, or unprotect the source on the tip tab.");
+        await s.CommitAsync(ct);
+    }
+
+    private static object ContactArgs(Guid inquiryId, IntakeContactData contact)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+        if (Trim(contact.GivenName) is null && Trim(contact.FamilyName) is null)
+            throw new ChangeRefusedException("Give the permitted contact's name.");
+        return new
+        {
+            contact.Id, inquiryId, GivenName = Trim(contact.GivenName), FamilyName = Trim(contact.FamilyName),
+            Address = Trim(contact.Address), Phone = Trim(contact.Phone), Email = Trim(contact.Email), Relation = Trim(contact.Relation),
+        };
+    }
+
+    private static string? Trim(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     public async Task<IReadOnlyList<InquiryListItemData>> ListAsync(InquiryListCriteria criteria, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(criteria);
@@ -261,6 +425,10 @@ public sealed class InquiryDal(DbSessionFactory sessions) : IInquiryDal
             InquiryListKind.Recent => ("TRUE", "i.received_at DESC"),
             InquiryListKind.Unclassified => ("t.code = 'unclassified' AND i.status = 'open'", "i.received_at"),
             InquiryListKind.OpenHelpRequests => ("t.code = 'help_request' AND i.status = 'open'", "i.received_at"),
+            InquiryListKind.OpenIntakes => ("""
+                t.code = 'intake' AND i.status = 'open'
+                AND NOT EXISTS (SELECT 1 FROM mcm.intake x WHERE x.inquiry_id = i.id AND x.decision = 'accept')
+                """, "i.received_at"),
             InquiryListKind.NewTips => ("""
                 t.code = 'tip' AND i.status = 'open' AND mcm.tip_in_window(i.id)
                 AND NOT EXISTS (SELECT 1 FROM mcm.tip_case tc WHERE tc.inquiry_id = i.id)

@@ -17,7 +17,7 @@ public sealed class AuditReportDal(DbSessionFactory sessions) : IAuditReportDal
              "mcm.person_affiliation", "mcm.person_skill", "mcm.person_training", "mcm.person_screening", "mcm.person_reference", "mcm.person_incident", "mcm.person_milestone",
              "mcm.person_organization", "mcm.professional_note", "mcm.person_vehicle", "mcm.pep", "mcm.pep_record", "mcm.pep_note", "mcm.pep_summary", "mcm.pep_highlight", "mcm.time_entry"]),
         [HistoryKinds.Inquiry] = new("mcm.inquiry", "mcm.can_see_inquiry", "inquiry_id",
-            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
+            ["mcm.inquiry_status_history", "mcm.inquiry_help_request", "mcm.inquiry_tip", "mcm.inquiry_intake_form", "mcm.inquiry_intake_contact", "mcm.intake", "mcm.document_link", "mcm.tip_case"]),
         [HistoryKinds.Activity] = new("mcm.activity", "mcm.can_see_activity", null, []),
         [HistoryKinds.Task] = new("mcm.task", "mcm.can_see_task", null, []),
         [HistoryKinds.Document] = new("mcm.document", "mcm.can_see_document", "document_id", ["mcm.document_link"]),

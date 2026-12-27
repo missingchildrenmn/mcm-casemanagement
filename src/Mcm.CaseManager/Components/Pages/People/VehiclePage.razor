@@ -6,7 +6,7 @@
 @inject Csla.Blazor.ViewModel<VehicleEdit> vm
 @inject NavigationManager Navigation
 
-@* LINK-1: a vehicle on a person (make, model, color, plate and state). *@
+@* LINK-1: a vehicle on a person (year, make, model, color, plate and state). *@
 
 <PageTitle>Vehicle · MCM Case Manager</PageTitle>
 
@@ -23,15 +23,16 @@ else if (vm.Model is null)
 else
 {
     var m = vm.Model;
-    <h1>@(m.IsNew ? "Add a vehicle" : VehicleText.Describe(m.Color, m.Make, m.Model))</h1>
+    <h1>@(m.IsNew ? "Add a vehicle" : VehicleText.Describe(m.Year, m.Color, m.Make, m.Model))</h1>
     <p class="text-muted">On <a href="people/@m.PersonId">@m.PersonName</a><PersonFlags PersonId="m.PersonId" />'s record</p>
 
     <form class="vehicle-form" @onsubmit="SaveAsync">
         <fieldset disabled="@(!m.CanChange)">
             <div class="row g-3">
+                <TextField Class="col-md-2 mb-3" Property="vm.GetPropertyInfo(() => m.Year)" />
                 <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Make)" />
-                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Model)" />
-                <TextField Class="col-md-4 mb-3" Property="vm.GetPropertyInfo(() => m.Color)" />
+                <TextField Class="col-md-3 mb-3" Property="vm.GetPropertyInfo(() => m.Model)" />
+                <TextField Class="col-md-3 mb-3" Property="vm.GetPropertyInfo(() => m.Color)" />
             </div>
             <div class="row g-3">
                 <TextField Class="col-md-6 mb-3" Property="vm.GetPropertyInfo(() => m.Plate)" />

@@ -118,6 +118,9 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
 
     public partial TipEdit Tip { get; private set; }
 
+    /// <summary>MCM's intake form (INQ-13), filled in on this call or a later one.</summary>
+    public partial IntakeFormEdit IntakeForm { get; private set; }
+
     public partial LinkedInquiryList Linked { get; private set; }
 
     public bool IsClosed => Status == InquiryValues.StatusClosed;
@@ -132,6 +135,62 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         // The type's rules read its code, set just now.
         BusinessRules.CheckRules(TypeIdProperty);
     }
+
+    /// <summary>
+    /// INQ-13: makes the inquiry an intake and starts its form from what the call already gave.
+    /// </summary>
+    public void StartIntake(LookupInfo intakeType)
+    {
+        ArgumentNullException.ThrowIfNull(intakeType);
+        if (intakeType.Code != InquiryValues.TypeIntake)
+            throw new ArgumentException("Choose the intake type.", nameof(intakeType));
+        SetType(intakeType);
+        CopyCallToForm();
+    }
+
+    /// <summary>Whether the caller may be copied to the form, which everyone who sees the inquiry sees (TIP-2).</summary>
+    public bool CallerCanGoOnForm => !SourceHidden && !Tip.SourceProtected;
+
+    /// <summary>
+    /// Fills the form's empty names from the inquiry: who it is about, and the caller as the
+    /// person requesting assistance. Whatever is already on the form stays.
+    /// </summary>
+    public void CopyCallToForm()
+    {
+        var form = IntakeForm;
+        if (form.IsLocked)
+            return;
+        if (form.FullName.Length == 0 && !string.IsNullOrWhiteSpace(AboutName))
+            (form.GivenName, form.MiddleName, form.FamilyName) = SplitName(AboutName);
+        if (!CallerCanGoOnForm)
+            return;
+        if (string.IsNullOrWhiteSpace(form.RequesterGivenName) && string.IsNullOrWhiteSpace(form.RequesterFamilyName)
+            && !string.IsNullOrWhiteSpace(CallerName))
+        {
+            var (given, middle, family) = SplitName(CallerName);
+            form.RequesterGivenName = middle is null ? given : Limit($"{given} {middle}", 100);
+            form.RequesterFamilyName = family;
+        }
+        if (string.IsNullOrWhiteSpace(form.RequesterPhone) && !string.IsNullOrWhiteSpace(CallerPhone))
+            form.RequesterPhone = CallerPhone.Trim();
+    }
+
+    /// <summary>The first word, the last word and what is between; "Family, Given" is turned around.</summary>
+    internal static (string? Given, string? Middle, string? Family) SplitName(string name)
+    {
+        var comma = name.Split(',', 2, StringSplitOptions.TrimEntries);
+        var text = comma.Length == 2 && comma[0].Length > 0 && comma[1].Length > 0 ? $"{comma[1]} {comma[0]}" : name;
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return words.Length switch
+        {
+            0 => (null, null, null),
+            1 => (Limit(words[0], 100), null, null),
+            2 => (Limit(words[0], 100), null, Limit(words[1], 100)),
+            _ => (Limit(words[0], 100), Limit(string.Join(' ', words[1..^1]), 100), Limit(words[^1], 100)),
+        };
+    }
+
+    private static string Limit(string text, int length) => text.Length > length ? text[..length] : text;
 
     /// <summary>Links the caller to a person record, or clears the link (the name and phone as given stay).</summary>
     public void SetCallerPerson(Guid? personId, string? name)
@@ -230,6 +289,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         [Inject] IInquiryDal dal,
         [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
         [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<IntakeFormEdit> formPortal,
         [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
     {
         var unclassified = (await dal.ListTypesAsync()).First(t => t.Code == InquiryValues.TypeUnclassified);
@@ -241,6 +301,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(StatusProperty, InquiryValues.StatusOpen);
         LoadProperty(HelpRequestProperty, await helpPortal.CreateChildAsync());
         LoadProperty(TipProperty, await tipPortal.CreateChildAsync());
+        LoadProperty(IntakeFormProperty, await formPortal.CreateChildAsync());
         LoadProperty(LinkedProperty, await linkedPortal.CreateChildAsync());
         await BusinessRules.CheckRulesAsync();
     }
@@ -254,9 +315,10 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         [Inject] IInquiryDal dal,
         [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
         [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<IntakeFormEdit> formPortal,
         [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
     {
-        await Create(dal, helpPortal, tipPortal, linkedPortal);
+        await Create(dal, helpPortal, tipPortal, formPortal, linkedPortal);
         var first = await dal.GetAsync(relatedInquiryId)
             ?? throw new RecordNotFoundException("The first inquiry doesn't exist, or you can't see it.");
         LoadProperty(RelatedInquiryIdProperty, first.Id);
@@ -284,6 +346,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         [Inject] IDalSessionFactory sessions,
         [Inject] IChildDataPortal<HelpRequestEdit> helpPortal,
         [Inject] IChildDataPortal<TipEdit> tipPortal,
+        [Inject] IChildDataPortal<IntakeFormEdit> formPortal,
         [Inject] IChildDataPortal<LinkedInquiryList> linkedPortal)
     {
         await using var session = await sessions.BeginAsync();
@@ -323,6 +386,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(VersionProperty, data.Version);
         LoadProperty(HelpRequestProperty, await helpPortal.FetchChildAsync(data.HelpRequest ?? HelpRequestEdit.None));
         LoadProperty(TipProperty, await tipPortal.FetchChildAsync(data.Tip ?? TipEdit.None));
+        LoadProperty(IntakeFormProperty, await formPortal.FetchChildAsync(data.IntakeForm ?? IntakeFormData.None, data.IntakeForm is not null));
         LoadProperty(LinkedProperty, await linkedPortal.FetchChildAsync(data.Linked));
 
         await audit.WriteAccessAsync(new AccessLogEntry(AccessAction.View, RecordType: "inquiry", RecordIds: [id]));
@@ -333,6 +397,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     [Insert]
     private async Task Insert([Inject] IInquiryDal dal, [Inject] ITipCaseDal tipCases, [Inject] IDalSessionFactory sessions)
     {
+        NameFromForm();
         await using var session = await sessions.BeginAsync();
         var result = await dal.InsertAsync(ToData());
         LoadProperty(IdProperty, result.Id);
@@ -340,6 +405,7 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
         LoadProperty(RecordedAtProperty, result.RecordedAt);
         LoadProperty(FirstTypeNameProperty, ReadProperty(TypeNameProperty));
         await FieldManager.UpdateChildrenAsync(result.Id);
+        await dal.EnsureSourceNotOnFormAsync(result.Id);
         // Attaching alerts the case's people (TIP-6); if it is refused, nothing is saved.
         if (ReadProperty(AttachToCaseIdProperty) is { } caseId)
         {
@@ -357,12 +423,21 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     private async Task Update([Inject] IInquiryDal dal, [Inject] IDalSessionFactory sessions)
     {
         // The inquiry row is always updated, so the version check covers its tabs too.
+        NameFromForm();
         await using var session = await sessions.BeginAsync();
         var version = await dal.UpdateAsync(ToData(), ReadProperty(StatusChangeReasonProperty));
         await FieldManager.UpdateChildrenAsync(ReadProperty(IdProperty));
+        await dal.EnsureSourceNotOnFormAsync(ReadProperty(IdProperty));
         LoadProperty(VersionProperty, version);
         LoadProperty(StatusChangeReasonProperty, null);
         await session.CommitAsync();
+    }
+
+    /// <summary>The lists show who an inquiry is about: with only the intake form's name, that one.</summary>
+    private void NameFromForm()
+    {
+        if (string.IsNullOrWhiteSpace(ReadProperty(AboutNameProperty)) && ReadProperty(IntakeFormProperty).FullName is { Length: > 0 } name)
+            LoadProperty(AboutNameProperty, name.Length > 200 ? name[..200] : name);
     }
 
     private InquiryData ToData() => new(
