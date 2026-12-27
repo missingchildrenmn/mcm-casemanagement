@@ -121,9 +121,10 @@ public partial class PersonEdit : BusinessBase<PersonEdit>
 
     protected override void OnChildChanged(ChildChangedEventArgs e)
     {
-        base.OnChildChanged(e);
+        // Checked before the event goes out, because the page works out then whether it can be saved.
         if (e.ChildObject is PersonLanguageEdit or PersonLanguageList)
             BusinessRules.CheckRules(LanguagesProperty);
+        base.OnChildChanged(e);
     }
 
     [Create]

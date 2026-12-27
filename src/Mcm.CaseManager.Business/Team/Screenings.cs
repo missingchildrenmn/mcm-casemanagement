@@ -132,11 +132,12 @@ public partial class PersonScreeningEdit : BusinessBase<PersonScreeningEdit>
 
     public void SetType(Guid id, string name, int? validityMonths)
     {
-        ScreeningTypeId = id;
         LoadProperty(TypeNameProperty, name);
         LoadProperty(ValidityMonthsProperty, validityMonths);
         ApplyStandardExpiry();
         BusinessRules.CheckRules(ExpiresOnProperty);
+        // Last: it tells the page, which works out whether the screenings can be saved.
+        ScreeningTypeId = id;
     }
 
     /// <summary>

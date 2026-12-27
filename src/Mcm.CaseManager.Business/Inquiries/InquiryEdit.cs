@@ -132,11 +132,11 @@ public partial class InquiryEdit : BusinessBase<InquiryEdit>
     public void SetType(LookupInfo type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        TypeId = type.Id;
         LoadProperty(TypeCodeProperty, type.Code);
         LoadProperty(TypeNameProperty, type.Name);
-        // The type's rules read its code, set just now.
-        BusinessRules.CheckRules(TypeIdProperty);
+        // Last: it runs the type's rules, which read the code, and then tells the page, which works
+        // out whether the inquiry can be saved.
+        TypeId = type.Id;
     }
 
     /// <summary>

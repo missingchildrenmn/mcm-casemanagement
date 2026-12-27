@@ -27,7 +27,7 @@ public sealed class ScreeningTests
     }
 
     /// <summary>A person holding the Volunteer position (a team position) from 30 days ago.</summary>
-    private static async Task<Guid> NewTeamMemberAsync(string given, string family)
+    internal static async Task<Guid> NewTeamMemberAsync(string given, string family)
     {
         var person = await TestData.CreatePersonAsync(given, family);
         await using var s = await TestDatabase.SessionsFor(null).BeginAsync();
