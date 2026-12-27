@@ -200,7 +200,11 @@ public sealed class IntakeFormTests
             intake.Decision = IntakeDecisions.Decline;
             Assert.IsTrue(intake.IsSavable, "A decline puts nobody on a case.");
             intake.Decision = IntakeDecisions.Accept;
+            // The page enables its button from this event.
+            var savable = false;
+            intake.ChildChanged += (_, _) => savable = intake.IsSavable;
             requester.ChooseExisting(aunt, "Example");
+            Assert.IsTrue(savable);
             Assert.IsTrue(intake.IsSavable);
             intake = await intake.SaveAsync();
             caseId = intake.CaseId!.Value;

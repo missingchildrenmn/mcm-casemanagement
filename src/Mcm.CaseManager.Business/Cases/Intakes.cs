@@ -80,9 +80,10 @@ public partial class IntakeEdit : BusinessBase<IntakeEdit>
 
     protected override void OnChildChanged(Csla.Core.ChildChangedEventArgs e)
     {
-        base.OnChildChanged(e);
-        // Who someone on the form is decides whether the intake can be accepted.
+        // Who someone on the form is decides whether the intake can be accepted. Checked before the
+        // event goes out, because the page works out then whether it can be saved.
         BusinessRules.CheckRules(DecisionProperty);
+        base.OnChildChanged(e);
     }
 
     [ObjectAuthorizationRules]
