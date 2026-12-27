@@ -40,9 +40,10 @@ public partial class TeamDetailsEdit : BusinessBase<TeamDetailsEdit>
 
     protected override void OnChildChanged(Csla.Core.ChildChangedEventArgs e)
     {
-        base.OnChildChanged(e);
+        // Checked before the event goes out, because the page works out then whether it can be saved.
         if (e.ChildObject is PersonSkillEdit or PersonSkillList)
             BusinessRules.CheckRules(SkillsProperty);
+        base.OnChildChanged(e);
     }
 
     [Fetch]
